@@ -2085,6 +2085,17 @@ gains "Difficulty signals are declared in the API schema". OpenAPI addition only
   CR9-7 `record_revocation_failure` audits only (task logs once); CR9-8 `evidence.ts` `Vote`
   derived from generated `DifficultyVote`. CR9-9, CR9-10 rejected.
 
+**Dependency security updates** (fix release)  v0.12.81
+
+OpenSpec `dependency-security-updates` (`Bug_Backlog.md` batch 79, DEP-4…DEP-10). The weekly audit
+failed from 2026-12-07. Lockfiles only, all inside the declared ranges; no spec change.
+- Django 5.2.20 (`uv lock --upgrade-package django`); root `cross-spawn` 7.1.2.
+- `audit-accepted.json` is empty: the `picomatch` entry (DEP-3) was reported as unused.
+- Frontend: `react-router` 8.5.5, `vite` 8.4.5 (with `rolldown` 1.5.1), `cross-spawn` 7.1.2
+  (install run by the owner).
+- Found by the audit on 2026-12-23 (DEP-8…DEP-10): `sqlparse` 0.6.1, `es-toolkit` 1.54.0,
+  `parse5` 8.1.1 (brings `entities` 9.0.0; frontend install run by the owner).
+
 
 **Post-MVP**: personalized or feedback-based ranking, notifications, contribution tracking,
 contribution plans, similar repositories, observability dashboards (Sentry, Prometheus, Grafana).

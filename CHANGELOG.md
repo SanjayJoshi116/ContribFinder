@@ -7,8 +7,26 @@ the minor version (`0.x.0`).
 
 ## [Unreleased]
 
+## [0.12.81] - 2026-12-22
+
+Dependency security updates (OpenSpec `dependency-security-updates`, `Bug_Backlog.md` batch 79).
+No API, migration or ranking change.
+
+### Security
+
+- Django 5.2.17 → 5.2.20 (15 published CVEs).
+- `react-router` 8.4.0 → 8.5.5 (2 high advisories).
+- `vite` 8.3.5 → 8.4.5 (1 critical advisory; build and dev server only).
+- `cross-spawn` 7.0.6 → 7.1.2 in the root tooling and the frontend (development only, through
+  ESLint).
+- `sqlparse` 0.6.0 → 0.6.1 (CVE-2026-112307; through Django).
+- `es-toolkit` 1.52.0 → 1.54.0 (1 high advisory; through `recharts`).
+- `parse5` 8.0.1 → 8.1.1 (1 high advisory; tests only, through `jsdom`).
+
 ### Changed
 
+- The accepted `picomatch` advisory is removed from `audit-accepted.json`: the audit no longer
+  reports it.
 - Docker Compose (`docker compose up --build`) is verified to work (K-2 closed); README no
   longer lists it as a known limitation.
 

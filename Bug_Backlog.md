@@ -1,7 +1,7 @@
 # Bug Backlog
 
 Findings from the codebase sweep on 2026-10-19 (v0.12.0, `main` @ 50acbb8) and the reviews of
-each fix release since; current through 0.12.80. Order: the full review sweep (top priority),
+each fix release since; current through 0.12.81. Order: the full review sweep (top priority),
 open items and known gaps, the release index, the fix-batch plan
 (nearly all shipped), the totals, then the review history (oldest first) with every row as
 verified.
@@ -242,6 +242,7 @@ later reviews). Every verified row is in exactly one batch (A-10 dropped). All s
 | 77 | **`/simplify` of 0.12.78–0.12.80** | SIM6-1…SIM6-14 | Four cleanup agents (reuse, simplification, efficiency, altitude) over the uncommitted 0.12.78–0.12.80 diff, 2026-11-16; SIM6-1…SIM6-8 fixed before commit, SIM6-9…SIM6-14 skipped (reasons in its section). |
 | 78 | **Fix-diff review of 0.12.78–0.12.80** | CR9-1…CR9-10 | `/code-review` (high, no verify pass) of the uncommitted 0.12.78–0.12.80 code after batch 77, 2026-11-16; each row checked by reading; CR9-1…CR9-8 fixed before commit (owner: yes), CR9-9, CR9-10 rejected. |
 | 76 | **Dependabot alerts after going public** | DEP-1, DEP-2 | GitHub Dependabot alerts #1 and #2, 2026-11-16; pasted by the owner, checked with `npm ls` and `npm audit`; both dismissed as not used (dev-only, no outside input). |
+| 79 | **Failed weekly dependency audit** | DEP-4…DEP-10 | `audit.yml` runs of 2026-12-07 to 2026-12-21, and a local `audit:deps` on 2026-12-23 (DEP-8…DEP-10); versions checked with `npm ls` and `pip-audit`. all fixed in 0.12.81. |
 
 Shipped: batch 1 in 0.12.1, 2 in 0.12.2, 3 in 0.12.3, 4 in 0.12.4, 5 and 12 in 0.12.5, 6 (with
 W-1…W-10) in 0.12.6, 7 and 13 in 0.12.7, 9 and 14 in 0.12.8, 10 and 15 in 0.12.9, 11 and 17 in
@@ -2068,7 +2069,22 @@ range. `npm run audit:deps` stays green (npm fails on high or critical only), so
 |---|---|---|---|---|
 | DEP-1 | dependency | `apps/frontend/package-lock.json` (alert #1) | `minimatch@10.2.6` through `eslint`, `@eslint/config-array` and `typescript-eslint` (`^10.x` each). Dev only: `npm audit --omit=dev` finds nothing; patterns come from our own ESLint config. | dismissed in GitHub as "vulnerable code is not actually used"; no `overrides` (forcing 11 breaks the declared ranges). Revisit when ESLint and typescript-eslint move to minimatch 11 (Dependabot opens the PR) |
 | DEP-2 | dependency | `package-lock.json` (alert #2) | `minimatch@10.2.6` through `eslint` (`^10.2.5`), used only by `npm run lint:scripts`; the root has no runtime dependencies. | dismissed, same reason and revisit point |
-| DEP-3 | dependency | `apps/frontend/package-lock.json` | GHSA-fc5q-39xc-vjpf (high, published 2026-10-19): `picomatch@4.0.7` ReDoS from single-branch repeated extglobs such as `+(*)`. Reached through `vite` (direct and via `tinyglobby`/`fdir`) and `vitest`, both dev only; globs come from our own config. No patched release (`<= 4.0.7`). Failed CI `audit:deps` on 2026-11-18. | accepted in `audit-accepted.json` (2026-11-18). Revisit when picomatch ships a fix: upgrade and remove the entry |
+| DEP-3 | dependency | `apps/frontend/package-lock.json` | GHSA-fc5q-39xc-vjpf (high, published 2026-10-19): `picomatch@4.0.7` ReDoS from single-branch repeated extglobs such as `+(*)`. Reached through `vite` (direct and via `tinyglobby`/`fdir`) and `vitest`, both dev only; globs come from our own config. No patched release (`<= 4.0.7`). Failed CI `audit:deps` on 2026-11-18. | accepted in `audit-accepted.json` (2026-11-18). Entry removed in 0.12.81: the audit reported it as unused |
+
+## Failed weekly dependency audit (2026-12-22)
+
+Batch 79. Source: the `Dependency audit` workflow, failing since 2026-12-07 (24 unaccepted findings
+on 2026-12-21). Every fix is inside the declared ranges, so nothing is accepted.
+
+| ID | Type | Where | Finding | Status |
+|---|---|---|---|---|
+| DEP-4 | dependency | `apps/backend/uv.lock` | Django 5.2.17: 15 CVEs, all fixed by 5.2.20. Runtime. | fixed 0.12.81 (5.2.20) |
+| DEP-5 | dependency | `package-lock.json`, `apps/frontend/package-lock.json` | `cross-spawn@7.0.6` through `eslint`: GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f (high); fixed by 7.1.1. Dev only. | fixed 0.12.81 (7.1.2 in both) |
+| DEP-6 | dependency | `apps/frontend/package-lock.json` | `react-router@8.4.0`: GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj (high); fixed by 8.5.1. Runtime. | fixed 0.12.81 (8.5.5) |
+| DEP-7 | dependency | `apps/frontend/package-lock.json` | `vite@8.3.5`: GHSA-p4f5-76q4-ffq7 (critical); fixed by 8.3.7. Build and dev server. | fixed 0.12.81 (8.4.5) |
+| DEP-8 | dependency | `apps/backend/uv.lock` | `sqlparse@0.6.0` through Django: CVE-2026-112307. Runtime. | fixed 0.12.81 (0.6.1) |
+| DEP-9 | dependency | `apps/frontend/package-lock.json` | `es-toolkit@1.52.0` through `recharts`: GHSA-mc5p-3gj7-h877 (high); fixed by 1.53.1. Runtime. | fixed 0.12.81 (1.54.0) |
+| DEP-10 | dependency | `apps/frontend/package-lock.json` | `parse5@8.0.1` through `jsdom`: GHSA-wp8c-jm64-5g84 (high); fixed by 8.1.1. Tests only. | fixed 0.12.81 (8.1.1) |
 
 ## `/simplify` of 0.12.78–0.12.80 (2026-11-16)
 

@@ -439,6 +439,14 @@ Browser tests
       its page, browser tests ignore the local .env except DATABASE_URL
 
 ============================================================================
+SHIPPED - v0.12.81 - Dependency security updates
+============================================================================
+
+Developer tooling (OpenSpec dependency-security-updates; Bug_Backlog.md batch 79)
+  [x] Django 5.2.20, react-router 8.5.5, vite 8.4.5, cross-spawn 7.1.2 (root and frontend),
+      sqlparse 0.6.1, es-toolkit 1.54.0, parse5 8.1.1; unused picomatch acceptance removed
+
+============================================================================
 SHIPPED - v0.12.80 - Feedback ids and signal enum
 ============================================================================
 
