@@ -7,6 +7,49 @@ the minor version (`0.x.0`).
 
 ## [Unreleased]
 
+## [0.12.82] - 2026-12-26
+
+Keyword search, expiring GitHub tokens, sign-in flow and account operations (OpenSpec
+`search-within-recommendations`, `github-keyword-search`, `expiring-github-tokens`,
+`sign-in-flow`, `account-operations`; ideas.md §19 and "Module ideas: `accounts`"). API additions
+only (`1.0.0` unchanged). Migrations in `accounts`, `github`, `jobs` and `recommendations`. No
+ranking change.
+
+### Added
+
+- Search your recommendations: a search box on the dashboard and `q` on
+  `GET /api/v1/recommendations` (project name, description and topics).
+- Search GitHub by keyword at `/app/search` (`GET` and `POST /api/v1/keyword-search`): the keyword
+  finds projects, your profile decides which ones fit. Results never change your recommendations.
+  Limits: `KEYWORD_SEARCH_MAX_REPOSITORIES` (20) and `KEYWORD_SEARCH_COOLDOWN_SECONDS` (300).
+- Expiring GitHub tokens are supported: the refresh token is stored encrypted and background work
+  renews the access token. Tokens that never expire work as before. Not yet checked with a real
+  app whose tokens expire (`Bug_Backlog.md` K-6).
+- "Sign in with GitHub" next to a failure that signing in fixes; the refused work then resumes.
+- "Sign out other devices" (`POST /api/v1/auth/logout-others`), without deleting anything.
+- `rotate_token_encryption` re-encrypts stored GitHub tokens with the newest key and reports how
+  many it could not read.
+- Admin actions to deactivate and reactivate users. Deactivating cancels jobs, revokes and deletes
+  the GitHub credential and ends every session; the data stays.
+
+### Changed
+
+- Signing in returns to the page you were on (`next` on `GET /api/v1/auth/github`, the app's own
+  pages only).
+- Recommendations are no longer regenerated for deactivated users or users whose last sign-in is
+  older than the session lifetime; signing in starts a generation when one is due.
+- Deleting GitHub data also deletes the last keyword search; the privacy page says so.
+
+### Security
+
+- Sign-in uses PKCE (S256).
+- Users who sign in with GitHub can no longer be deleted or renamed in the admin, which skipped
+  revocation and cleanup.
+- Audit entries lose their address hash, and failed sign-ins are deleted, after 90 days
+  (`AUDIT_ADDRESS_RETENTION_DAYS`, `AUDIT_FAILED_SIGN_IN_RETENTION_DAYS`).
+- Disconnecting, deleting an account or replacing a token renews an expired token first when
+  needed, so the access on GitHub can be revoked.
+
 ## [0.12.81] - 2026-12-22
 
 Dependency security updates (OpenSpec `dependency-security-updates`, `Bug_Backlog.md` batch 79).

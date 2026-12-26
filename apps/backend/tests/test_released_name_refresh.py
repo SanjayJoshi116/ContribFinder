@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from e2e.builders import add_candidate, fresh_repo
 from repositories import tasks
+from services.github.retry import AUTH_INVALID
 from services.repositories import backlog
 from services.repositories.analysis import Outcome, RepositoryAnalysisService
 
@@ -145,9 +146,7 @@ def test_nothing_queued_without_a_worker_or_credentials(
 def test_rejected_credentials_hold_it_back(
     developer, sent, django_capture_on_commit_callbacks
 ) -> None:
-    old = fresh_repo(
-        1, "org/tool", refresh_failed_at=timezone.now(), lifecycle_error=backlog.AUTH_INVALID
-    )
+    old = fresh_repo(1, "org/tool", refresh_failed_at=timezone.now(), lifecycle_error=AUTH_INVALID)
     add_candidate(developer, old)
 
     with django_capture_on_commit_callbacks(execute=True):

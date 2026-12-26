@@ -20,6 +20,7 @@ from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Greatest
 from django.utils import timezone
 
+from accounts.models import User
 from developers.models import DeveloperProfile
 from jobs.models import SyncJob
 from recommendations.models import Recommendation, ScoringConfig
@@ -28,7 +29,12 @@ from services.jobs import RECOMMENDATIONS, start_recommendations
 from services.repositories.staleness import PART_FIELDS
 
 
-def due_profiles() -> list[DeveloperProfile]:
+def due_profiles(user: User | None = None) -> list[DeveloperProfile]:
+    """Profiles whose recommendations are out of date, of ``user`` or of everyone. Only active
+    users who signed in within the session lifetime: a session ends that long after its sign-in
+    (``GitHubCallbackView``), so nobody else has a valid one or can see the result. The sign-in
+    checks its user again (``services.accounts``)."""
+    can_have_session = timezone.now() - timedelta(seconds=settings.SESSION_COOKIE_AGE)
     completed = SyncJob.objects.filter(
         user=OuterRef("user"),
         job_type=RECOMMENDATIONS,
@@ -81,7 +87,11 @@ def due_profiles() -> list[DeveloperProfile]:
         - timedelta(minutes=settings.RECOMMENDATION_FAILED_RETRY_MINUTES),
     )
     profiles = (
-        DeveloperProfile.objects.filter(Exists(candidates) | Exists(recommendations))
+        DeveloperProfile.objects.filter(
+            Exists(candidates) | Exists(recommendations),
+            user__is_active=True,
+            user__last_login__gte=can_have_session,
+        )
         # Aliases, not annotations: used only here, each correlated subquery runs once per
         # profile. GREATEST ignores NULLs (no pool or data time); analyzed_at is never NULL.
         .alias(
@@ -99,16 +109,18 @@ def due_profiles() -> list[DeveloperProfile]:
         )
         .select_related("user")
     )
+    if user is not None:
+        profiles = profiles.filter(user=user)
     return list(profiles)
 
 
-def start_due_generations() -> int:
-    """Start a generation for every due developer without an active one. A running one is
-    left alone: it loads current inputs, and asking it to run again would repeat it. A task
-    the broker refuses is logged by ``services.dispatch`` and the sweep goes on (job recovery
-    re-sends the PENDING job); anything else (a database error) fails the beat task."""
+def start_due_generations(user: User | None = None) -> int:
+    """Start a generation for every due developer (or only ``user``) without an active one. A
+    running one is left alone: it loads current inputs, and asking it to run again would repeat
+    it. A task the broker refuses is logged by ``services.dispatch`` and the sweep goes on (job
+    recovery re-sends the PENDING job); anything else (a database error) fails the beat task."""
     started = 0
-    for profile in due_profiles():
+    for profile in due_profiles(user):
         _, created = start_recommendations(profile.user, rerun_if_running=False)
         started += created
     return started

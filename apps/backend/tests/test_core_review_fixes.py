@@ -98,6 +98,7 @@ def test_a_wrongly_typed_minimum_score_is_reported() -> None:
         ("Cookie: sessionid=s3ss10nk3y; csrftoken=csrfv4lue", "s3ss10nk3y"),
         ("Cookie: sessionid=s3ss10nk3y; csrftoken=csrfv4lue", "csrfv4lue"),
         ("password=hunter2", "hunter2"),
+        ("code=abc&code_verifier=v3r1f13r", "v3r1f13r"),
         ("TOKEN_ENCRYPTION_KEYS=a3xvsSaVgXP5", "a3xvsSaVgXP5"),
         ('{"client_secret": "shh-its-secret"}', "shh-its-secret"),
     ],

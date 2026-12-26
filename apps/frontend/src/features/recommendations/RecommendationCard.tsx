@@ -8,6 +8,7 @@ import {
   type DismissedProject,
   SaveButton,
 } from '@/features/feedback/RecommendationActions'
+import { countOf } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import { ACTIVITY_TEXT, MATCH_TEXT, setupLine } from './messages'
@@ -57,6 +58,27 @@ export function TechnologyChips({
   )
 }
 
+/** A card's body: description, technologies and the top reasons. */
+export function MatchSummary({
+  repository,
+  technologies,
+  reasons,
+}: Pick<Recommendation, 'repository' | 'technologies' | 'reasons'>) {
+  return (
+    <>
+      {repository.description && <p className="text-sm">{repository.description}</p>}
+      <TechnologyChips technologies={technologies} limit={MAX_TECHNOLOGIES} />
+      {reasons.length > 0 && (
+        <ul className="list-disc space-y-1 pl-5 text-sm" aria-label="Why it matches">
+          {reasons.slice(0, MAX_REASONS).map((reason) => (
+            <li key={reason.type}>{reason.text}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  )
+}
+
 /** Why a repository is recommended comes first; there is no score to show. */
 export function RecommendationCard({
   recommendation,
@@ -68,7 +90,7 @@ export function RecommendationCard({
   /** Navigation state for the detail links: the list page and filters to return to. */
   back: FromList
 }) {
-  const { repository, reasons, activity_label } = recommendation
+  const { repository, activity_label } = recommendation
   const headingId = `recommendation-${recommendation.id}`
   const setup = setupLine(recommendation.setup)
   return (
@@ -88,15 +110,7 @@ export function RecommendationCard({
         </div>
         <MatchBadge label={recommendation.match_label} />
       </header>
-      {repository.description && <p className="text-sm">{repository.description}</p>}
-      <TechnologyChips technologies={recommendation.technologies} limit={MAX_TECHNOLOGIES} />
-      {reasons.length > 0 && (
-        <ul className="list-disc space-y-1 pl-5 text-sm" aria-label="Why it matches">
-          {reasons.slice(0, MAX_REASONS).map((reason) => (
-            <li key={reason.type}>{reason.text}</li>
-          ))}
-        </ul>
-      )}
+      <MatchSummary {...recommendation} />
       <footer className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         {activity_label && <span>{ACTIVITY_TEXT[activity_label]}</span>}
         {setup && <span>{setup}</span>}
@@ -106,9 +120,7 @@ export function RecommendationCard({
             state={back}
             className="text-foreground rounded-full border px-2 py-0.5 hover:underline"
           >
-            {recommendation.relevant_issue_count === 1
-              ? '1 relevant issue'
-              : `${recommendation.relevant_issue_count} relevant issues`}
+            {countOf(recommendation.relevant_issue_count, 'relevant issue')}
           </Link>
         )}
         <ExternalLink

@@ -6,9 +6,6 @@ const MESSAGES: Record<string, string> = {
   session_ended: 'Your session ended. Sign in again to pick up where you left off.',
 }
 
-/** Where the app goes when a signed-in request answers 401. */
-export const SESSION_ENDED_PATH = '/?auth_error=session_ended'
-
 export function authErrorMessage(code: string | null): string | null {
   if (!code) return null
   // Own keys only: `__proto__` or `constructor` from a link must not reach the page.

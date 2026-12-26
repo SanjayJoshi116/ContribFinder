@@ -247,11 +247,12 @@ export const LIST_PAGE_SIZE = 50
 function usePagedList<P extends { next?: string | null }>(key: readonly unknown[], path: string) {
   return useInfiniteQuery<P, ApiError, InfiniteData<P>, readonly unknown[], string | null>({
     queryKey: key,
-    queryFn: ({ pageParam }) =>
+    queryFn: ({ pageParam, signal }) =>
       apiFetch<P>(
         pageParam
           ? `${path}?page_size=${LIST_PAGE_SIZE}&cursor=${encodeURIComponent(pageParam)}`
           : `${path}?page_size=${LIST_PAGE_SIZE}`,
+        { signal },
       ),
     initialPageParam: null,
     getNextPageParam: (last) =>

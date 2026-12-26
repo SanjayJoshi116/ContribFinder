@@ -6,6 +6,7 @@ client IP is stored only as a salted hash.
 
 import hashlib
 import hmac
+from datetime import datetime, timedelta
 from typing import Any
 
 from django.conf import settings
@@ -76,6 +77,22 @@ def record(
         metadata=metadata,
         ip_hash=hash_ip(client_ip(request) if request else ""),
     )
+
+
+def apply_retention(now: datetime) -> dict[str, int]:
+    """Delete old failed sign-ins and clear old address hashes (spec: data-controls "Audit
+    entry retention"). Every other entry stays."""
+    failed_before = now - timedelta(days=settings.AUDIT_FAILED_SIGN_IN_RETENTION_DAYS)
+    deleted, _ = AuditEvent.objects.filter(
+        action=AuditEvent.Action.SIGN_IN_FAILED, created_at__lt=failed_before
+    ).delete()
+    addresses_before = now - timedelta(days=settings.AUDIT_ADDRESS_RETENTION_DAYS)
+    cleared = (
+        AuditEvent.objects.filter(created_at__lt=addresses_before)
+        .exclude(ip_hash="")
+        .update(ip_hash="")
+    )
+    return {"deleted": deleted, "cleared": cleared}
 
 
 def anonymize_user_entries(user: User) -> None:

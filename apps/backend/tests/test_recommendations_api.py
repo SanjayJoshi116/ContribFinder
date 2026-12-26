@@ -13,7 +13,7 @@ from e2e.builders import add_candidate
 from github.models import GitHubAccount
 from jobs.models import SyncJob
 from recommendations.models import Recommendation
-from repositories.models import RepositoryReadme
+from repositories.models import Repository, RepositoryReadme
 
 from .factories import GitHubAccountFactory
 from .test_recommendation_generation import (  # noqa: F401 - pytest fixtures
@@ -95,7 +95,34 @@ def test_filters(signed_in_client: APIClient, generated, query: str, expected) -
     assert names(signed_in_client.get(f"{LIST}?{query}").json()) == expected
 
 
-@pytest.mark.parametrize("query", ["activity=healthy", "match=87", "framework=nope", "size=huge"])
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("q=PYLIB", ["someone/pylib"]),  # name, any case
+        ("q=parser", ["someone/pylib"]),  # description
+        ("q=developer-tools", ["encode/django-tool"]),  # topic
+        ("q=django", ["encode/django-tool"]),  # name and topic: listed once
+        ("q=encode+developer", ["encode/django-tool"]),  # words match in different fields
+        ("q=parser+missing", []),
+        ("q=100%25", ["someone/pylib"]),  # a literal %, not a wildcard
+        ("q=p_l", []),  # a literal _, or it would match "pylib"
+        ("q=+", ["encode/django-tool", "someone/pylib"]),
+        ("q=e", ["encode/django-tool", "someone/pylib"]),  # still in rank order
+        ("q=e&match=good", ["someone/pylib"]),
+        ("q=e&language=go", []),
+    ],
+)
+def test_keyword(signed_in_client: APIClient, generated, query: str, expected) -> None:
+    Repository.objects.filter(full_name="someone/pylib").update(
+        description="Fast Parser, 100% typed"
+    )
+    assert names(signed_in_client.get(f"{LIST}?{query}").json()) == expected
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["activity=healthy", "match=87", "framework=nope", "size=huge", f"q={'x' * 101}", "q=a%00b"],
+)
 def test_invalid_filter_value(signed_in_client: APIClient, generated, query: str) -> None:
     response = signed_in_client.get(f"{LIST}?{query}")
     assert response.status_code == 400
@@ -143,6 +170,7 @@ def test_other_users_recommendations_are_invisible(generated, api_client: APICli
     DeveloperProfile.objects.create(user=other, analyzed_at=timezone.now())
     api_client.force_login(other)
     assert api_client.get(LIST).json()["count"] == 0
+    assert api_client.get(f"{LIST}?q=django").json()["count"] == 0
     assert api_client.get(f"{LIST}/{generated['django'].pk}").status_code == 404
 
 
@@ -172,7 +200,7 @@ def test_signed_out(api_client: APIClient, path: str) -> None:
 def test_query_count_constant(signed_in_client: APIClient, user, developer) -> None:
     def count() -> int:
         with CaptureQueriesContext(connection) as ctx:
-            assert signed_in_client.get(LIST).status_code == 200
+            assert signed_in_client.get(f"{LIST}?q=a").status_code == 200
         return len(ctx)
 
     add_candidate(developer, ready_repo(1, "a/one", topics=("django",)))

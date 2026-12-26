@@ -8,7 +8,7 @@ from jobs.models import SyncJob
 from services import dispatch
 from services.data_deletion import purge_user_github_cache
 from services.errors import log_failure
-from services.github.accounts import record_revocation_failure, revoke
+from services.github.accounts import record_revocation_failure, renewed_for_revocation, revoke
 from services.github.errors import GitHubRateLimited
 from services.github.oauth import OAuthError
 from services.github.retry import Retry, attempt_number, decide_retry
@@ -42,13 +42,24 @@ REVOCATION_ATTEMPTS = 4
 
 
 @shared_task(bind=True, name="github.revoke_later", acks_late=True, max_retries=None)
-def revoke_later(self: Any, encrypted: str, github_id: int | None, grant: bool) -> None:
+def revoke_later(
+    self: Any,
+    encrypted: str,
+    github_id: int | None,
+    grant: bool,
+    refresh_encrypted: str = "",
+    expires_at: str | None = None,
+) -> None:
     """Revoke a GitHub grant or token (disconnect, account deletion, a replaced or refused
-    token). Takes the token encrypted only: useless without the server's keys. Temporary
+    token). Takes the tokens encrypted only: useless without the server's keys. An expired
+    token is renewed first; a refresh token works once, so a retry carries the new pair. Temporary
     failures are retried by the shared policy; a final failure is audited without the token.
     Without a worker (eager mode) the first try is the last, as for tracked jobs: no inline
     retries inside the request."""
     try:
+        encrypted, refresh_encrypted, expires_at = renewed_for_revocation(
+            encrypted, github_id, refresh_encrypted, expires_at
+        )
         revoke(encrypted, github_id, grant=grant)
     except Exception as exc:
         if isinstance(exc, GitHubRateLimited):
@@ -66,7 +77,8 @@ def revoke_later(self: Any, encrypted: str, github_id: int | None, grant: bool) 
             max_delay=settings.GITHUB_MAX_RETRY_DELAY,
         )
         if isinstance(decision, Retry):
-            raise self.retry(countdown=decision.countdown) from None
+            args = (encrypted, github_id, grant, refresh_encrypted, expires_at)
+            raise self.retry(args=args, countdown=decision.countdown) from None
         # A bug keeps its traceback; GitHub refusing (OAuthError) does not. The task holds
         # ciphertext only, and ``revoke`` raises nothing that carries the plaintext.
         log_failure(logger, decision.code, exc, "GitHub revocation failed", expected=(OAuthError,))

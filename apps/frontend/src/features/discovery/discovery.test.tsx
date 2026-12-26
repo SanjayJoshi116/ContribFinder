@@ -73,6 +73,13 @@ describe('describeDiscovery', () => {
     expect(formatRelative('2026-09-28T11:15:00Z', NOW)).toBe('45 minutes ago')
   })
 
+  it('says when signing in is the fix', () => {
+    const signIn = (code: string) =>
+      describeDiscovery(status(discoveryJob('FAILED', code) as SyncJob), NOW).signIn
+    expect(signIn('github_auth_invalid')).toBe(true)
+    expect(signIn('github_rate_limited')).toBe(false)
+  })
+
   it('gives a stalled run the stalled notice, not finding projects', () => {
     const job = { ...discoveryJob('RUNNING'), stalled: true } as SyncJob
     const { text } = describeDiscovery(status(job), NOW)

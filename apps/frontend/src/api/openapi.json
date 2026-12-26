@@ -56,6 +56,16 @@
     "/api/v1/auth/github": {
       "get": {
         "operationId": "auth_github_start",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "next",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Signed-in page of the app to return to. Any other value is ignored."
+          }
+        ],
         "tags": ["auth"],
         "responses": {
           "302": {
@@ -185,6 +195,52 @@
             "description": ""
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout-others": {
+      "post": {
+        "operationId": "auth_logout_others",
+        "tags": ["auth"],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Every other session ended."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -537,6 +593,132 @@
             "description": ""
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/v1/keyword-search": {
+      "get": {
+        "operationId": "keyword_search_retrieve",
+        "description": "The user's latest keyword search. No score is exposed. The results are one short list,\nnever longer than the repositories one search analyzes.",
+        "tags": ["keyword-search"],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeywordSearch"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      },
+      "post": {
+        "operationId": "keyword_search_start",
+        "description": "The user's latest keyword search. No score is exposed. The results are one short list,\nnever longer than the repositories one search analyzes.",
+        "tags": ["keyword-search"],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeywordSearchStartRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/KeywordSearchStartRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/KeywordSearchStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncJob"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1211,6 +1393,14 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Every word appears in the repository's full name, description or topics (case-insensitive)."
           },
           {
             "in": "query",
@@ -2727,10 +2917,135 @@
           "github_profile_sync",
           "profile_analysis",
           "repository_discovery",
-          "recommendation_generation"
+          "recommendation_generation",
+          "keyword_search"
         ],
         "type": "string",
-        "description": "* `github_profile_sync` - Github Profile Sync\n* `profile_analysis` - Profile Analysis\n* `repository_discovery` - Repository Discovery\n* `recommendation_generation` - Recommendation Generation"
+        "description": "* `github_profile_sync` - Github Profile Sync\n* `profile_analysis` - Profile Analysis\n* `repository_discovery` - Repository Discovery\n* `recommendation_generation` - Recommendation Generation\n* `keyword_search` - Keyword Search"
+      },
+      "KeywordSearch": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SyncJob"
+              }
+            ],
+            "nullable": true
+          },
+          "keyword": {
+            "type": "string",
+            "nullable": true
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "analyzed_count": {
+            "type": "integer"
+          },
+          "left_out_count": {
+            "type": "integer",
+            "description": "Analyzed repositories that do not match the profile."
+          },
+          "unchecked_count": {
+            "type": "integer",
+            "description": "Repositories found that could not be analyzed, so their match is unknown."
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeywordSearchResult"
+            },
+            "description": "Best first."
+          }
+        },
+        "required": [
+          "analyzed_count",
+          "job",
+          "keyword",
+          "left_out_count",
+          "results",
+          "started_at",
+          "unchecked_count"
+        ]
+      },
+      "KeywordSearchResult": {
+        "type": "object",
+        "properties": {
+          "repository_id": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "repository": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CandidateRepository"
+              }
+            ],
+            "readOnly": true
+          },
+          "match_label": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MatchLabelEnum"
+              }
+            ],
+            "readOnly": true
+          },
+          "technologies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Technology"
+            },
+            "readOnly": true
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Reason"
+            },
+            "readOnly": true
+          },
+          "activity_label": {
+            "readOnly": true,
+            "description": "Empty when the repository's activity is unknown.\n\n* `recently_active` - Recently Active\n* `moderately_active` - Moderately Active\n* `low_activity` - Low Activity",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActivityLabelEnum"
+              },
+              {
+                "$ref": "#/components/schemas/BlankEnum"
+              }
+            ]
+          },
+          "relevant_issue_count": {
+            "type": "integer",
+            "readOnly": true
+          }
+        },
+        "required": [
+          "activity_label",
+          "match_label",
+          "reasons",
+          "relevant_issue_count",
+          "repository",
+          "repository_id",
+          "technologies"
+        ]
+      },
+      "KeywordSearchStartRequest": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 100
+          }
+        },
+        "required": ["keyword"]
       },
       "LanguageShare": {
         "type": "object",

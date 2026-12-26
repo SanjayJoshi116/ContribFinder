@@ -16,7 +16,7 @@ Refreshing (`POST /api/v1/profile/sync`, subject to the existing cooldown) SHALL
 - **THEN** no recommendation generation starts from it and the user's previous recommendations are unchanged
 
 ### Requirement: Delete GitHub-derived data
-A signed-in user SHALL be able to delete all GitHub-derived data (`DELETE /api/v1/profile/github-data`, CSRF-protected). The system SHALL first cancel the user's active jobs, then delete: the stored GitHub profile and profile README, the display name taken from GitHub, the user's repository links, the developer profile with its skills, interests and evidence, the candidate pool and discovery records, recommendations and reasons, saved and dismissed repositories, feedback events, the user's job history, and the user's cached GitHub responses. Shared repository data SHALL be deleted when no other user's link, candidate, recommendation, save or dismissal references it. The user account and the GitHub connection SHALL be kept, and the user SHALL be able to sync again from the start. Deletion SHALL be complete when the response is returned, and SHALL stay complete: background work that was running for the user when deletion started SHALL NOT write any of the deleted kinds of data afterwards. The deletion and its audit entry SHALL happen together or not at all.
+A signed-in user SHALL be able to delete all GitHub-derived data (`DELETE /api/v1/profile/github-data`, CSRF-protected). The system SHALL first cancel the user's active jobs, then delete: the stored GitHub profile and profile README, the display name taken from GitHub, the user's repository links, the developer profile with its skills, interests and evidence, the candidate pool and discovery records, recommendations and reasons, the keyword search and its results, saved and dismissed repositories, feedback events, the user's job history, and the user's cached GitHub responses. Shared repository data SHALL be deleted when no other user's link, candidate, recommendation, keyword search result, save or dismissal references it. The user account and the GitHub connection SHALL be kept, and the user SHALL be able to sync again from the start. Deletion SHALL be complete when the response is returned, and SHALL stay complete: background work that was running for the user when deletion started SHALL NOT write any of the deleted kinds of data afterwards. The deletion and its audit entry SHALL happen together or not at all.
 
 #### Scenario: Data deleted
 - **WHEN** a user with a synced profile, recommendations, saves and feedback deletes their GitHub data
@@ -31,8 +31,8 @@ A signed-in user SHALL be able to delete all GitHub-derived data (`DELETE /api/v
 - **THEN** they are taken to onboarding, where a new sync starts only when they ask for it
 
 #### Scenario: Running job finishes after deletion
-- **WHEN** a profile sync, profile analysis, discovery or recommendation job is in the middle of a step while the user deletes their GitHub data, and the step finishes afterwards
-- **THEN** the step writes nothing, the job ends as cancelled, and the user's GitHub profile, developer profile, repository links, candidates and recommendations still do not exist
+- **WHEN** a profile sync, profile analysis, discovery, recommendation or keyword search job is in the middle of a step while the user deletes their GitHub data, and the step finishes afterwards
+- **THEN** the step writes nothing, the job ends as cancelled, and the user's GitHub profile, developer profile, repository links, candidates, recommendations and keyword search still do not exist
 
 #### Scenario: Recording the deletion fails
 - **WHEN** writing the `github_data_deleted` audit entry fails during a GitHub data deletion
@@ -45,6 +45,10 @@ A signed-in user SHALL be able to delete all GitHub-derived data (`DELETE /api/v
 #### Scenario: Cache purge fails at deletion
 - **WHEN** purging the user's GitHub response cache fails as the deletion commits (a brief cache outage)
 - **THEN** the deletion still succeeds, and the purge is tried again in the background until it succeeds or its tries run out; entries left after that expire within the response cache's lifetime
+
+#### Scenario: Repository in another user's search results
+- **WHEN** a repository of the deleted user is referenced only by another user's keyword search results
+- **THEN** the repository is kept and the other user's results are unchanged
 
 ### Requirement: Delete account
 A signed-in user SHALL be able to delete their ContribFinder account (`DELETE /api/v1/auth/account`, CSRF-protected). The system SHALL cancel the user's jobs, delete the stored credential and all GitHub-derived data as above, delete the user, and end the session. When connected, it SHALL ask GitHub to revoke the authorization in the background, never inside the request, holding the token only encrypted; a failed revocation SHALL NOT stop the deletion and SHALL be recorded without the token. The deletion audit entry, the anonymization of the user's audit entries and the deletion of the user SHALL happen together or not at all. After deletion, signing in with the same GitHub account SHALL create a new, empty account.
@@ -83,6 +87,7 @@ The system SHALL provide a public privacy page that lists what ContribFinder sto
 - the derived developer profile;
 - the candidate pool with the search queries built from the profile;
 - recommendations;
+- the latest keyword search and its results, kept until the next search or until the GitHub data is deleted;
 - saved and dismissed projects;
 - feedback events;
 - sync and job history;
@@ -102,4 +107,23 @@ The signed-in dashboard SHALL offer "Delete GitHub data" and "Delete account", e
 #### Scenario: Confirmation required
 - **WHEN** the user clicks "Delete account"
 - **THEN** nothing is deleted until they confirm in a dialog that describes what will be deleted
+
+### Requirement: Audit entry retention
+The system SHALL remove the client address hash from audit entries older than a configured period (default 90 days) and SHALL delete failed sign-in entries older than a configured period (default 90 days), at least once a day. Other audit entries SHALL be kept. The privacy page SHALL state both periods.
+
+#### Scenario: Old address hash removed
+- **WHEN** a sign-in entry is 91 days old and the daily cleanup runs
+- **THEN** the entry still exists with its action, outcome and time, and holds no address hash
+
+#### Scenario: Old failed sign-in deleted
+- **WHEN** a failed sign-in entry is 91 days old and the daily cleanup runs
+- **THEN** the entry no longer exists
+
+#### Scenario: Recent and other entries kept
+- **WHEN** the daily cleanup runs
+- **THEN** a failed sign-in from 10 days ago keeps its address hash, and an account deletion entry from two years ago still exists
+
+#### Scenario: Privacy page
+- **WHEN** a visitor reads the audit entries category on the privacy page
+- **THEN** it says how long address hashes and failed sign-ins are kept
 

@@ -138,7 +138,14 @@ export const CONTRIBUTION_TYPE_OPTIONS: Option[] = Object.entries(CONTRIBUTION_T
   .map(([value, label]) => ({ value, label }))
 
 /** Why the list is empty, or null when there is nothing to explain. */
-export function emptyReason(status: RecommendationStatus | undefined, filtered: boolean): string {
+export function emptyReason(
+  status: RecommendationStatus | undefined,
+  filtered: boolean,
+  searched: boolean,
+): string {
+  if (searched) {
+    return 'No recommended project matches. The search covers only your recommendations.'
+  }
   if (filtered) return 'No recommendations match these filters.'
   if (!status || (!status.job && !status.last_generated_at)) {
     return 'Recommendations appear here once project discovery has finished.'

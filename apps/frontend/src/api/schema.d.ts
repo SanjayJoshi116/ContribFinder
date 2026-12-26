@@ -100,6 +100,22 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/auth/logout-others': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post: operations['auth_logout_others']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/auth/me': {
     parameters: {
       query?: never
@@ -212,6 +228,30 @@ export interface paths {
     get: operations['issues_retrieve']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/keyword-search': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * @description The user's latest keyword search. No score is exposed. The results are one short list,
+     *     never longer than the repositories one search analyzes.
+     */
+    get: operations['keyword_search_retrieve']
+    put?: never
+    /**
+     * @description The user's latest keyword search. No score is exposed. The results are one short list,
+     *     never longer than the repositories one search analyzes.
+     */
+    post: operations['keyword_search_start']
     delete?: never
     options?: never
     head?: never
@@ -888,6 +928,7 @@ export interface components {
      *     * `profile_analysis` - Profile Analysis
      *     * `repository_discovery` - Repository Discovery
      *     * `recommendation_generation` - Recommendation Generation
+     *     * `keyword_search` - Keyword Search
      * @enum {string}
      */
     JobTypeEnum:
@@ -895,6 +936,40 @@ export interface components {
       | 'profile_analysis'
       | 'repository_discovery'
       | 'recommendation_generation'
+      | 'keyword_search'
+    KeywordSearch: {
+      job: components['schemas']['SyncJob'] | null
+      keyword: string | null
+      /** Format: date-time */
+      started_at: string | null
+      analyzed_count: number
+      /** @description Analyzed repositories that do not match the profile. */
+      left_out_count: number
+      /** @description Repositories found that could not be analyzed, so their match is unknown. */
+      unchecked_count: number
+      /** @description Best first. */
+      results: components['schemas']['KeywordSearchResult'][]
+    }
+    KeywordSearchResult: {
+      readonly repository_id: number
+      readonly repository: components['schemas']['CandidateRepository']
+      readonly match_label: components['schemas']['MatchLabelEnum']
+      readonly technologies: components['schemas']['Technology'][]
+      readonly reasons: components['schemas']['Reason'][]
+      /**
+       * @description Empty when the repository's activity is unknown.
+       *
+       *     * `recently_active` - Recently Active
+       *     * `moderately_active` - Moderately Active
+       *     * `low_activity` - Low Activity
+       */
+      readonly activity_label:
+        components['schemas']['ActivityLabelEnum'] | components['schemas']['BlankEnum']
+      readonly relevant_issue_count: number
+    }
+    KeywordSearchStartRequest: {
+      keyword: string
+    }
     LanguageShare: {
       language: string
       /**
@@ -1416,7 +1491,10 @@ export interface operations {
   }
   auth_github_start: {
     parameters: {
-      query?: never
+      query?: {
+        /** @description Signed-in page of the app to return to. Any other value is ignored. */
+        next?: string
+      }
       header?: never
       path?: never
       cookie?: never
@@ -1530,6 +1608,48 @@ export interface operations {
         }
       }
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+    }
+  }
+  auth_logout_others: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Every other session ended. */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -1780,6 +1900,98 @@ export interface operations {
         }
       }
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+    }
+  }
+  keyword_search_retrieve: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['KeywordSearch']
+        }
+      }
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+    }
+  }
+  keyword_search_start: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['KeywordSearchStartRequest']
+        'application/x-www-form-urlencoded': components['schemas']['KeywordSearchStartRequest']
+        'multipart/form-data': components['schemas']['KeywordSearchStartRequest']
+      }
+    }
+    responses: {
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SyncJob']
+        }
+      }
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      429: {
         headers: {
           [name: string]: unknown
         }
@@ -2551,6 +2763,8 @@ export interface operations {
         page?: number
         /** @description Number of results to return per page. */
         page_size?: number
+        /** @description Every word appears in the repository's full name, description or topics (case-insensitive). */
+        q?: string
         /**
          * @description * `small` - Small
          *     * `medium` - Medium

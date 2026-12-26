@@ -78,6 +78,19 @@ def upsert_repository(gh: GitHubRepo, now: Any, *, metadata_fetched: bool = True
     return repo
 
 
+def store_search_results(repos: Sequence[GitHubRepo], now: Any) -> dict[int, Repository]:
+    """Store what a search found, by GitHub ID. In that order, after locking the batch: concurrent
+    runs storing overlapping results lock the shared rows (and the rows holding their names) in
+    the same order and never deadlock."""
+    lock_for_upsert(repos)
+    stored = {}
+    for gh in sorted(repos, key=lambda r: r.github_id):
+        # A search result carries no languages: it is not a metadata fetch.
+        repo = stored[gh.github_id] = upsert_repository(gh, now, metadata_fetched=False)
+        replace_topics(repo.pk, gh.topics)
+    return stored
+
+
 def lock_repository(repo: Repository) -> None:
     """Hold the repository row for a ``replace_*`` when nothing holds it yet (``upsert_repository``
     and the analysis' claim already do): two writers never interleave delete and insert

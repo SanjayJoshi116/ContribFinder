@@ -25,6 +25,7 @@ export const FILTER_KEYS = [
   'match',
   'difficulty',
   'contribution_type',
+  'q',
 ] as const
 export type FilterKey = (typeof FILTER_KEYS)[number]
 export type RecommendationFilters = Partial<Record<FilterKey, string>> & { page?: number }
@@ -68,7 +69,7 @@ export function useRecommendations(filters: RecommendationFilters, enabled = tru
   const path = recommendationsPath(filters)
   return useQuery<RecommendationPage, ApiError>({
     queryKey: [...recommendationListKey, path],
-    queryFn: () => apiFetch<RecommendationPage>(path),
+    queryFn: ({ signal }) => apiFetch<RecommendationPage>(path, { signal }),
     enabled,
     placeholderData: (previous) => previous,
   })
@@ -77,6 +78,6 @@ export function useRecommendations(filters: RecommendationFilters, enabled = tru
 export function useRecommendation(id: number) {
   return useQuery<RecommendationDetail, ApiError>({
     queryKey: recommendationDetailKey(id),
-    queryFn: () => apiFetch<RecommendationDetail>(`/recommendations/${id}`),
+    queryFn: ({ signal }) => apiFetch<RecommendationDetail>(`/recommendations/${id}`, { signal }),
   })
 }

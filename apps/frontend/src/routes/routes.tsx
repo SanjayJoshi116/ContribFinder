@@ -5,6 +5,7 @@ import { RequireAuth } from '@/features/auth/RequireAuth'
 import { SavedPage } from '@/features/feedback/SavedPage'
 import { IssueDetailPage } from '@/features/issues/IssueDetailPage'
 import { RecommendationDetailPage } from '@/features/recommendations/RecommendationDetailPage'
+import { SearchPage } from '@/features/search/SearchPage'
 
 import { AppShell } from './AppShell'
 import { LandingPage } from './LandingPage'
@@ -44,6 +45,7 @@ export const routes: RouteObject[] = [
                 ),
               },
               { path: '/app/saved', element: <SavedPage /> },
+              { path: '/app/search', element: <SearchPage /> },
               { path: '/onboarding', element: <OnboardingPage /> },
             ],
           },

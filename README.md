@@ -3,7 +3,7 @@
 Finds open-source repositories and issues that match a developer's demonstrated skills and
 interests. It builds an evidence-backed profile from GitHub and explains every recommendation.
 
-**Version 0.12.81** (dependency security updates; MVP+). After signing in with
+**Version 0.12.82** (keyword search, expiring GitHub tokens, sign-in and account operations; MVP+). After signing in with
 GitHub, your public profile, README, repositories, dependencies and contributions are synced in
 the background and turned into an evidence-backed profile: skills (with the evidence behind each),
 interests and languages. From that profile ContribFinder finds and analyzes candidate projects,
@@ -14,7 +14,8 @@ refresh everything, and delete your GitHub data or your account at any time
 (see the in-app privacy page). Each recommendation also lists the open issues that fit you, with
 their contribution type and an estimated difficulty (or "Not enough evidence"), and what was
 found at the project's root to help you set it up (CI, tests, a dev container, Docker Compose;
-shown, never scored). Ranking changes
+shown, never scored). You can search your recommendations, or search GitHub by keyword: the
+keyword finds projects, your profile decides which ones fit. Ranking changes
 are measured offline on a hand-judged benchmark before they count as improvements (see
 "Evaluating a ranking change"). Semantic matching comes later.
 
@@ -58,6 +59,10 @@ GitHub → Settings → Developer settings → OAuth Apps → **New OAuth App**
 
 Copy the **Client ID** and generate a **Client secret**. ContribFinder requests no OAuth scopes;
 it reads public data only.
+
+Apps registered from 2027-01-05 on get GitHub tokens that expire after 8 hours; older apps can turn
+this on in their settings. Both kinds are supported: ContribFinder renews an expiring token in the
+background (not yet checked with a real app whose tokens expire). After 6 months without use the user signs in again.
 
 ## 2a. Run locally (no Docker)
 
@@ -151,6 +156,8 @@ and 1000+), so the pool holds smaller projects as well as the most popular ones;
 are rejected as `not_code`; suspected lists (named `awesome-*` or tagged with a
 `DISCOVERY_EXCLUDED_TOPICS` topic) are analyzed once and are `not_code` unless they declare
 manifest dependencies.
+A keyword search on GitHub analyzes at most `KEYWORD_SEARCH_MAX_REPOSITORIES` projects (default 20)
+and can be started once per `KEYWORD_SEARCH_COOLDOWN_SECONDS` (default 300) per user.
 A completed sync or re-analysis starts a discovery run automatically, and a completed discovery
 starts a recommendation generation. Ranking limits and sizes (`RECOMMENDATION_*`,
 `RECOMMENDATIONS_TOP_N`, `REPO_SIZE_THRESHOLDS`) and the view de-duplication window
@@ -338,7 +345,8 @@ separately. Committing it is the judge's decision; if it stays local, the baseli
 
 The dashboard's "Your data" section and the public `/privacy` page cover what is stored.
 **Delete GitHub data** removes everything derived from GitHub (profile, skills, recommendations,
-saved and hidden projects, feedback, job history) and keeps your account, so you can sync again.
+your last keyword search, saved and hidden projects, feedback, job history) and keeps your
+account, so you can sync again.
 **Disconnect GitHub** deletes the stored credential and the same data at once, and revokes
 ContribFinder's authorization on GitHub in the background (a worker job, retried if GitHub is
 unreachable; the request never waits for GitHub). **Delete account** does both and removes the
@@ -389,9 +397,16 @@ set.
 
 ## Secrets
 
-`TOKEN_ENCRYPTION_KEYS` encrypts stored GitHub tokens. To rotate, put a new key first
-(`new,old`); old tokens still decrypt. If every key is lost, users just sign in again.
-Never commit `.env`. Report vulnerabilities privately ([`SECURITY.md`](SECURITY.md)).
+`TOKEN_ENCRYPTION_KEYS` encrypts stored GitHub tokens (access and refresh tokens). To rotate:
+
+1. Put a new key first (`new,old`) and restart the backend and the worker. Old tokens still
+   decrypt.
+2. Run `npm run manage -- rotate_token_encryption`. It encrypts every stored token with the new key
+   and prints how many it could not read.
+3. Wait a day, so that queued revocations (which hold encrypted tokens too) are done, then remove
+   the old key.
+
+If every key is lost, users just sign in again. Never commit `.env`. Report vulnerabilities privately ([`SECURITY.md`](SECURITY.md)).
 
 ## Tests
 

@@ -23,9 +23,10 @@ from jobs.models import SyncJob
 from services import dispatch
 from services.errors import JobCancelled, PermanentJobError, log_failure
 from services.github.errors import GitHubError
-from services.github.retry import Retry, attempt_number, decide_retry
+from services.github.retry import AUTH_INVALID, Retry, attempt_number, decide_retry
 from services.github.sync import STEPS
 from services.job_guard import held, lost_before, stale_before
+from services.locks import lock_developer
 
 logger = logging.getLogger(__name__)
 
@@ -33,15 +34,18 @@ SYNC = SyncJob.JobType.GITHUB_PROFILE_SYNC
 ANALYSIS = SyncJob.JobType.PROFILE_ANALYSIS
 DISCOVERY = SyncJob.JobType.REPOSITORY_DISCOVERY
 RECOMMENDATIONS = SyncJob.JobType.RECOMMENDATION_GENERATION
+KEYWORD_SEARCH = SyncJob.JobType.KEYWORD_SEARCH
 Status = SyncJob.Status
 
 DISCOVERY_STEPS = ("queries", "search", "interactions", "pool", "analysis")
 RECOMMENDATION_STEPS = ("recommendations",)
+KEYWORD_SEARCH_STEPS = ("search", "analysis", "ranking")
 STEPS_BY_JOB_TYPE: dict[str, tuple[str, ...]] = {
     SYNC: STEPS,
     ANALYSIS: ("analysis",),
     DISCOVERY: DISCOVERY_STEPS,
     RECOMMENDATIONS: RECOMMENDATION_STEPS,
+    KEYWORD_SEARCH: KEYWORD_SEARCH_STEPS,
 }
 
 
@@ -253,6 +257,18 @@ class SyncCooldown(Exception):
     retry_after: int
 
 
+class ProfileNotAnalyzed(Exception):
+    pass
+
+
+class SearchRunning(Exception):
+    pass
+
+
+class DiscoveryRunning(Exception):
+    pass
+
+
 def active_jobs(user: User, job_type: str = SYNC) -> QuerySet[SyncJob]:
     """Active jobs, excluding RUNNING jobs that stopped updating (dead worker)."""
     return SyncJob.objects.filter(
@@ -263,7 +279,7 @@ def active_jobs(user: User, job_type: str = SYNC) -> QuerySet[SyncJob]:
 def _task_for(job_type: str) -> Any:
     from developers.tasks import extract_developer_skills
     from github.tasks import sync_github_profile
-    from recommendations.tasks import generate_recommendations
+    from recommendations.tasks import generate_recommendations, search_by_keyword
     from repositories.tasks import generate_candidates
 
     tasks: dict[str, Any] = {
@@ -271,6 +287,7 @@ def _task_for(job_type: str) -> Any:
         ANALYSIS: extract_developer_skills,
         DISCOVERY: generate_candidates,
         RECOMMENDATIONS: generate_recommendations,
+        KEYWORD_SEARCH: search_by_keyword,
     }
     return tasks[job_type]
 
@@ -372,6 +389,12 @@ def _start_job(user: User, job_type: str) -> tuple[SyncJob, bool]:
     return job, True
 
 
+def _enforce_cooldown(since: datetime, seconds: int) -> None:
+    remaining = (since + timedelta(seconds=seconds) - timezone.now()).total_seconds()
+    if remaining > 0:
+        raise SyncCooldown(retry_after=math.ceil(remaining))
+
+
 def start_profile_sync(user: User, *, enforce_cooldown: bool = True) -> tuple[SyncJob, bool]:
     """Return ``(job, created)``. An active job is returned as-is instead of starting another.
 
@@ -384,16 +407,26 @@ def start_profile_sync(user: User, *, enforce_cooldown: bool = True) -> tuple[Sy
         return existing, False
 
     if enforce_cooldown and (done := last_completed(user)) and done.completed_at:
-        ready_at = done.completed_at + timedelta(seconds=settings.SYNC_COOLDOWN_SECONDS)
-        remaining = (ready_at - timezone.now()).total_seconds()
-        if remaining > 0:
-            raise SyncCooldown(retry_after=math.ceil(remaining))
+        _enforce_cooldown(done.completed_at, settings.SYNC_COOLDOWN_SECONDS)
 
     return _start_job(user, SYNC)
 
 
-def needs_initial_sync(user: User) -> bool:
-    return last_completed(user) is None and not active_jobs(user).exists()
+def needs_sync_at_sign_in(user: User) -> bool:
+    """Never synced, or the latest sync or discovery failed because GitHub refused the access
+    that signing in has just renewed."""
+    if active_jobs(user).exists():
+        return False
+    if last_completed(user) is None:
+        return True
+    latest = (
+        SyncJob.objects.filter(user=user, job_type=job_type).order_by("-created_at").first()
+        for job_type in (SYNC, DISCOVERY)
+    )
+    return any(
+        job is not None and job.status == Status.FAILED and job.error_code == AUTH_INVALID
+        for job in latest
+    )
 
 
 def start_profile_analysis(user: User) -> tuple[SyncJob, bool]:
@@ -457,3 +490,36 @@ def rerun_recommendations_if_requested(job: SyncJob) -> None:
 def start_recommendations_after(job: SyncJob) -> None:
     """``on_completed`` hook of repository discovery jobs."""
     start_recommendations(job.user)
+
+
+def start_keyword_search(user: User, keyword: str) -> SyncJob:
+    """Queue a GitHub search for ``keyword`` (normalized), replacing the user's previous search
+    and its results. Raises GitHubNotConnected, ProfileNotAnalyzed, SearchRunning,
+    DiscoveryRunning (they share the user's GitHub limits), or SyncCooldown(retry_after),
+    counted from the previous start whatever its outcome: a failed search used requests too."""
+    from developers.models import DeveloperProfile
+    from recommendations.models import KeywordSearch
+
+    if not GitHubAccount.objects.filter(user=user).exists():
+        raise GitHubNotConnected()
+    if not DeveloperProfile.objects.filter(user=user).exists():
+        raise ProfileNotAnalyzed()
+    if active_jobs(user, KEYWORD_SEARCH).exists():
+        raise SearchRunning()
+    if any(active_jobs(user, job_type).exists() for job_type in (SYNC, ANALYSIS, DISCOVERY)):
+        raise DiscoveryRunning()
+    previous = SyncJob.objects.filter(user=user, job_type=KEYWORD_SEARCH).first()  # newest
+    if previous is not None:
+        _enforce_cooldown(previous.created_at, settings.KEYWORD_SEARCH_COOLDOWN_SECONDS)
+    with transaction.atomic():
+        job, created = _start_job(user, KEYWORD_SEARCH)
+        if not created:  # a concurrent start won
+            raise SearchRunning()
+        developer = lock_developer(user.pk)
+        if developer is None:  # deleted meanwhile: the job goes with this transaction
+            raise ProfileNotAnalyzed()
+        KeywordSearch.objects.filter(developer=developer).delete()
+        KeywordSearch.objects.create(
+            developer=developer, job=job, keyword=keyword, started_at=job.created_at
+        )
+    return job

@@ -10,6 +10,7 @@ import { routes } from './routes/routes'
 const router = createBrowserRouter(routes)
 const queryClient = createQueryClient({
   navigate: (path) => router.navigate(path, { replace: true }),
+  currentPath: () => router.state.location.pathname + router.state.location.search,
 })
 
 createRoot(document.getElementById('root')!).render(

@@ -2096,6 +2096,31 @@ failed from 2026-12-07. Lockfiles only, all inside the declared ranges; no spec 
 - Found by the audit on 2026-12-23 (DEP-8…DEP-10): `sqlparse` 0.6.1, `es-toolkit` 1.54.0,
   `parse5` 8.1.1 (brings `entities` 9.0.0; frontend install run by the owner).
 
+**Keyword search, expiring tokens, sign-in and account operations**  v0.12.82
+
+Five OpenSpec changes in one release; API additions only, no ranking change.
+- `search-within-recommendations`: `q` on `RecommendationFilter` (`Exists` on topics, so no
+  duplicate rows) and the dashboard search box.
+- `github-keyword-search`: `KeywordSearch` / `KeywordSearchResult`, `services/keyword_search/`,
+  `recommendations/search_api.py`, job type `KEYWORD_SEARCH`, page `/app/search`. Extracted without
+  behaviour change: `services/repositories/batch.py` (threaded analysis),
+  `services/discovery/developer.py`, `storage.store_search_results`.
+- `expiring-github-tokens`: `services/github/credentials.py` (claim, renew, poll, take over), one
+  repeat after a 401 in user clients, renewal before revocation. Migration `github.0003`.
+- `sign-in-flow`: pending sign-in record with PKCE verifier and return path, `SignInAgain`,
+  `returnPath.ts`, `POST /auth/logout-others`. Migration `accounts.0008`.
+- `account-operations`: `deactivate_user` / `reactivate_user`, audit retention task,
+  `rotate_token_encryption`, `due_profiles` skips deactivated and idle users. Migration
+  `accounts.0007`.
+- Tests patched to the moved code: `test_discovery_repository_data.py`
+  (`services.github.storage.upsert_repository`), `test_repository_analysis.py`
+  (`services.github.credentials.decrypt_token`), `feedback.test.tsx` (dialog text).
+- Checked against real GitHub on 2026-12-26: sign-in with PKCE and the return to a recommendation
+  page; one keyword search (51 s, 20 repositories analyzed; numbers in its `design.md`).
+- Audit retention: the owner chose 90 days for failed sign-ins too (365 was proposed).
+- Carry-over: `expiring-github-tokens` stays open (tasks 1.1 and 5.3): token answer, refused
+  refresh and revocation are not yet checked with a test app whose tokens expire.
+
 
 **Post-MVP**: personalized or feedback-based ranking, notifications, contribution tracking,
 contribution plans, similar repositories, observability dashboards (Sentry, Prometheus, Grafana).
@@ -2113,4 +2138,4 @@ series: bootstrap intervals (0.12.19), feedback report (0.12.20), label calibrat
 (0.12.21), dismiss reasons (0.12.23), setup readiness (0.12.24), discovery yield report (0.12.25), post-analysis pool cleanup (0.12.26),
 data versions (0.12.27), new seeds stored inactive (0.12.28),
 rank constraint (0.12.29, T-12), Content Security Policy (0.12.30), JSON report writer (0.12.33, T-14), dependency audit (0.12.34), labeled-issue fetch
-(0.12.35), released-name refresh (0.12.36), route-level id validation (0.12.37), browser tests on the production build (0.12.38), config review fixes (0.12.39), core review fixes (0.12.40), accounts review fixes (0.12.41), github review fixes (0.12.42), e2e seed review fixes (0.12.43), services review fixes (0.12.44), GitHub services review fixes (0.12.45), API client review fixes (0.12.46), auth review fixes (0.12.47), jobs review fixes (0.12.48), developers review fixes (0.12.49), repositories review fixes (0.12.50), issues review fixes (0.12.51), recommendations review fixes (0.12.52), feedback review fixes (0.12.53), profiling review fixes (0.12.54), app review fixes (0.12.55), routes review fixes (0.12.56), issue detail review fixes (0.12.57), e2e config review fixes (0.12.58), scripts review fixes (0.12.59), CI review fixes (0.12.60), public-release preparation (0.12.61), services/repositories review fixes (0.12.62), services/issues review fixes (0.12.63), services/discovery review fixes (0.12.64), services/matching review fixes (0.12.65), services/ranking review fixes (0.12.66), services/evaluation review fixes (0.12.67), recommendations view review fixes (0.12.68), fix-diff review of 0.12.66–0.12.68 (0.12.69), feedback interface review fixes (0.12.70), profile page review fixes (0.12.71), pipeline progress review fixes (0.12.72), shared components review fixes (0.12.73), root config review fixes (0.12.74; the full review sweep complete), fix-diff review of 0.12.70–0.12.74 (0.12.75), cache generation for data deletion (0.12.76), migration round trip (0.12.78), task dispatch and failure logs (0.12.79), feedback ids and signal enum (0.12.80).
+(0.12.35), released-name refresh (0.12.36), route-level id validation (0.12.37), browser tests on the production build (0.12.38), config review fixes (0.12.39), core review fixes (0.12.40), accounts review fixes (0.12.41), github review fixes (0.12.42), e2e seed review fixes (0.12.43), services review fixes (0.12.44), GitHub services review fixes (0.12.45), API client review fixes (0.12.46), auth review fixes (0.12.47), jobs review fixes (0.12.48), developers review fixes (0.12.49), repositories review fixes (0.12.50), issues review fixes (0.12.51), recommendations review fixes (0.12.52), feedback review fixes (0.12.53), profiling review fixes (0.12.54), app review fixes (0.12.55), routes review fixes (0.12.56), issue detail review fixes (0.12.57), e2e config review fixes (0.12.58), scripts review fixes (0.12.59), CI review fixes (0.12.60), public-release preparation (0.12.61), services/repositories review fixes (0.12.62), services/issues review fixes (0.12.63), services/discovery review fixes (0.12.64), services/matching review fixes (0.12.65), services/ranking review fixes (0.12.66), services/evaluation review fixes (0.12.67), recommendations view review fixes (0.12.68), fix-diff review of 0.12.66–0.12.68 (0.12.69), feedback interface review fixes (0.12.70), profile page review fixes (0.12.71), pipeline progress review fixes (0.12.72), shared components review fixes (0.12.73), root config review fixes (0.12.74; the full review sweep complete), fix-diff review of 0.12.70–0.12.74 (0.12.75), cache generation for data deletion (0.12.76), migration round trip (0.12.78), task dispatch and failure logs (0.12.79), feedback ids and signal enum (0.12.80), keyword search and the `accounts` P1 and P2 ideas (0.12.82).

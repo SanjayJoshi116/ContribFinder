@@ -27,7 +27,12 @@ from recommendations.models import (
 from services.errors import PermanentJobError
 from services.job_guard import heartbeat, job_write, merge_metadata, save_progress
 from services.locks import lock_developer
-from services.matching.features import DeveloperFeatures, load_candidates, load_developer
+from services.matching.features import (
+    DeveloperFeatures,
+    RepoData,
+    load_candidates,
+    load_developer,
+)
 from services.matching.issues import load_issues
 from services.matching.issues import snapshot as issue_snapshot
 from services.matching.technologies import Tech
@@ -95,6 +100,24 @@ def active_config() -> ScoringConfig:
     return config
 
 
+def rank_stored(
+    dev: DeveloperFeatures,
+    repositories: list[RepoData],
+    config: ScoringConfig,
+    now: datetime,
+) -> list[Scored]:
+    """Rank with the production inputs (configuration, stored issues, minimum score), uncut."""
+    return rank_pool(
+        dev,
+        repositories,
+        config.weights,
+        config.params,
+        lambda ids: load_issues(ids, now, settings.ISSUE_MAX_AGE_DAYS),
+        min_score=settings.RECOMMENDATION_MIN_SCORE,
+        top_n=None,
+    )
+
+
 class RecommendationService:
     def __init__(self, job: SyncJob, now: datetime | None = None) -> None:
         self.job = job
@@ -116,15 +139,7 @@ class RecommendationService:
             for _ in range(MAX_ATTEMPTS):
                 self._check_cancelled()
                 # Uncut: dismissals made while ranking are dropped before the top N is taken.
-                ranked = rank_pool(
-                    dev,
-                    candidates,
-                    config.weights,
-                    config.params,
-                    lambda ids: load_issues(ids, now, settings.ISSUE_MAX_AGE_DAYS),
-                    min_score=settings.RECOMMENDATION_MIN_SCORE,
-                    top_n=None,
-                )
+                ranked = rank_stored(dev, candidates, config, now)
                 try:
                     kept = self._persist(profile, config, dev, ranked, now)
                     break

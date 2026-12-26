@@ -107,7 +107,8 @@ ContribFinder/
 │  │  │                     queries.py (latest_snapshot prefetch); discovery_report command
 │  │  ├─ issues/            Issue (shared, analysis on the row), RecommendedIssue; issue
 │  │  │                     detail API (Phase 7)
-│  │  ├─ recommendations/   ScoringConfig, Recommendation, RecommendationReason; API; generation
+│  │  ├─ recommendations/   ScoringConfig, Recommendation, RecommendationReason, KeywordSearch,
+│  │  │                     KeywordSearchResult; API (search_api.py: keyword search); generation
 │  │  │                     and freshness tasks; evaluate_ranking, export_benchmark_developer,
 │  │  │                     benchmark_sheet, import_judgments, build_benchmark commands;
 │  │  │                     migrations/_seeding.py (frozen helpers: later seeds stored inactive)
@@ -122,7 +123,7 @@ ContribFinder/
 │  │  │                     the next search adds holdout-v3), benchmark-v2.json (personas plus
 │  │  │                     judged real developers; selection benchmark once it exists),
 │  │  │                     baselines.json (format 4, keyed by dataset, top N each)
-│  │  └─ services/          crypto.py (token encryption), audit.py, jobs.py (start/claim/finish
+│  │  └─ services/          crypto.py (token encryption), audit.py (+ retention), jobs.py (start/claim/finish
 │  │     │                  jobs), errors.py (PermanentJobError, JobCancelled, log_failure),
 │  │     │                  dispatch.py (send / after_commit: broker refusal logged), job_guard.py
 │  │     │                  (stale_before, lost_before, job_write, save_progress, merge_metadata,
@@ -132,15 +133,19 @@ ContribFinder/
 │  │     │                  (join_names),
 │  │     │                  data_deletion.py (GitHub data / account deletion), data_versions.py
 │  │     │                  (when each derived data area last changed)
-│  │     ├─ github/         oauth.py, accounts.py; GitHubClient, GitHubSyncService (Phase 2),
+│  │     ├─ github/         oauth.py, accounts.py, credentials.py (user token, renewal); GitHubClient, GitHubSyncService (Phase 2),
 │  │     │                  storage.py (shared repository upserts, lock_repository), errors.py
 │  │     │                  (typed errors, API_VERSION, error_for_response)
 │  │     ├─ profiling/      taxonomy, manifests, readme/collectors, confidence, interests,
 │  │     │                  experience, summary, analysis (Phase 3)
 │  │     ├─ discovery/      queries, filters (prefilter/eligibility), ordering (pool order),
-│  │     │                  DiscoveryService (Phase 4), yield_report (search yield per strategy
+│  │     │                  DiscoveryService (Phase 4), developer (login, owned names,
+│  │     │                  skills; shared with keyword search), yield_report (search yield per strategy
 │  │     │                  and band)
-│  │     ├─ repositories/   analysis, lifecycle, staleness, backlog (shared repository data,
+│  │     ├─ keyword_search/ query (keyword rules, GitHub queries), service (search → analysis →
+│  │     │                  ranking; never writes the pool; the keyword is never logged)
+│  │     ├─ repositories/   analysis, batch (threaded analysis, shared with discovery),
+│  │     │                  lifecycle, staleness, backlog (shared repository data,
 │  │     │                  Phase 4), setup (setup facts from the root listing; shown, never scored)
 │  │     ├─ issues/         labels (normalization), classify (type, difficulty),
 │  │     │                  technologies, analysis (Phase 7)
@@ -280,6 +285,8 @@ Local, no Docker (primary on this machine):
 - `npm run manage -- discovery_report [--since DAYS] [--json OUT]` (0.12.25): discovery search
   yield per strategy, star band and both, from finished runs' `query_yield`. Aggregates only,
   read-only; use it before changing queries, shares, bands or the budget.
+- `npm run manage -- rotate_token_encryption` (0.12.82): re-encrypts stored GitHub tokens with the
+  newest key and prints counts only; full rotation in README "Secrets".
 - Real judged developers (README "Judging real developers"): `export_benchmark_developer` →
   `benchmark_sheet` (blind CSV) → `import_judgments` → `build_benchmark`. `evaluate_ranking`
   defaults to the selection benchmark: `benchmark-v2` once it holds a `real` developer, else
@@ -335,7 +342,7 @@ Frontend (`apps/frontend`, npm):
 
 ## 7. Status and roadmap
 
-Current: **v0.12.81**. Phases 1–5, 7, 8a, 8b shipped; MVP definition of done (SRS-2 §82) met
+Current: **v0.12.82**. Phases 1–5, 7, 8a, 8b shipped; MVP definition of done (SRS-2 §82) met
 in v0.6.0. The full per-release record (phase FRs, deviations as built, carry-overs, every fix
 release since 0.12.1) lives in **`CLAUDE_HISTORY.md`**: read the entry for an area before
 changing it. Per-release detail also in `CHANGELOG.md`; accepted behaviour in `openspec/specs/`.
@@ -350,7 +357,8 @@ with `--write-baseline`. Judging `real-a-v2` / building `benchmark-v2` is option
 
 **Next** (`ideas.md`, each needs an OpenSpec change). The repository is public since 2026-11-16
 (PUB-3 done; `main` ruleset requires a pull request and the six CI checks, the owner bypasses).
-Can ship now (no ranking change): the
+First: the open tasks of `expiring-github-tokens` (check with a real app whose tokens expire; K-6),
+before an OAuth app registered from 2027-01-05 is used. Can ship now (no ranking change): the
 interface revamp (§18, owner request: design direction first, one OpenSpec change per step),
 other §15/§5 platform items. Ranking-visible (†): IDF weighting, diversity, stated
 preferences, contribution-success signals, opportunity qualifiers, upstream dependencies,
@@ -399,6 +407,9 @@ GitHub and data:
   `client._api_origin` the one origin check; `client.parse_dt` the one time parser.
 - Raw-file readers use `_Response.content` (cleaned by `storable`), never `.text`.
 - Revoke tokens only through `accounts.queue_revocation`; nothing on the request path calls GitHub.
+- User tokens are read and renewed only through `services/github/credentials.py`
+  (`usable_credential`): the renewal is claimed on the row, with no lock during the GitHub call.
+- Keyword search never writes the candidate pool or recommendations, and never logs the keyword.
 - Repository rows are never deleted for a name (`lifecycle.release_name`); eligibility and
   RECOMMENDABLE/INDEXED change only in `services/repositories/lifecycle.py`. Newest snapshot via
   `repositories.queries.latest_snapshot`; current activity via `features.current_activity` /
@@ -420,6 +431,8 @@ GitHub and data:
   The check runs after every set (never gated on the shared `_cache_backoff` state, which races
   between worker threads) and fails closed. A purge that fails at a deletion's commit is retried
   (`github.purge_user_cache`); the generation never covers entries written before the deletion.
+- Deactivate users only through `services/accounts.deactivate_user` (the admin action), never by
+  setting `is_active`. The audit retention periods are also stated on `PrivacyPage.tsx`.
 - New user-linked model: deleted by `delete_github_data` or kept on purpose, category on
   `PrivacyPage.tsx` (`test_privacy_coverage.py`).
 

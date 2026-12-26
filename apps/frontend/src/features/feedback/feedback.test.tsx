@@ -837,7 +837,9 @@ describe('your data', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Delete GitHub data' }))
     const dialog = await screen.findByRole('alertdialog')
-    expect(dialog).toHaveTextContent(/recommendations, saved and hidden projects/)
+    expect(dialog).toHaveTextContent(
+      /recommendations, last keyword search, saved and hidden projects/,
+    )
     expect(callsTo(fetchMock, 'DELETE', '/api/v1/profile/github-data')).toHaveLength(0)
 
     await user.click(within(dialog).getByRole('button', { name: 'Delete data' }))

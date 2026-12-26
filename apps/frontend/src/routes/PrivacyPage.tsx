@@ -65,6 +65,12 @@ const CATEGORIES: Category[] = [
     retention: UNTIL_DELETED,
   },
   {
+    name: 'Keyword search and its results',
+    purpose: 'The last keyword you searched for on GitHub and the matching projects it found.',
+    retention:
+      'Until your next search, or until you delete your GitHub data, disconnect GitHub or delete your account.',
+  },
+  {
     name: 'Saved and hidden projects',
     purpose:
       'To keep the projects you saved and never recommend the ones you hid, with the reason you gave for hiding one, if any.',
@@ -85,14 +91,14 @@ const CATEGORIES: Category[] = [
     name: 'Sign-in sessions',
     purpose: 'To keep you signed in on this device.',
     retention:
-      'Until you sign out, or for 14 days. Disconnecting GitHub ends your sessions on every device.',
+      'Until you sign out, or for 14 days. You can sign out your other devices from the dashboard, and disconnecting GitHub ends your sessions on every device.',
   },
   {
     name: 'Audit entries',
     purpose:
-      'A record of sign-ins, disconnects and deletions, with a one-way hash of the network address, for security. They never contain credentials.',
+      'A record of account events such as sign-ins, disconnects and deletions, with a one-way hash of the network address, for security. They never contain credentials.',
     retention:
-      'Kept after account deletion, without any link to you: your GitHub ID, username and address hash are removed from them.',
+      'Address hashes are removed after 90 days, and failed sign-ins are deleted after 90 days. The rest is kept, after account deletion without any link to you: your GitHub ID, username and address hash are removed from them.',
   },
 ]
 

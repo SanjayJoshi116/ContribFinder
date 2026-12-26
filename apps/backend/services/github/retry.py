@@ -13,6 +13,9 @@ from .errors import (
     GitHubTransientError,
 )
 
+# GitHub refused the credential: for a user's job, signing in again fixes it.
+AUTH_INVALID = "github_auth_invalid"
+
 BACKOFF_BASE_SECONDS = 30
 BACKOFF_MAX_SECONDS = 600
 
@@ -45,7 +48,7 @@ def decide_retry(
     if isinstance(error, PermanentJobError):
         return Fail(error.code)
     if isinstance(error, GitHubAuthError):
-        return Fail("github_auth_invalid")
+        return Fail(AUTH_INVALID)
     if isinstance(error, GitHubRateLimited):
         if error.retry_after > max_delay or attempts >= max_attempts:
             return Fail("github_rate_limited")

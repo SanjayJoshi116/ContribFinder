@@ -4,22 +4,25 @@ import { useNavigate, useOutletContext } from 'react-router'
 import { ApiError, apiFetch } from '@/api/client'
 import type { DisconnectResult, Me } from '@/api/types'
 import { dataVersionsKey } from '@/app/dataVersions'
-import { ENDS_SESSION_META_KEY, leaveSignedIn, meQueryKey } from '@/app/session'
+import {
+  ENDS_SESSION_META_KEY,
+  RENEWS_SESSION_META_KEY,
+  leaveSignedIn,
+  meQueryKey,
+} from '@/app/session'
 
 export { ENDS_SESSION_META_KEY, meQueryKey }
 
-export const GITHUB_SIGN_IN_URL = '/api/v1/auth/github'
-
 const endsSessionMeta = { [ENDS_SESSION_META_KEY]: true }
 
-/** Prefix of every account action (log out, disconnect, delete data, delete account): one runs
- * at a time (`useAccountActionPending`). */
+/** Prefix of every account action (log out, sign out other devices, disconnect, delete data,
+ * delete account): one runs at a time (`useAccountActionPending`). */
 export const accountMutationKey = ['account'] as const
 
 export function useMe() {
   return useQuery<Me, ApiError>({
     queryKey: meQueryKey,
-    queryFn: () => apiFetch<Me>('/auth/me'),
+    queryFn: ({ signal }) => apiFetch<Me>('/auth/me', { signal }),
     staleTime: 60_000,
   })
 }
@@ -60,6 +63,23 @@ function useSignOutMutation<T>({ name, path, method = 'POST' }: SignOut) {
 
 export function useLogout() {
   return useSignOutMutation<void>({ name: 'logout', path: '/auth/logout' })
+}
+
+/** Ends every other session. This one gets a new cookie, so a request in flight with the old one
+ * answers 401: those are ignored (the meta key) and everything shown is asked for again. That
+ * answer also deletes the session cookie, the new one included, so whatever is still in flight is
+ * aborted first; every query passes its `signal` for this. */
+export function useLogoutOthers() {
+  const queryClient = useQueryClient()
+  return useMutation<void, ApiError>({
+    mutationKey: [...accountMutationKey, 'logout-others'],
+    mutationFn: () => apiFetch<void>('/auth/logout-others', { method: 'POST' }),
+    meta: { ...endsSessionMeta, [RENEWS_SESSION_META_KEY]: true },
+    onSuccess: async () => {
+      await queryClient.cancelQueries()
+      void queryClient.invalidateQueries()
+    },
+  })
 }
 
 export function useDisconnectGitHub() {

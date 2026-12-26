@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 
 import { Loaded } from '@/components/Loaded'
+import { SignInAgain } from '@/features/auth/SignInAgain'
 
 import { useDiscoveryStatus } from './api'
-import { describeDiscovery } from './messages'
+import { type DiscoveryMessage, describeDiscovery } from './messages'
 
 /** Discovery state only: no scores, percentages or ranked lists (recommendations: Phase 5). */
 export function DiscoveryCard() {
@@ -37,7 +38,7 @@ function useMinute(ticking: boolean): number {
   return now
 }
 
-function DiscoveryState({ text, alert }: { text: string; alert: boolean }) {
+function DiscoveryState({ text, alert, signIn }: DiscoveryMessage) {
   return (
     <section className="space-y-1 rounded-md border p-4" aria-labelledby="discovery-heading">
       <h2 id="discovery-heading" className="font-medium">
@@ -52,6 +53,7 @@ function DiscoveryState({ text, alert }: { text: string; alert: boolean }) {
           {text}
         </p>
       )}
+      {signIn && <SignInAgain />}
     </section>
   )
 }

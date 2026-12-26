@@ -187,6 +187,10 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_SECURE = False
 SESSION_COOKIE_AGE = env.int("SESSION_COOKIE_AGE", default=int(timedelta(days=14).total_seconds()))
+# Days until audit entries lose their address hash, and until failed sign-ins are deleted. The
+# privacy page states both.
+AUDIT_ADDRESS_RETENTION_DAYS = env.int("AUDIT_ADDRESS_RETENTION_DAYS", default=90)
+AUDIT_FAILED_SIGN_IN_RETENTION_DAYS = env.int("AUDIT_FAILED_SIGN_IN_RETENTION_DAYS", default=90)
 
 # The SPA reads the CSRF cookie and echoes it in X-CSRFToken.
 CSRF_COOKIE_HTTPONLY = False
@@ -457,6 +461,12 @@ ACTIVITY_THRESHOLDS: dict[str, int] = env_mapping(
     },
 )
 
+# --- Keyword search ---
+# Repositories analyzed per search, and seconds between two searches of one user: together they
+# bound a user's GitHub requests (about 15 per repository never analyzed before).
+KEYWORD_SEARCH_MAX_REPOSITORIES = env.int("KEYWORD_SEARCH_MAX_REPOSITORIES", default=20)
+KEYWORD_SEARCH_COOLDOWN_SECONDS = env.int("KEYWORD_SEARCH_COOLDOWN_SECONDS", default=300)
+
 # --- Recommendations (Phase 5) ---
 # Weights, bands and signal parameters are versioned ScoringConfig rows, not settings.
 RECOMMENDATIONS_TOP_N = env.int("RECOMMENDATIONS_TOP_N", default=50)
@@ -521,6 +531,10 @@ CELERY_BEAT_SCHEDULE = {
     },
     "clear-expired-sessions": {
         "task": "accounts.clear_expired_sessions",
+        "schedule": 24 * 60 * 60.0,
+    },
+    "apply-audit-retention": {
+        "task": "accounts.apply_audit_retention",
         "schedule": 24 * 60 * 60.0,
     },
     "refresh-recommendations": {

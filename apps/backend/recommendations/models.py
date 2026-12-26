@@ -6,6 +6,7 @@ from django.db import models
 from django.db.models import Q
 
 from developers.models import DeveloperProfile
+from jobs.models import SyncJob
 from repositories.models import ActivityLabel, Repository
 from services.ranking import config
 from services.text import join_names
@@ -154,3 +155,53 @@ class RecommendationReason(models.Model):
 
     def __str__(self) -> str:
         return f"{self.type}: {self.text}"
+
+
+class KeywordSearch(models.Model):
+    """A developer's latest keyword search on GitHub; a new one replaces it. Its results are
+    separate from the candidate pool and the recommendations. The counts are set with the
+    results: ``left_out_count`` was analyzed but is not a match, ``unchecked_count`` was found
+    but could not be analyzed."""
+
+    developer = models.OneToOneField(
+        DeveloperProfile, on_delete=models.CASCADE, related_name="keyword_search"
+    )
+    job = models.OneToOneField(SyncJob, on_delete=models.CASCADE, related_name="keyword_search")
+    keyword = models.CharField(max_length=100)
+    started_at = models.DateTimeField()
+    analyzed_count = models.PositiveSmallIntegerField(default=0)
+    left_out_count = models.PositiveSmallIntegerField(default=0)
+    unchecked_count = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        verbose_name_plural = "keyword searches"
+
+    def __str__(self) -> str:
+        return f"KeywordSearch(developer={self.developer_id})"  # the keyword is user data
+
+
+class KeywordSearchResult(models.Model):
+    """A repository found by a keyword search that matches the profile, as ranked then.
+    ``reasons`` holds what ``RecommendationReason`` holds: text built only from signals."""
+
+    search = models.ForeignKey(KeywordSearch, on_delete=models.CASCADE, related_name="results")
+    repository = models.ForeignKey(
+        Repository, on_delete=models.CASCADE, related_name="keyword_search_results"
+    )
+    position = models.PositiveSmallIntegerField()
+    match_label = models.CharField(max_length=10, choices=MatchLabel.choices)
+    technologies = models.JSONField(default=list, blank=True)
+    activity_label = models.CharField(max_length=20, choices=ActivityLabel.choices, blank=True)
+    relevant_issue_count = models.PositiveSmallIntegerField(default=0)
+    reasons = models.JSONField(default=list, blank=True)  # [{type, text, detail}], best first
+
+    class Meta:
+        ordering = ["search", "position"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["search", "repository"], name="unique_keyword_search_result"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.search_id}:{self.repository_id}"

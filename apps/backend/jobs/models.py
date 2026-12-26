@@ -30,6 +30,7 @@ class SyncJob(models.Model):
         PROFILE_ANALYSIS = "profile_analysis"
         REPOSITORY_DISCOVERY = "repository_discovery"
         RECOMMENDATION_GENERATION = "recommendation_generation"
+        KEYWORD_SEARCH = "keyword_search"
 
     Status = JobStatus
 

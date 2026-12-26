@@ -1,22 +1,31 @@
-"""GitHub OAuth App flow: authorize URL, code exchange, identity, grant revocation.
+"""GitHub OAuth App flow: authorize URL, code exchange, token renewal, identity, revocation.
 
 Only this module talks to GitHub's OAuth endpoints. Exceptions carry a stable ``code``
 and a message that never includes the authorization code, token or client secret.
 """
 
+import base64
+import hashlib
 from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
 from urllib.parse import urlencode
 
 import httpx
 from django.conf import settings
+from django.utils import timezone
 
 from services.github.errors import (
     API_VERSION,
+    GitHubAuthError,
+    GitHubClientError,
     GitHubRateLimited,
     GitHubTransientError,
     error_for_response,
 )
 from services.github.text import parse_json
+
+TOKEN_PATH = "/login/oauth/access_token"  # noqa: S105  (a path)
 
 
 class OAuthError(Exception):
@@ -31,6 +40,26 @@ class OAuthError(Exception):
 class TokenResult:
     access_token: str
     scopes: str
+    refresh_token: str = ""
+    expires_at: datetime | None = None  # None: the token never expires
+    refresh_expires_at: datetime | None = None
+
+    @classmethod
+    def from_api(cls, payload: dict[str, Any]) -> "TokenResult":
+        """Raises ValueError, TypeError or OverflowError for an unreadable lifetime."""
+        now = timezone.now()
+
+        def ends(key: str) -> datetime | None:
+            seconds = payload.get(key)
+            return None if seconds is None else now + timedelta(seconds=int(seconds))
+
+        return cls(
+            access_token=payload["access_token"],
+            scopes=payload.get("scope", ""),
+            refresh_token=payload.get("refresh_token") or "",
+            expires_at=ends("expires_in"),
+            refresh_expires_at=ends("refresh_token_expires_in"),
+        )
 
     def __repr__(self) -> str:
         return f"TokenResult(access_token=<redacted>, scopes={self.scopes!r})"
@@ -62,30 +91,42 @@ def _api_headers(token: str) -> dict[str, str]:
     }
 
 
-def build_authorize_url(state: str) -> str:
+def build_authorize_url(state: str, verifier: str) -> str:
+    """``verifier`` itself never leaves the server before the code exchange: GitHub gets its
+    hash (PKCE, S256)."""
+    digest = hashlib.sha256(verifier.encode()).digest()
     params = {
         "client_id": settings.GITHUB_CLIENT_ID,
         "redirect_uri": settings.GITHUB_OAUTH_REDIRECT_URI,
         "scope": " ".join(settings.GITHUB_OAUTH_SCOPES),
         "state": state,
         "allow_signup": "true",
+        "code_challenge": base64.urlsafe_b64encode(digest).decode().rstrip("="),
+        "code_challenge_method": "S256",
     }
     return f"{settings.GITHUB_OAUTH_BASE_URL}/login/oauth/authorize?{urlencode(params)}"
 
 
-def exchange_code(code: str) -> TokenResult:
+def _post_token(**grant: str) -> httpx.Response:
+    with _client() as client:
+        return client.post(
+            f"{settings.GITHUB_OAUTH_BASE_URL}{TOKEN_PATH}",
+            headers={"Accept": "application/json"},
+            data={
+                "client_id": settings.GITHUB_CLIENT_ID,
+                "client_secret": settings.GITHUB_CLIENT_SECRET,
+                **grant,
+            },
+        )
+
+
+def exchange_code(code: str, verifier: str) -> TokenResult:
     try:
-        with _client() as client:
-            response = client.post(
-                f"{settings.GITHUB_OAUTH_BASE_URL}/login/oauth/access_token",
-                headers={"Accept": "application/json"},
-                data={
-                    "client_id": settings.GITHUB_CLIENT_ID,
-                    "client_secret": settings.GITHUB_CLIENT_SECRET,
-                    "code": code,
-                    "redirect_uri": settings.GITHUB_OAUTH_REDIRECT_URI,
-                },
-            )
+        response = _post_token(
+            code=code,
+            code_verifier=verifier,
+            redirect_uri=settings.GITHUB_OAUTH_REDIRECT_URI,
+        )
     except httpx.HTTPError as exc:
         raise OAuthError(
             "github_unavailable", f"Token exchange failed: {type(exc).__name__}"
@@ -101,7 +142,38 @@ def exchange_code(code: str) -> TokenResult:
     if "error" in payload or not payload.get("access_token"):
         error = str(payload.get("error", "missing_access_token"))
         raise OAuthError("token_exchange_failed", f"Token exchange rejected: {error}")
-    return TokenResult(access_token=payload["access_token"], scopes=payload.get("scope", ""))
+    try:
+        return TokenResult.from_api(payload)
+    except (ValueError, TypeError, OverflowError):
+        raise OAuthError("token_exchange_failed", "Unreadable token lifetime") from None
+
+
+# GitHub's codes for a refresh token that is used, expired or revoked.
+REFRESH_REFUSED = frozenset({"bad_refresh_token", "invalid_grant"})
+
+
+def refresh_access_token(refresh_token: str) -> TokenResult:
+    """Exchange a refresh token for a new pair; the old pair stops working. Raises
+    ``GitHubAuthError`` when GitHub refuses the refresh token (the user must sign in again),
+    ``GitHubTransientError`` or ``GitHubRateLimited`` for a temporary failure, and
+    ``GitHubClientError`` for anything else (such as wrong client credentials)."""
+    try:
+        response = _post_token(grant_type="refresh_token", refresh_token=refresh_token)
+    except httpx.HTTPError as exc:
+        raise GitHubTransientError(f"Token renewal failed: {type(exc).__name__}") from None
+    if response.status_code != 200:
+        raise error_for_response(response, TOKEN_PATH, "POST")
+    try:
+        payload = response.json()
+        # As for the code exchange, GitHub reports errors with HTTP 200 and an ``error`` field.
+        error = payload.get("error")
+        if not error and payload.get("access_token"):
+            return TokenResult.from_api(payload)
+    except (ValueError, TypeError, OverflowError, AttributeError):
+        raise GitHubClientError("Token renewal returned an unexpected body") from None
+    if error in REFRESH_REFUSED:
+        raise GitHubAuthError("GitHub refused the refresh token")
+    raise GitHubClientError(f"Token renewal rejected: {error or 'missing_access_token'}")
 
 
 def fetch_identity(access_token: str) -> GitHubIdentity:

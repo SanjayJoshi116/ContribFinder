@@ -1,15 +1,20 @@
 import { type QueryClient, hashKey } from '@tanstack/react-query'
 
-import { SESSION_ENDED_PATH } from '@/features/auth/authErrors'
+import { sessionEndedPage } from '@/features/auth/returnPath'
 
 /** Session primitives shared by the query client (`queryClient.ts`) and the auth hooks
  * (`features/auth/api.ts`); neither imports the other. */
 
 export const meQueryKey = ['auth', 'me'] as const
 
-/** Mutation `meta` key marking the user's own sign-out: the query client then ignores the
- * 401s of requests still in flight instead of reporting an ended session. */
+/** Mutation `meta` key marking the user's own sign-out (also of other devices, which replaces
+ * the session cookie): the query client then ignores the 401s of requests still in flight instead
+ * of reporting an ended session. */
 export const ENDS_SESSION_META_KEY = 'endsSession'
+
+/** With the key above, a mutation that replaces the session: once it succeeded, a 401 means the
+ * new session is gone. */
+export const RENEWS_SESSION_META_KEY = 'renewsSession'
 
 /** Replaces the current location, e.g. `(path) => router.navigate(path, { replace: true })`. */
 export type Navigate = (path: string) => Promise<void>
@@ -25,10 +30,15 @@ async function leave(queryClient: QueryClient, navigate: Navigate, path: string)
   await navigate(path)
 }
 
-/** A 401 while signed in: the sign-in page with the session-ended notice, which drops the
- * rest (`clearSignedInData`) once no signed-in page is left to refetch it. */
-export function endSession(queryClient: QueryClient, navigate: Navigate): Promise<void> {
-  return leave(queryClient, navigate, SESSION_ENDED_PATH)
+/** A 401 while signed in on `path`: the sign-in page with the session-ended notice, which drops
+ * the rest (`clearSignedInData`) once no signed-in page is left to refetch it. Signing in from
+ * there returns to `path`. */
+export function endSession(
+  queryClient: QueryClient,
+  navigate: Navigate,
+  path: string,
+): Promise<void> {
+  return leave(queryClient, navigate, sessionEndedPage(path))
 }
 
 /** Leaving on purpose (log out, disconnect, account deletion): no notice, and the rest goes

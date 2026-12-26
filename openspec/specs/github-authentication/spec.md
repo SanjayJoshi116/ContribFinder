@@ -161,3 +161,115 @@ The system SHALL record an audit entry for every sign-in, sign-in failure, logou
 - **WHEN** a staff user opens the audit entries in the administration interface
 - **THEN** they can list and view entries but cannot add or delete any
 
+### Requirement: Return path after sign-in
+Starting sign-in SHALL accept an optional path of the app to return to. The system SHALL keep it on the server with the pending `state`, SHALL NOT send it to GitHub, and SHALL redirect there after a successful sign-in. Only the app's own signed-in pages SHALL be accepted; any other value SHALL be ignored, and sign-in SHALL end on the normal landing page. A user whose first sync has not completed SHALL also land on the normal page. When sign-in fails after a matching `state`, the redirect to the sign-in page SHALL carry the path again.
+
+#### Scenario: Returned to the page
+- **WHEN** a returning user starts sign-in with the path `/app/saved` and completes it
+- **THEN** they are redirected to `/app/saved` on the app's own origin
+
+#### Scenario: Foreign address
+- **WHEN** sign-in starts with `https://evil.example`, `//evil.example`, `/app\evil` or `/api/v1/auth/me` as the path
+- **THEN** sign-in works and ends on the normal landing page
+
+#### Scenario: Two tabs
+- **WHEN** one browser starts sign-in from `/app/saved` in one tab and from `/app/search` in another
+- **THEN** each tab that completes sign-in returns to its own page
+
+#### Scenario: Cancelled on GitHub
+- **WHEN** the user cancels on GitHub after starting from `/app/saved`
+- **THEN** the sign-in page shows the cancelled message, and signing in from there returns to `/app/saved`
+
+#### Scenario: First sign-in
+- **WHEN** a new user signs in from a link to `/app/recommendations/12`
+- **THEN** they land on the normal page, which leads to onboarding
+
+### Requirement: Proof key for the code exchange
+Every sign-in SHALL use PKCE with the S256 method and a new verifier of high entropy. The verifier SHALL be kept only on the server with the pending `state`, SHALL be used once, and SHALL NOT appear in any address, response or log entry.
+
+#### Scenario: Challenge and verifier match
+- **WHEN** a user signs in
+- **THEN** the redirect to GitHub carries an S256 challenge, and the code exchange sends the verifier it was made from
+
+#### Scenario: New for each attempt
+- **WHEN** sign-in is started twice
+- **THEN** the two challenges differ
+
+### Requirement: Sign-in that fails after a token was issued
+When sign-in fails after GitHub issued an access token, the system SHALL revoke that token in the background, and SHALL NOT end the user's authorization or an existing connection.
+
+#### Scenario: Identity request fails
+- **WHEN** GitHub issues a token and the request for the user's identity then fails
+- **THEN** the user sees the failure, the token's revocation is queued, and an earlier connection of the same user still works
+
+### Requirement: Session length
+A session started by GitHub sign-in SHALL end a fixed time after that sign-in. Using the app, starting another sign-in or signing out other devices SHALL NOT extend it.
+
+#### Scenario: Other devices signed out late
+- **WHEN** a user signed in 13 days ago, sessions last 14 days, and they sign out other devices
+- **THEN** their own session still ends one day later
+
+### Requirement: Sign out other devices
+A signed-in user SHALL be able to end all their other sessions (`POST /api/v1/auth/logout-others`, CSRF-protected) while staying signed in on the current one. Their data and GitHub connection SHALL NOT change, and the action SHALL be recorded in the audit trail. For an account that signs in with a password the request SHALL be refused with a 409 and change nothing.
+
+#### Scenario: Other device signed out
+- **WHEN** a user signed in on two devices uses this on one of them
+- **THEN** the next request from the other device is unauthenticated, the current device stays signed in, and an `other_sessions_ended` entry exists
+
+#### Scenario: Password account
+- **WHEN** a staff account with a password sends the request
+- **THEN** the answer is 409, and the password still works
+
+### Requirement: Staff changes to GitHub users
+The administration interface SHALL NOT let staff delete a user who signs in with GitHub, one by one or in bulk, and SHALL NOT let them change that user's sign-in name or active state by editing the user. Deactivating and reactivating SHALL be separate actions. Staff accounts that do not sign in with GitHub SHALL keep the normal behaviour.
+
+#### Scenario: Delete refused
+- **WHEN** a staff member opens a GitHub user in the administration interface, or selects several users in the list
+- **THEN** no way to delete them is offered, and a deletion request sent anyway is refused
+
+#### Scenario: Sign-in name protected
+- **WHEN** a staff member submits the user form with another sign-in name for a GitHub user
+- **THEN** the name is unchanged, and the user's next sign-in reaches the same account
+
+#### Scenario: Staff account
+- **WHEN** a staff member edits a staff account that does not sign in with GitHub
+- **THEN** its name and active state can be changed
+
+### Requirement: Deactivating a user
+Deactivating a user SHALL cancel their active jobs, delete the stored GitHub credential, ask GitHub in the background to revoke the authorization, and end all their sessions, together or not at all. Their data SHALL be kept, and no periodic work SHALL start for them. Reactivating SHALL allow sign-in again and SHALL NOT restore the credential. Both SHALL be recorded in the audit trail without any credential or network address.
+
+#### Scenario: Deactivated
+- **WHEN** a staff member deactivates a user with a running sync
+- **THEN** the sync is cancelled, the credential is deleted, its revocation is queued, later requests from the user's sessions are unauthenticated, and an `account_deactivated` entry exists
+
+#### Scenario: Reactivated
+- **WHEN** the user is reactivated and signs in with GitHub
+- **THEN** they reach their existing account and data with a new credential, and an `account_reactivated` entry exists
+
+#### Scenario: Deactivated during a sign-in
+- **WHEN** a staff member deactivates a user whose sign-in is storing a new credential at that moment
+- **THEN** no credential is stored afterwards, and the new one's revocation is queued
+
+#### Scenario: No GitHub connection
+- **WHEN** a staff member deactivates a user who disconnected GitHub earlier
+- **THEN** the user is deactivated and no revocation is queued
+
+### Requirement: Finishing an encryption key rotation
+The system SHALL provide an operator command that encrypts every stored GitHub credential with the newest configured key. It SHALL report how many were re-encrypted, how many already used the newest key and how many no configured key can read, and SHALL NOT print any credential or ciphertext. It SHALL NOT overwrite a credential that a sign-in stored meanwhile, and SHALL be safe to run again.
+
+#### Scenario: Rotation finished
+- **WHEN** the keys are `new,old`, two credentials use the old key, and the operator runs the command
+- **THEN** both can be read with `new` alone, and the report says 2 re-encrypted and 0 unreadable
+
+#### Scenario: Run again
+- **WHEN** the operator runs the command a second time
+- **THEN** nothing is written, and every credential is reported as already using the newest key
+
+#### Scenario: Unreadable credential
+- **WHEN** a stored credential was encrypted with a key that is no longer configured
+- **THEN** it is left as it is and counted as unreadable, and the others are still processed
+
+#### Scenario: Sign-in during the run
+- **WHEN** a user signs in after the command read their credential and before it writes
+- **THEN** the credential from the sign-in stays stored
+

@@ -50,7 +50,7 @@ export function useStartSync() {
 export function useGitHubProfile(enabled = true) {
   return useQuery<GitHubProfile, ApiError>({
     queryKey: githubProfileKey,
-    queryFn: () => apiFetch<GitHubProfile>('/profile/github'),
+    queryFn: ({ signal }) => apiFetch<GitHubProfile>('/profile/github', { signal }),
     enabled,
   })
 }

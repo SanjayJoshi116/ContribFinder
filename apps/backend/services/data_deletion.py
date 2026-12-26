@@ -16,14 +16,14 @@ from django.core.cache import caches
 from django.core.cache.backends.locmem import LocMemCache
 from django.core.cache.backends.redis import RedisCache
 from django.db import transaction
-from django.db.models import Exists, F, OuterRef
+from django.db.models import Exists, F, Model, OuterRef
 
 from accounts.models import User
 from developers.models import DeveloperProfile, InterestEvidence, SkillEvidence
 from feedback.models import DismissedRepository, RecommendationFeedback, SavedRepository
 from github.models import GitHubProfile
 from jobs.models import SyncJob
-from recommendations.models import Recommendation
+from recommendations.models import KeywordSearch, KeywordSearchResult, Recommendation
 from repositories.models import Repository, RepositoryCandidate, UserRepository
 
 from . import dispatch, jobs
@@ -31,19 +31,25 @@ from .locks import lock_developer
 
 logger = logging.getLogger(__name__)
 
+# Every model whose rows keep a shared repository alive, with its path to the user.
+REPOSITORY_HOLDERS: dict[type[Model], str] = {
+    UserRepository: "user",
+    RepositoryCandidate: "developer__user",
+    Recommendation: "developer__user",
+    KeywordSearchResult: "search__developer__user",
+    SavedRepository: "user",
+    DismissedRepository: "user",
+}
+
 
 def _touched_repository_ids(user: User) -> set[int]:
     ids: set[int] = set()
     for queryset in (
-        UserRepository.objects.filter(user=user),
+        *(m._default_manager.filter(**{path: user}) for m, path in REPOSITORY_HOLDERS.items()),
         SkillEvidence.objects.filter(developer_skill__profile__user=user, repository__isnull=False),
         InterestEvidence.objects.filter(
             developer_interest__profile__user=user, repository__isnull=False
         ),
-        RepositoryCandidate.objects.filter(developer__user=user),
-        Recommendation.objects.filter(developer__user=user),
-        SavedRepository.objects.filter(user=user),
-        DismissedRepository.objects.filter(user=user),
     ):
         ids.update(queryset.values_list("repository_id", flat=True))
     return ids
@@ -63,13 +69,14 @@ def delete_github_data(user: User) -> dict[str, int]:
         lock_developer(user_id)
         repository_ids = _touched_repository_ids(user)
         # The developer profile cascades skills, interests, evidence, candidates, discoveries,
-        # recommendations and reasons.
+        # recommendations and reasons, the keyword search and its results.
         _, cascaded = DeveloperProfile.objects.filter(user=user).delete()
         counts = {
             "developer_profiles": cascaded.get("developers.DeveloperProfile", 0),
             "skills": cascaded.get("developers.DeveloperSkill", 0),
             "candidates": cascaded.get("repositories.RepositoryCandidate", 0),
             "recommendations": cascaded.get("recommendations.Recommendation", 0),
+            "keyword_searches": cascaded.get(KeywordSearch._meta.label, 0),
             "github_profiles": GitHubProfile.objects.filter(user=user).delete()[0],
             "repository_links": UserRepository.objects.filter(user=user).delete()[0],
             "saved": SavedRepository.objects.filter(user=user).delete()[0],
@@ -103,8 +110,8 @@ def _purge(user_id: int) -> None:
 
 
 def _delete_orphans(repository_ids: set[int]) -> int:
-    """Delete the given shared repositories that no link, candidate, recommendation, save or
-    dismissal references any more. Their analysis rows cascade."""
+    """Delete the given shared repositories that nothing in ``REPOSITORY_HOLDERS`` references
+    any more. Their analysis rows cascade."""
     if not repository_ids:
         return 0
     # Discovery search upserts (and so locks) a repository before recording its candidate: lock
@@ -119,14 +126,8 @@ def _delete_orphans(repository_ids: set[int]) -> int:
         .values_list("pk", flat=True)
     )
     orphans = Repository.objects.filter(pk__in=repository_ids)
-    for model in (
-        UserRepository,
-        RepositoryCandidate,
-        Recommendation,
-        SavedRepository,
-        DismissedRepository,
-    ):
-        orphans = orphans.exclude(Exists(model.objects.filter(repository=OuterRef("pk"))))
+    for model in REPOSITORY_HOLDERS:
+        orphans = orphans.exclude(Exists(model._default_manager.filter(repository=OuterRef("pk"))))
     return orphans.delete()[1].get("repositories.Repository", 0)
 
 

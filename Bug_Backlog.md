@@ -1,7 +1,7 @@
 # Bug Backlog
 
 Findings from the codebase sweep on 2026-10-19 (v0.12.0, `main` @ 50acbb8) and the reviews of
-each fix release since; current through 0.12.81. Order: the full review sweep (top priority),
+each fix release since; current through 0.12.82. Order: the full review sweep (top priority),
 open items and known gaps, the release index, the fix-batch plan
 (nearly all shipped), the totals, then the review history (oldest first) with every row as
 verified.
@@ -119,6 +119,7 @@ a fresh holdout; they no longer wait for K-1 (since 2026-10-28).
 | K-3 | Issue-level evaluation (benchmark covers repositories only). | features.txt:673 | open |
 | K-4 | Docs-style repositories with a code language and no list topic (`system-design-primer`, `developer-roadmap`) pass `not_code`. Since 0.12.7 a suspected list (`awesome-*`, list topic) that declares manifest dependencies (lint or site tooling) passes too. | CHANGELOG 0.12.0, 0.12.7 | open (known limit; `ideas.md` §11) |
 | K-5 | Active config v2 is not an improvement over v1 on `benchmark-v1` (NDCG@10 +0.0195, P@5 −0.0333). | CLAUDE.md Phase 8b | open (a later config must win on `benchmark-v1`) |
+| K-6 | Expiring GitHub tokens are tested against mocked answers only. Not checked with a real app whose tokens expire: token answer, refused refresh, revocation with an expired token. | OpenSpec `expiring-github-tokens` tasks 1.1, 5.3; CLAUDE_HISTORY 0.12.82 | open (before an app registered from 2027-01-05 is used) |
 
 ## Fixed by release
 

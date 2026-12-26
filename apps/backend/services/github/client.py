@@ -1,9 +1,10 @@
 """GitHub REST client used by the sync layer (design D3).
 
-The only place that decrypts a user's token (``GitHubClient.for_user``). It handles
-pagination, ETag conditional requests (cached in the Django cache), rate-limit detection and
-error mapping, and returns normalized dataclasses instead of raw GitHub JSON. The ETag cache
-only saves requests: when it errors, requests go out unconditionally (performance-cleanup D1).
+A user's token comes from ``credentials`` (``GitHubClient.for_user``), which decrypts and renews
+it. The client handles pagination, ETag conditional requests (cached in the Django cache),
+rate-limit detection and error mapping, and returns normalized dataclasses instead of raw GitHub
+JSON. The ETag cache only saves requests: when it errors, requests go out unconditionally
+(performance-cleanup D1).
 """
 
 from __future__ import annotations
@@ -25,9 +26,8 @@ from django.db import DatabaseError
 
 from accounts.models import User
 from core.backoff import Backoff
-from github.models import GitHubAccount
-from services.crypto import TokenDecryptionError, decrypt_token
 
+from .credentials import usable_credential
 from .errors import (
     API_VERSION,
     GitHubAuthError,
@@ -286,6 +286,9 @@ class GitHubClient:
         if (token is None) == (auth_header is None):
             raise ValueError("Pass exactly one of token or auth_header")
         self._auth = auth_header or f"Bearer {token}"
+        self._token = token
+        # Set by ``for_user``: whose token to renew when GitHub refuses it (``_get``).
+        self._user_id: int | None = None
         self._scope = cache_scope
         # (user pk, cache generation) for a client writing to its user's own cache scope: set by
         # ``for_user``, checked after every cache write (``_still_current``, SVC-16).
@@ -298,29 +301,17 @@ class GitHubClient:
 
     @classmethod
     def for_user(cls, user: User, *, cache_scope: str | None = None) -> GitHubClient:
-        """Build a client with the user's decrypted token. Raises GitHubAuthError if the
-        user has no connected GitHub account.
+        """Build a client with the user's token, renewed when it is about to expire. Raises
+        GitHubAuthError if the user has no connected GitHub account or must sign in again.
 
         ``cache_scope`` defaults to the user; pass ``PUBLIC_SCOPE`` for public repository
         endpoints so their ETags are shared with other users and the app client."""
-        # The generation comes from the database, not ``user``, which may predate a deletion.
-        row = (
-            GitHubAccount.objects.filter(user=user)
-            .values_list("access_token_encrypted", "user__github_cache_generation")
-            .first()
-        )
-        if row is None:
-            raise GitHubAuthError("No connected GitHub account")
-        encrypted, generation = row
-        try:
-            token = decrypt_token(encrypted)
-        except TokenDecryptionError:
-            # A key rotation dropped the key: the user must sign in again (github_auth_invalid).
-            raise GitHubAuthError("Stored GitHub token cannot be decrypted") from None
+        credential = usable_credential(user.pk)
         own_scope = str(user.pk)
-        client = cls(token, cache_scope=cache_scope or own_scope)
+        client = cls(credential.token, cache_scope=cache_scope or own_scope)
+        client._user_id = user.pk
         if client._scope == own_scope:
-            client._owner = (user.pk, generation)
+            client._owner = (user.pk, credential.cache_generation)
         return client
 
     @classmethod
@@ -581,6 +572,12 @@ class GitHubClient:
 
         path = httpx.URL(url).path
         response = self._send(url, headers, path)
+        if response.status_code == 401 and self._user_id is not None:
+            # Another job may have renewed the token, which ends the old one: ask once more
+            # with the current one. Raises GitHubAuthError when there is no other.
+            self._token = usable_credential(self._user_id, refused=self._token).token
+            self._auth = headers["Authorization"] = f"Bearer {self._token}"
+            response = self._send(url, headers, path)
 
         if response.status_code == 304 and cached:
             # Confirmed unchanged: keep the entry for another lifetime.

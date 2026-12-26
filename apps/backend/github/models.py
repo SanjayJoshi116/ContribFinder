@@ -6,7 +6,9 @@ class GitHubAccount(models.Model):
     """GitHub identity and credential, isolated from profile data (SRS-2 §43).
 
     ``access_token_encrypted`` holds Fernet ciphertext only. Use
-    ``services.crypto.encrypt_token`` / ``decrypt_token``; never serialize this field.
+    ``services.crypto.encrypt_token`` / ``decrypt_token``; never serialize this field. The same
+    goes for ``refresh_token_encrypted``, empty for a token that never expires.
+    ``services.github.credentials`` renews an expiring token; the claim fields are its own.
     """
 
     user = models.OneToOneField(
@@ -16,6 +18,11 @@ class GitHubAccount(models.Model):
     username = models.CharField(max_length=255)
     avatar_url = models.URLField(max_length=500, blank=True)
     access_token_encrypted = models.TextField()
+    token_expires_at = models.DateTimeField(null=True, blank=True)
+    refresh_token_encrypted = models.TextField(blank=True, default="")
+    refresh_token_expires_at = models.DateTimeField(null=True, blank=True)
+    refresh_claim = models.UUIDField(null=True, blank=True)
+    refresh_claimed_at = models.DateTimeField(null=True, blank=True)
     scopes = models.CharField(max_length=500, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

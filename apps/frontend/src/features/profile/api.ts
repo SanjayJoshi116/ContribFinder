@@ -13,7 +13,7 @@ export const interestsKey = ['profile', 'interests'] as const
 export function useDeveloperProfile(enabled = true) {
   return useQuery<DeveloperProfile, ApiError>({
     queryKey: developerProfileKey,
-    queryFn: () => apiFetch<DeveloperProfile>('/profile'),
+    queryFn: ({ signal }) => apiFetch<DeveloperProfile>('/profile', { signal }),
     enabled,
   })
 }
@@ -22,7 +22,7 @@ export function useDeveloperProfile(enabled = true) {
 export function useSkills(enabled = true) {
   return useQuery<SkillPage, ApiError>({
     queryKey: skillsKey,
-    queryFn: () => apiFetch<SkillPage>('/profile/skills?page_size=200'),
+    queryFn: ({ signal }) => apiFetch<SkillPage>('/profile/skills?page_size=200', { signal }),
     enabled,
   })
 }
@@ -30,7 +30,7 @@ export function useSkills(enabled = true) {
 export function useInterests(enabled = true) {
   return useQuery<InterestPage, ApiError>({
     queryKey: interestsKey,
-    queryFn: () => apiFetch<InterestPage>('/profile/interests?page_size=200'),
+    queryFn: ({ signal }) => apiFetch<InterestPage>('/profile/interests?page_size=200', { signal }),
     enabled,
   })
 }

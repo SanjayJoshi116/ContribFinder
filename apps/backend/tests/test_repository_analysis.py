@@ -302,7 +302,7 @@ def test_refresh_fetches_only_stale_parts_with_app_credentials(respx_mock, monke
     def no_user_tokens(*args, **kwargs):
         raise AssertionError("a user token was decrypted")
 
-    monkeypatch.setattr("services.github.client.decrypt_token", no_user_tokens)
+    monkeypatch.setattr("services.github.credentials.decrypt_token", no_user_tokens)
     now = timezone.now()
     repo = make_candidate_repo(
         7,

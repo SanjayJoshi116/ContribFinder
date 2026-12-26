@@ -28,6 +28,12 @@ test('an ended session returns to sign-in with a notice', async ({ page, context
   await card.getByRole('link', { name: 'project-05' }).click()
 
   await expect(page.getByRole('alert')).toHaveText(/your session ended/i)
-  await expect(page).toHaveURL(/\/\?auth_error=session_ended$/)
-  await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toBeVisible()
+  // Signing in from here returns to the project.
+  const kept = /[?&]next=%2Fapp%2Frecommendations%2F\d+$/
+  await expect(page).toHaveURL(/\/\?auth_error=session_ended&next=/)
+  await expect(page).toHaveURL(kept)
+  await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toHaveAttribute(
+    'href',
+    kept,
+  )
 })

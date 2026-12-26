@@ -48,8 +48,18 @@ export interface GitHubFailure {
   signIn?: string
 }
 
+/** The reason with the page's next step: signing in `purpose` ("to search") when that is the fix,
+ * else `retry`. */
+export function gitHubFailureText(
+  { reason, signIn }: GitHubFailure,
+  purpose: string,
+  retry: string,
+): string {
+  return `${reason} ${signIn ? `${signIn} ${purpose}.` : retry}`
+}
+
 /** The one reason per GitHub failure code, used by every page that shows one. Each page adds
- * its own next step. */
+ * its own next step (`gitHubFailureText`). */
 export const GITHUB_FAILURES: Record<string, GitHubFailure> = {
   github_auth_invalid: {
     reason: 'GitHub access has expired or was revoked.',
@@ -75,11 +85,11 @@ const SYNC_RETRY: Record<string, string> = {
 
 const FAILURES: Record<string, FailureMessage> = {
   ...Object.fromEntries(
-    Object.entries(GITHUB_FAILURES).map(([code, { reason, signIn }]) => [
+    Object.entries(GITHUB_FAILURES).map(([code, failure]) => [
       code,
       {
-        text: `${reason} ${signIn ? `${signIn} to continue.` : (SYNC_RETRY[code] ?? 'Please try again.')}`,
-        needsSignIn: !!signIn,
+        text: gitHubFailureText(failure, 'to continue', SYNC_RETRY[code] ?? 'Please try again.'),
+        needsSignIn: !!failure.signIn,
       },
     ]),
   ),
@@ -99,15 +109,19 @@ export function failureMessage(job: SyncJob): FailureMessage {
   return FAILURES[job.error_code] ?? GENERIC_FAILURE
 }
 
+/** The clock time `seconds` after `at`, with the date when it is another day. */
+export function readyTime(seconds: number, at: number): string {
+  const when = new Date(at + seconds * 1000)
+  const sameDay = when.toDateString() === new Date(at).toDateString()
+  return sameDay ? formatTime(when) : formatDateTime(when)
+}
+
 /** The message for a failed sync start, the same on the dashboard and onboarding (ROUTE-5).
  * A cooldown names the clock time from `at` (when the start was sent, close to the rejection),
  * so the text stays true while it is shown (ROUTE-6). */
 export function startErrorText(error: ApiError, at: number): string {
   if (error.code === 'sync_cooldown' && error.retryAfter) {
-    const when = new Date(at + error.retryAfter * 1000)
-    const sameDay = when.toDateString() === new Date(at).toDateString()
-    const time = sameDay ? formatTime(when) : formatDateTime(when)
-    return `Your data was synced recently. You can refresh again after ${time}.`
+    return `Your data was synced recently. You can refresh again after ${readyTime(error.retryAfter, at)}.`
   }
   return error.message
 }

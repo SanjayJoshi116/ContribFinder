@@ -51,7 +51,7 @@ export function useDataVersions() {
   const queryClient = useQueryClient()
   const query = useQuery<DataVersions, ApiError>({
     queryKey: dataVersionsKey,
-    queryFn: () => apiFetch<DataVersions>('/sync/versions'),
+    queryFn: ({ signal }) => apiFetch<DataVersions>('/sync/versions', { signal }),
     staleTime: 0,
   })
   const seen = useRef<DataVersions | undefined>(undefined)

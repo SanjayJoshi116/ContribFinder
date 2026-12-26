@@ -14,10 +14,18 @@ from issues.models import ContributionType, Difficulty, RecommendedIssue
 from jobs.serializers import SyncJobSerializer
 from repositories.models import ActivityLabel, Repository, RepositorySnapshot
 from repositories.serializers import CandidateRepositorySerializer
+from services.keyword_search import query
 from services.matching.features import current_activity
 from services.profiling.text import plain_text
 
-from .models import MatchLabel, Recommendation, RecommendationReason, RepositorySize
+from .models import (
+    KeywordSearch,
+    KeywordSearchResult,
+    MatchLabel,
+    Recommendation,
+    RecommendationReason,
+    RepositorySize,
+)
 
 # Markdown marks, never word characters: `_` only at a word's edge (``my_package`` keeps it),
 # `~` only as strikethrough (``~~``), so ``~/.config`` survives (REC-10).
@@ -245,3 +253,55 @@ class RecommendationStatusSerializer(serializers.Serializer[dict[str, Any]]):
     last_generated_at = serializers.DateTimeField(allow_null=True)
     count = serializers.IntegerField()
     config_version = serializers.CharField(allow_null=True)
+
+
+class KeywordSearchStartSerializer(serializers.Serializer[dict[str, Any]]):
+    keyword = serializers.CharField(min_length=query.MIN_LENGTH, max_length=query.MAX_LENGTH)
+
+    def validate_keyword(self, value: str) -> str:
+        keyword = query.normalize(value)
+        if keyword is None:
+            raise serializers.ValidationError(
+                f"Use at most {query.MAX_WORDS} words of letters, digits and . + # - _"
+            )
+        return keyword
+
+
+class KeywordSearchResultSerializer(serializers.ModelSerializer[KeywordSearchResult]):
+    repository_id = serializers.IntegerField(read_only=True)
+    repository = CandidateRepositorySerializer(read_only=True)
+    technologies = TechnologySerializer(many=True, read_only=True)
+    reasons = ReasonSerializer(many=True, read_only=True)
+    activity_label = serializers.ChoiceField(
+        choices=ActivityLabel.choices,
+        allow_blank=True,
+        read_only=True,
+        help_text="Empty when the repository's activity is unknown.",
+    )
+
+    class Meta:
+        model = KeywordSearchResult
+        fields = [
+            "repository_id",
+            "repository",
+            "match_label",
+            "technologies",
+            "reasons",
+            "activity_label",
+            "relevant_issue_count",
+        ]
+        read_only_fields = fields
+
+
+class KeywordSearchSerializer(serializers.Serializer[KeywordSearch | dict[str, Any]]):
+    job = SyncJobSerializer(allow_null=True)
+    keyword = serializers.CharField(allow_null=True)
+    started_at = serializers.DateTimeField(allow_null=True)
+    analyzed_count = serializers.IntegerField()
+    left_out_count = serializers.IntegerField(
+        help_text="Analyzed repositories that do not match the profile."
+    )
+    unchecked_count = serializers.IntegerField(
+        help_text="Repositories found that could not be analyzed, so their match is unknown."
+    )
+    results = KeywordSearchResultSerializer(many=True, help_text="Best first.")

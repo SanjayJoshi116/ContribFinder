@@ -3,7 +3,7 @@ never calls GitHub, never recomputes scores."""
 
 from typing import Any
 
-from django.db.models import Exists, OuterRef, Prefetch, QuerySet
+from django.db.models import Exists, OuterRef, Prefetch, Q, QuerySet
 from django_filters import rest_framework as filters
 from drf_spectacular.utils import extend_schema
 from rest_framework.generics import ListAPIView, RetrieveAPIView
@@ -17,7 +17,7 @@ from core.serializers import error_responses
 from feedback.models import SavedRepository
 from issues.models import ContributionType, Difficulty, RecommendedIssue
 from jobs.models import SyncJob
-from repositories.models import ActivityLabel, RepositoryLanguage
+from repositories.models import ActivityLabel, RepositoryLanguage, RepositoryTopic
 from repositories.queries import latest_snapshot
 from services.jobs import RECOMMENDATIONS
 from services.profiling.taxonomy import LINGUIST_INDEX, SKILLS_BY_SLUG
@@ -61,6 +61,12 @@ class RecommendationFilter(filters.FilterSet):  # type: ignore[misc]
         method="filter_contribution_type",
         help_text="At least one relevant issue of this contribution type.",
     )
+    q = filters.CharFilter(
+        method="filter_keyword",
+        max_length=100,
+        help_text="Every word appears in the repository's full name, description or topics "
+        "(case-insensitive).",
+    )
 
     class Meta:
         model = Recommendation
@@ -89,6 +95,18 @@ class RecommendationFilter(filters.FilterSet):  # type: ignore[misc]
         self, queryset: QuerySet[Any], name: str, value: str
     ) -> QuerySet[Any]:
         return queryset.filter(issue_contribution_types__contains=[value])
+
+    def filter_keyword(self, queryset: QuerySet[Any], name: str, value: str) -> QuerySet[Any]:
+        for word in value.split():
+            topic = RepositoryTopic.objects.filter(
+                repository=OuterRef("repository"), topic__icontains=word
+            )
+            queryset = queryset.filter(
+                Q(repository__full_name__icontains=word)
+                | Q(repository__description__icontains=word)
+                | Exists(topic)
+            )
+        return queryset
 
 
 def _user_recommendations(request: Request) -> QuerySet[Recommendation]:

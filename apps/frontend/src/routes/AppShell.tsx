@@ -10,13 +10,14 @@ import { Button } from '@/components/ui/button'
 import { useSignedInUser } from '@/features/auth/api'
 import { DataSection } from '@/features/auth/DataSection'
 import { DisconnectSection } from '@/features/auth/DisconnectSection'
+import { SignInAgain } from '@/features/auth/SignInAgain'
 import { DiscoveryCard } from '@/features/discovery/DiscoveryCard'
 import { useDeveloperProfile, useInterests, useSkills } from '@/features/profile/api'
 import { InterestList } from '@/features/profile/InterestList'
 import { SkillGroups } from '@/features/profile/SkillGroups'
 import { RecommendationList } from '@/features/recommendations/RecommendationList'
 import { useGitHubProfile, useRepositories, useStartSync, useSyncStatus } from '@/features/sync/api'
-import { failureMessage, startErrorText } from '@/features/sync/messages'
+import { failureMessage, needsSignIn, startErrorText } from '@/features/sync/messages'
 import { STAGE_TEXT, usePipelineStage } from '@/features/sync/pipeline'
 import { RepositoryList } from '@/features/sync/RepositoryList'
 
@@ -57,6 +58,7 @@ export function AppShell() {
   // A stalled sync does not block a new one: starting replaces it (worker_lost).
   const syncing = isActive(job) && !isStalled(job)
   const lastFailure = job && job.status === 'FAILED' ? failureMessage(job) : null
+  const signIn = lastFailure?.needsSignIn || (start.isError && needsSignIn(start.error.code))
   const name = profile.data?.name || me.display_name || me.github_username || 'there'
 
   return (
@@ -92,6 +94,7 @@ export function AppShell() {
             Last refresh failed: {lastFailure.text}
           </p>
         )}
+        {signIn && <SignInAgain />}
       </section>
 
       {developer.isPending ? (

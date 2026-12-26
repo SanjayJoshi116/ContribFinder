@@ -439,6 +439,30 @@ Browser tests
       its page, browser tests ignore the local .env except DATABASE_URL
 
 ============================================================================
+SHIPPED - v0.12.82 - Keyword search, expiring tokens, sign-in and account operations
+============================================================================
+
+Search (OpenSpec search-within-recommendations, github-keyword-search; ideas.md §19)
+  [x] Search box and q filter on the recommendations (name, description, topics)
+  [x] Keyword search on GitHub, ranked by the developer's profile; own page, tracked job,
+      capped and rate limited; never changes the recommendations
+
+GitHub tokens (OpenSpec expiring-github-tokens)
+  [x] Refresh token stored encrypted; expired tokens renewed by background work, one renewal
+      at a time; revocation renews first when needed
+  [~] Check with a real app whose tokens expire (tasks 1.1 and 5.3 open)
+
+Sign-in (OpenSpec sign-in-flow)
+  [x] Sign in again where a failure needs it; the refused work resumes
+  [x] Return to the page you were on; PKCE (S256); sign out other devices
+
+Account operations (OpenSpec account-operations)
+  [x] Admin: no delete or rename of GitHub users; deactivate and reactivate actions
+  [x] Audit retention (address hashes and failed sign-ins: 90 days)
+  [x] rotate_token_encryption command
+  [x] No freshness run for deactivated or idle users; sign-in catches up
+
+============================================================================
 SHIPPED - v0.12.81 - Dependency security updates
 ============================================================================
 

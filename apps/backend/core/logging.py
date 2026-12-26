@@ -11,7 +11,7 @@ import re
 _REDACTED = "[REDACTED]"
 _KEYS = (
     r"access_token|refresh_token|client_secret|code|state|secret|password|sessionid|csrftoken"
-    r"|encryption_keys"
+    r"|encryption_keys|code_verifier"
 )
 # A key also matches at the end of a longer name: GITHUB_CLIENT_SECRET=, encrypted_access_token=.
 _NAME = rf"\b(\w*?(?:{_KEYS}))"

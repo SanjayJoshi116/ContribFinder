@@ -2,7 +2,7 @@ import { Navigate } from 'react-router'
 
 import { Loading } from '@/components/Loading'
 import { Button } from '@/components/ui/button'
-import { GITHUB_SIGN_IN_URL } from '@/features/auth/api'
+import { SignInAgain } from '@/features/auth/SignInAgain'
 import { isActive, isStalled } from '@/app/jobTransitions'
 import { useStartSync, useSyncStatus } from '@/features/sync/api'
 import {
@@ -69,9 +69,7 @@ export function OnboardingPage() {
       )}
 
       {signIn ? (
-        <Button asChild>
-          <a href={GITHUB_SIGN_IN_URL}>Sign in with GitHub again</a>
-        </Button>
+        <SignInAgain />
       ) : (
         (!job || failed || stalled) && (
           <Button disabled={start.isPending} onClick={() => start.mutate()}>

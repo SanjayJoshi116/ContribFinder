@@ -18,7 +18,7 @@ from services.errors import log_failure
 from services.github.client import GitHubClient
 from services.github.errors import GitHubAuthError
 from services.github.oauth import has_app_credentials
-from services.github.retry import Retry, attempt_number, decide_retry
+from services.github.retry import AUTH_INVALID, Retry, attempt_number, decide_retry
 from services.jobs import run_tracked_job, start_recommendations_after
 from services.repositories import backlog
 from services.repositories.analysis import RepositoryAnalysisService
@@ -54,7 +54,7 @@ def _refresh(task: Any, repo_id: int, parts: list[str] | None) -> None:
             outcome = RepositoryAnalysisService(client).run(repo_id, parts)
     except GitHubAuthError:
         logger.warning("Repository %s not refreshed: app credentials rejected", repo_id)
-        record_refresh_failure(repo_id, backlog.AUTH_INVALID, since=started)
+        record_refresh_failure(repo_id, AUTH_INVALID, since=started)
         return
     except Exception as exc:
         attempt = attempt_number(

@@ -42,6 +42,15 @@ def encrypt_token(plaintext: str) -> str:
     return _current().encrypt(plaintext.encode()).decode()
 
 
+def uses_newest_key(ciphertext: str) -> bool:
+    """Whether the newest key alone can decrypt it, so older keys are not needed for it."""
+    try:
+        _fernet((settings.TOKEN_ENCRYPTION_KEYS[0],)).decrypt(ciphertext.encode())
+    except InvalidToken:
+        return False
+    return True
+
+
 def decrypt_token(ciphertext: str) -> str:
     try:
         return _current().decrypt(ciphertext.encode()).decode()

@@ -1,0 +1,123 @@
+## Purpose
+
+Lets a signed-in developer look for open-source projects on a subject of their choice, where the keyword selects the projects and the developer's profile decides which ones fit and in what order.
+
+## ADDED Requirements
+
+### Requirement: Start a keyword search
+The system SHALL let a signed-in user start a keyword search with `POST /api/v1/keyword-search`, CSRF-protected, and SHALL answer with HTTP 202 and the job without waiting for GitHub. The keyword SHALL have 2 to 100 characters and at most 5 words, each made of letters, digits and the characters `.`, `+`, `#`, `-` and `_` and containing at least one letter or digit; any other keyword SHALL be rejected with a 400 error. Starting a search SHALL replace the user's previous search and its results. A start SHALL be refused, changing nothing, with:
+- 409 `github_not_connected` when no GitHub account is connected;
+- 409 `not_analyzed` when the user has no analyzed developer profile;
+- 409 `search_running` when a keyword search of the user is active;
+- 409 `discovery_running` when a sync, profile analysis or discovery of the user is active;
+- 429 `search_cooldown` with a `Retry-After` header when the user's previous search started less than the configured cooldown ago (default 5 minutes), whatever its outcome.
+
+#### Scenario: Search started
+- **WHEN** a user with an analyzed profile and no active job posts the keyword "parser"
+- **THEN** the response is 202 with a PENDING job, and no GitHub call was made during the request
+
+#### Scenario: Qualifier in the keyword
+- **WHEN** the user posts the keyword "parser stars:>5"
+- **THEN** the response is 400 and no job is created
+
+#### Scenario: Search already running
+- **WHEN** the user posts "compiler" while their search for "parser" is running
+- **THEN** the response is 409 `search_running` and the search for "parser" continues
+
+#### Scenario: Discovery running
+- **WHEN** the user starts a search while their repository discovery is running
+- **THEN** the response is 409 `discovery_running` and no job is created
+
+#### Scenario: Too soon
+- **WHEN** the user's previous search started 1 minute ago and failed, and the cooldown is 5 minutes
+- **THEN** the response is 429 `search_cooldown` with a `Retry-After` of about 240 seconds, and the previous search is unchanged
+
+### Requirement: Finding repositories by keyword
+A keyword search SHALL look for repositories matching every word of the keyword as plain text, never as a search operator or qualifier, in each configured star band: once restricted to the developer's strongest demonstrated languages (up to 3) when they have any, and once without a language. The results SHALL pass the same pre-filters as repository discovery, and repositories the user dismissed SHALL be left out. The first repositories that pass, taken in turn from the searches with the language-restricted ones first, SHALL be analyzed, up to the configured number per search (default 20). Repository data that is still fresh SHALL NOT be fetched again. The keyword SHALL NOT be written to logs.
+
+#### Scenario: Developer with languages
+- **WHEN** a developer whose strongest languages are Python and Rust searches for "parser" with two star bands
+- **THEN** four GitHub searches run, two of them restricted to Python and Rust
+
+#### Scenario: Operator words
+- **WHEN** the keyword is "not found"
+- **THEN** GitHub is searched for the words "not" and "found", and nothing is excluded
+
+#### Scenario: Analysis cap
+- **WHEN** the searches return 80 repositories that pass the filters and the cap is 20
+- **THEN** 20 repositories are analyzed
+
+#### Scenario: Every search refused
+- **WHEN** GitHub rejects every search of the job as invalid
+- **THEN** the job ends as FAILED with error code `search_refused`, not as a search without results
+
+### Requirement: Profile decides the matches
+The analyzed repositories SHALL be ranked by the same relevance rules, scoring configuration and minimum score as recommendations; the keyword SHALL NOT affect the order. A repository that is ineligible, could not be analyzed or does not match the profile SHALL NOT be a result, and the number of analyzed repositories left out because they do not match SHALL be recorded, separately from the number that could not be analyzed (unavailable on GitHub, or being analyzed by another job). A repository whose analysis was abandoned by a dead worker SHALL be analyzed again. Each result SHALL have a match label and reasons generated only from computed signals.
+
+#### Scenario: Profile match first
+- **WHEN** a Python developer's search finds a popular Java project and a smaller Python project that matches their skills
+- **THEN** the Python project is a result with its reasons, and the Java project, which shares nothing with the profile, is counted as left out
+
+#### Scenario: Not analyzed
+- **WHEN** 3 of the 20 chosen repositories could not be analyzed and 12 of the others match
+- **THEN** there are 12 results, 17 analyzed, 5 left out and 3 that could not be checked
+
+#### Scenario: Nothing matches
+- **WHEN** none of the 20 analyzed repositories matches the profile
+- **THEN** the job is COMPLETED with no results and 20 left out
+
+### Requirement: Recommendations unaffected
+A keyword search SHALL NOT add or remove candidates in the developer's pool, and SHALL NOT create, remove or reorder recommendations itself.
+
+#### Scenario: Pool unchanged
+- **WHEN** a keyword search completes with 8 results that are not in the developer's pool
+- **THEN** the candidate pool and the recommendations are the same as before the search
+
+### Requirement: Keyword search job
+A keyword search SHALL run as a tracked background job with the steps search, analysis and ranking, in that order, and the same statuses, retries, recovery and cancellation as other jobs. A retried job SHALL NOT repeat completed steps or analyze a repository it already finished. Results SHALL appear only when complete, never partially.
+
+#### Scenario: Retried during analysis
+- **WHEN** a job hits a rate limit after analyzing 8 of 20 repositories and is retried
+- **THEN** it analyzes the other 12 without searching GitHub again
+
+#### Scenario: Data deleted during a search
+- **WHEN** the user deletes their GitHub data while a search is running
+- **THEN** the job is cancelled and writes no results
+
+### Requirement: Keyword search status and results
+The system SHALL provide `GET /api/v1/keyword-search` with the requesting user's latest search: its job, keyword, start time, the number of repositories analyzed, left out and not checked, and its results, best first. A result SHALL contain the repository facts shown for a recommendation, the match label, technologies with the matched ones marked, reasons, activity label and relevant issue count, and SHALL NOT contain a score. Repositories the user has dismissed since, and those whose name on GitHub now belongs to another repository, SHALL be left out. Without a search, the job and keyword SHALL be null and the results empty. The endpoint SHALL use stored data only and SHALL return 401 when signed out.
+
+#### Scenario: Completed search
+- **WHEN** the user's search completed with 8 results
+- **THEN** the response has the keyword, the COMPLETED job and 8 results in order, without a score
+
+#### Scenario: Name taken by another project
+- **WHEN** a result's repository was renamed on GitHub and another repository took its name since
+- **THEN** the result is not returned
+
+#### Scenario: Never searched
+- **WHEN** a user who never searched requests it
+- **THEN** the job and keyword are null and the results are empty
+
+#### Scenario: Another user's search
+- **WHEN** user A requests it and only user B has searched
+- **THEN** nothing of user B's search is returned
+
+### Requirement: Search page
+The SPA SHALL provide a search page at `/app/search`, linked from the dashboard, with a labelled keyword field and the latest search. While the job is active it SHALL show the current step, announce progress to assistive technology, disable starting another search and update without a reload. When finished it SHALL show the results as cards with match label, top reasons, technologies, activity and a link to GitHub, when the search ran, and how many analyzed projects were left out because they did not fit and how many could not be checked. It SHALL say that results are separate from the recommendations. A refused start or failed job SHALL be explained in words next to the form, including the clock time from which the next search is possible after a cooldown, and SHALL keep the typed keyword. No score or percentage SHALL be shown.
+
+#### Scenario: Results
+- **WHEN** a search for "parser" finishes with 8 results and 12 left out
+- **THEN** the page shows 8 cards and says that 12 more projects were left out because they did not fit the profile
+
+#### Scenario: No results
+- **WHEN** a search finishes with no results
+- **THEN** the page says that no project found for the keyword matches the profile and suggests another keyword
+
+#### Scenario: Cooldown
+- **WHEN** the start is refused with `search_cooldown` at 14:00 with 240 seconds left
+- **THEN** the page says a new search is possible after 14:04 and the typed keyword stays in the field
+
+#### Scenario: Returning during a search
+- **WHEN** the user leaves the page during a search and comes back
+- **THEN** the running search and its current step are shown

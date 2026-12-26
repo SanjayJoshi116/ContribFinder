@@ -32,6 +32,11 @@ export function formatTime(time: string | Date): string {
   return date ? shortTime.format(date) : UNKNOWN
 }
 
+/** "1 commit", "2 commits". */
+export function countOf(count: number, unit: string): string {
+  return `${count} ${unit}${count === 1 ? '' : 's'}`
+}
+
 const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
 // Each unit, its size in seconds and how many of it make the next larger unit.
 const UNITS: [Intl.RelativeTimeFormatUnit, number, number][] = [

@@ -143,9 +143,14 @@ export function RecommendationList() {
           <h2 id="recommendations-heading" className="font-medium">
             Recommended projects
           </h2>
-          <Link to="/app/saved" className="text-sm underline-offset-2 hover:underline">
-            Saved and hidden projects
-          </Link>
+          <div className="flex flex-wrap gap-x-4 text-sm">
+            <Link to="/app/search" className="underline-offset-2 hover:underline">
+              Find projects by keyword
+            </Link>
+            <Link to="/app/saved" className="underline-offset-2 hover:underline">
+              Saved and hidden projects
+            </Link>
+          </div>
         </div>
         <p className="text-muted-foreground text-xs">
           Ranked by how well each project fits your evidence. Labels summarize the fit; the reasons
@@ -154,7 +159,30 @@ export function RecommendationList() {
       </div>
 
       {showFilters && (
-        <form className="flex flex-wrap items-end gap-3" aria-label="Filter recommendations">
+        <form
+          className="flex flex-wrap items-end gap-3"
+          aria-label="Filter recommendations"
+          onSubmit={(event) => {
+            event.preventDefault()
+            update('q', String(new FormData(event.currentTarget).get('q') ?? '').trim())
+          }}
+        >
+          <label className="flex flex-col gap-1 text-xs">
+            Search your matches
+            <input
+              // Follows the URL: Clear filters and Back reset what was typed.
+              key={filters.q ?? ''}
+              type="search"
+              name="q"
+              maxLength={100}
+              defaultValue={filters.q ?? ''}
+              placeholder="Name, description or topic"
+              className="bg-background h-8 rounded-md border px-2 text-sm"
+            />
+          </label>
+          <Button type="submit" variant="outline" size="sm">
+            Search
+          </Button>
           {FILTERS.map(({ key, label, options }) => (
             <label key={key} className="flex flex-col gap-1 text-xs">
               {label}
@@ -209,7 +237,9 @@ export function RecommendationList() {
         generating ? null : settling ? (
           <Loading />
         ) : (
-          <p className="text-muted-foreground text-sm">{emptyReason(status.data, filtered)}</p>
+          <p className="text-muted-foreground text-sm">
+            {emptyReason(status.data, filtered, !!filters.q)}
+          </p>
         )
       ) : (
         <>

@@ -1,14 +1,19 @@
 import logging
+import re
 import secrets
 import time
+from datetime import timedelta
+from typing import TypedDict
 from urllib.parse import urlencode
 
 from django.conf import settings
-from django.contrib.auth import login, logout
+from django.contrib.auth import login, logout, update_session_auth_hash
 from django.http import HttpResponseRedirect
+from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
+from rest_framework.exceptions import APIException
 from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -25,9 +30,30 @@ from .serializers import DisconnectResultSerializer, MeSerializer
 
 logger = logging.getLogger(__name__)
 
-# Pending sign-in states, {state: issued_at}: one per tab that started sign-in (several may be
+# Pending sign-ins, {state: PendingSignIn}: one per tab that started sign-in (several may be
 # open), each single-use and short-lived.
 OAUTH_STATES_SESSION_KEY = "github_oauth_states"
+
+
+class PendingSignIn(TypedDict):
+    issued: float
+    verifier: str  # PKCE: only the code exchange sends it
+    next: str  # path of the app to return to, "" for the normal page
+
+
+# A signed-in page of the app. The same rule as `keptPath` in the SPA (returnPath.ts).
+_APP_PATH = re.compile(r"/app(?:[/?][^\x00-\x1f\x7f-\x9f\\]*)?")
+# "." and ".." segments, which a browser resolves: /app/../api is not a page of the app.
+_DOT_SEGMENT = re.compile(r"/(?:\.|%2e){1,2}(?:/|$)", re.IGNORECASE)
+_MAX_APP_PATH = 500
+
+
+def _app_path(value: str) -> str:
+    """``value`` if it is a signed-in page of the app, else "" (ignored, not an error)."""
+    if len(value) > _MAX_APP_PATH or not _APP_PATH.fullmatch(value):
+        return ""
+    return "" if _DOT_SEGMENT.search(re.split(r"[?#]", value)[0]) else value
+
 
 # Error codes the frontend understands (?auth_error=<code>).
 ERROR_CANCELLED = "cancelled"
@@ -42,30 +68,30 @@ def _frontend_redirect(path: str, **params: str) -> HttpResponseRedirect:
     return HttpResponseRedirect(f"{settings.FRONTEND_URL}{path}{query}")
 
 
-def _auth_error(request: Request, code: str, reason: str) -> HttpResponseRedirect:
+def _auth_error(
+    request: Request, code: str, reason: str, next_path: str = ""
+) -> HttpResponseRedirect:
+    """Back to the sign-in page, which offers the same return path again."""
     audit.record(
         AuditEvent.Action.SIGN_IN_FAILED,
         AuditEvent.Outcome.FAILURE,
         request=request,
         metadata={"reason": reason, "error_code": code},
     )
-    return _frontend_redirect(settings.FRONTEND_AUTH_ERROR_PATH, auth_error=code)
+    kept = {"next": next_path} if next_path else {}
+    return _frontend_redirect(settings.FRONTEND_AUTH_ERROR_PATH, auth_error=code, **kept)
 
 
-def _start_initial_sync(user: User) -> None:
-    """Queue the first GitHub sync; sign-in must never fail or wait because of it."""
-    try:
-        if jobs.needs_initial_sync(user):
-            jobs.start_profile_sync(user, enforce_cooldown=False)
-    except Exception:
-        logger.exception("Could not queue initial GitHub sync")
-
-
-def _pending_states(request: Request) -> dict[str, float]:
-    """Unexpired pending states of this session, oldest first."""
+def _pending_states(request: Request) -> dict[str, PendingSignIn]:
+    """Unexpired pending sign-ins of this session, oldest first. An entry in the old shape (a
+    bare time) counts as expired."""
     oldest = time.time() - settings.OAUTH_STATE_TTL_SECONDS
-    stored: dict[str, float] = request.session.get(OAUTH_STATES_SESSION_KEY, {})
-    return {state: issued for state, issued in stored.items() if issued > oldest}
+    stored: dict[str, PendingSignIn] = request.session.get(OAUTH_STATES_SESSION_KEY, {})
+    return {
+        state: pending
+        for state, pending in stored.items()
+        if isinstance(pending, dict) and pending["issued"] > oldest
+    }
 
 
 class GitHubLoginView(APIView):
@@ -75,16 +101,29 @@ class GitHubLoginView(APIView):
 
     @extend_schema(
         operation_id="auth_github_start",
+        parameters=[
+            OpenApiParameter(
+                "next",
+                str,
+                required=False,
+                description="Signed-in page of the app to return to. Any other value is ignored.",
+            ),
+        ],
         responses={302: _REDIRECT_RESPONSE, **error_responses(429)},
         auth=[],
     )
     def get(self, request: Request) -> HttpResponseRedirect:
         state = secrets.token_urlsafe(32)
         states = _pending_states(request)
-        states[state] = time.time()
+        verifier = secrets.token_urlsafe(32)
+        states[state] = {
+            "issued": time.time(),
+            "verifier": verifier,
+            "next": _app_path(request.query_params.get("next", "")),
+        }
         newest = list(states.items())[-settings.OAUTH_STATE_MAX_PENDING :]
         request.session[OAUTH_STATES_SESSION_KEY] = dict(newest)
-        return HttpResponseRedirect(oauth.build_authorize_url(state))
+        return HttpResponseRedirect(oauth.build_authorize_url(state, verifier))
 
 
 class GitHubCallbackView(APIView):
@@ -114,32 +153,43 @@ class GitHubCallbackView(APIView):
         if matched is None:
             return _auth_error(request, ERROR_INVALID_STATE, "state_mismatch")
 
+        next_path = matched["next"]
+
         if error := request.query_params.get("error"):
             if error == "access_denied":
-                return _auth_error(request, ERROR_CANCELLED, "access_denied")
-            return _auth_error(request, ERROR_FAILED, "authorization_error")
+                return _auth_error(request, ERROR_CANCELLED, "access_denied", next_path)
+            return _auth_error(request, ERROR_FAILED, "authorization_error", next_path)
 
         code = request.query_params.get("code")
         if not code:
-            return _auth_error(request, ERROR_FAILED, "missing_code")
+            return _auth_error(request, ERROR_FAILED, "missing_code", next_path)
 
+        token = None
         try:
-            token = oauth.exchange_code(code)
+            token = oauth.exchange_code(code, matched["verifier"])
             identity = oauth.fetch_identity(token.access_token)
         except oauth.OAuthError as exc:
             logger.warning("GitHub sign-in failed: %s", exc.code)
-            return _auth_error(request, ERROR_FAILED, exc.code)
+            if token is not None:
+                refuse_token(token.access_token, grant=False)
+            return _auth_error(request, ERROR_FAILED, exc.code, next_path)
 
         try:
             result = link_github_account(identity, token)
             login(request, result.user, backend="django.contrib.auth.backends.ModelBackend")
+            # A fixed end: saving the session later (another sign-in started, other devices
+            # signed out) must not extend it past what ``freshness.due_profiles`` assumes.
+            request.session.set_expiry(
+                timezone.now() + timedelta(seconds=settings.SESSION_COOKIE_AGE)
+            )
         except AccountInactive:
-            refuse_token(token.access_token)
-            return _auth_error(request, ERROR_FAILED, "account_inactive")
+            refuse_token(token.access_token, grant=True)
+            return _auth_error(request, ERROR_FAILED, "account_inactive", next_path)
         except Exception as exc:
             # A page the browser navigated to: redirect, never a JSON 500. Type only (no token).
             logger.warning("GitHub sign-in failed while linking: %s", type(exc).__name__)
-            return _auth_error(request, ERROR_FAILED, "internal_error")
+            refuse_token(token.access_token, identity.github_id, grant=False)
+            return _auth_error(request, ERROR_FAILED, "internal_error", next_path)
         audit.record(
             AuditEvent.Action.SIGN_IN,
             AuditEvent.Outcome.SUCCESS,
@@ -151,8 +201,10 @@ class GitHubCallbackView(APIView):
                 "created_user": result.created_user,
             },
         )
-        _start_initial_sync(result.user)
-        return _frontend_redirect(settings.FRONTEND_SIGNED_IN_PATH)
+        accounts.start_work_after_sign_in(result.user)
+        if next_path and jobs.last_completed(result.user):
+            return _frontend_redirect(next_path)
+        return _frontend_redirect(settings.FRONTEND_SIGNED_IN_PATH)  # leads to onboarding
 
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")
@@ -191,6 +243,31 @@ class LogoutView(APIView):
             request=request,
         )
         logout(request)
+        return Response(status=204)
+
+
+class PasswordAccountError(APIException):
+    status_code = 409
+    default_code = "password_account"
+    default_detail = "This account signs in with a password. Change it to end other sessions."
+
+
+class LogoutOthersView(APIView):
+    @extend_schema(
+        operation_id="auth_logout_others",
+        request=None,
+        responses={
+            204: OpenApiResponse(description="Every other session ended."),
+            **error_responses(401, 403, 409),
+        },
+    )
+    def post(self, request: Request) -> Response:
+        user = current_user(request)
+        try:
+            accounts.end_other_sessions(user, request)
+        except accounts.HasPassword:
+            raise PasswordAccountError() from None
+        update_session_auth_hash(request, user)
         return Response(status=204)
 
 

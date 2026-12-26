@@ -11,39 +11,38 @@ repository endpoints use the same token with the shared ``public`` ETag scope.
 from __future__ import annotations
 
 import logging
-import queue
-import threading
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from datetime import datetime, timedelta
 from functools import cached_property
 from typing import Any
 
 from django.conf import settings
-from django.db import connections
 from django.utils import timezone
 
 from accounts.models import User
-from developers.models import DeveloperInterest, DeveloperProfile, DeveloperSkill
-from github.models import GitHubProfile
+from developers.models import DeveloperInterest, DeveloperProfile
 from jobs.models import SyncJob
 from repositories.models import (
     CandidateDiscovery,
     DiscoverySource,
-    Lifecycle,
     Repository,
     RepositoryCandidate,
     UserRepository,
 )
 from services.errors import PermanentJobError
-from services.github.client import PUBLIC_SCOPE, GitHubClient, GitHubRepo
+from services.github.client import GitHubClient, GitHubRepo
 from services.github.errors import GitHubValidationError
-from services.github.storage import lock_for_upsert, replace_topics, upsert_repository
+from services.github.storage import (
+    store_search_results,
+)
 from services.job_guard import heartbeat, job_write, merge_metadata, save_progress
-from services.repositories.analysis import Outcome, RepositoryAnalysisService
-from services.repositories.lifecycle import IN_PROGRESS, recheck_eligibility
-from services.repositories.staleness import stale_parts
+from services.jobs import DISCOVERY_STEPS
+from services.repositories.analysis import Outcome
+from services.repositories.batch import ClientFactory, analyze_batch, needs_analysis
+from services.repositories.lifecycle import recheck_eligibility
 
+from .developer import github_login, owned_names, skill_signals
 from .filters import (
     NOT_CODE,
     FilterConfig,
@@ -58,7 +57,6 @@ from .queries import (
     InterestSignal,
     PlannedQuery,
     QueryConfig,
-    SkillSignal,
     band_label,
     band_of,
     plan_queries,
@@ -68,16 +66,12 @@ from .queries import (
 logger = logging.getLogger(__name__)
 
 Step = SyncJob.StepState
-STEPS = ("queries", "search", "interactions", "pool", "analysis")
 FINISHED = {Step.DONE, Step.NOT_FOUND, Step.SKIPPED}
 INTERACTED = DiscoverySource.PREVIOUSLY_INTERACTED
 
 
 class NotAnalyzed(PermanentJobError):
     code = "not_analyzed"
-
-
-ClientFactory = Callable[..., GitHubClient]
 
 
 class DiscoveryService:
@@ -98,12 +92,8 @@ class DiscoveryService:
             raise NotAnalyzed("No analyzed developer profile")
         self.profile = profile
         self.now = self._now or timezone.now()
-        with (
-            self._client_factory(self.user) as search_client,
-            self._client_factory(self.user, cache_scope=PUBLIC_SCOPE) as repo_client,
-        ):
-            self.search_client, self.repo_client = search_client, repo_client
-            for step in STEPS:
+        with self._client_factory(self.user) as self.search_client:
+            for step in DISCOVERY_STEPS:
                 if self.job.steps.get(step) in FINISHED:
                     continue
                 self._set_step(step, Step.RUNNING)  # raises JobCancelled unless RUNNING
@@ -136,7 +126,8 @@ class DiscoveryService:
         found = int(meta.get("results_found", 0))
         # Per query key: strategy, band and what its results became (design D2). No query text.
         yields: dict[str, dict[str, Any]] = dict(meta.get("query_yield", {}))
-        owned, login, cfg = self._owned(), self._login(), FilterConfig.from_settings()
+        owned, login = owned_names(self.user), github_login(self.user)
+        cfg = FilterConfig.from_settings()
         for query in plan:
             if query.key in done or query.key in skipped:
                 continue
@@ -160,11 +151,9 @@ class DiscoveryService:
                 else:
                     kept.append((rank, gh))
             with job_write(self.job):
-                # GitHub ID order: concurrent runs storing overlapping results lock the shared
-                # rows (and the rows holding their names) in the same order and never deadlock.
-                lock_for_upsert([gh for _, gh in kept])
+                stored = store_search_results([gh for _, gh in kept], self.now)
                 for rank, gh in sorted(kept, key=lambda item: item[1].github_id):
-                    repo = self._store_search_result(gh)
+                    repo = stored[gh.github_id]
                     if stored_result_not_code(gh, repo, cfg):
                         rejected[NOT_CODE] += 1  # an analysis already found it is a list
                         continue
@@ -192,7 +181,8 @@ class DiscoveryService:
         return Step.DONE
 
     def _step_interactions(self) -> str:
-        owned, login, cfg = self._owned(), self._login(), FilterConfig.from_settings()
+        owned, login = owned_names(self.user), github_login(self.user)
+        cfg = FilterConfig.from_settings()
         rejections: Counter[str] = Counter(self.job.metadata.get("rejections", {}))
         added = 0
         contributed = (
@@ -220,7 +210,7 @@ class DiscoveryService:
     def _step_analysis(self) -> str:
         if "analysis_plan" not in self.job.metadata:
             # Chosen once: a resumed step finishes this choice, never takes the next ones.
-            pending = [r for r in self._pool_repositories() if self._needs_analysis(r)]
+            pending = [r for r in self._pool_repositories() if needs_analysis(r, self.now)]
             cap = settings.DISCOVERY_MAX_ANALYSES_PER_RUN
             merge_metadata(
                 self.job,
@@ -257,68 +247,13 @@ class DiscoveryService:
         return Step.DONE
 
     def _analyze(self, repo_ids: list[int]) -> Iterator[tuple[int, str]]:
-        """Analyze repositories, yielding ``(repo_id, outcome)`` as each finishes. Runs
-        ``DISCOVERY_ANALYSIS_CONCURRENCY`` threads, each with its own GitHub client and database
-        connection; this (the job's) thread records progress. Kept low: GitHub asks for a
-        user's requests to be mostly serial, and concurrency trips secondary rate limits."""
-        workers = min(settings.DISCOVERY_ANALYSIS_CONCURRENCY, len(repo_ids))
-        if workers <= 1:
-            service = RepositoryAnalysisService(
-                self.repo_client, check_cancelled=self._check_cancelled, now=self.now
-            )
-            for repo_id in repo_ids:
-                self._check_cancelled()
-                yield repo_id, service.run(repo_id)
-            return
-
-        todo: queue.SimpleQueue[int] = queue.SimpleQueue()
-        for repo_id in repo_ids:
-            todo.put(repo_id)
-        results: queue.SimpleQueue[tuple[int, str] | BaseException] = queue.SimpleQueue()
-        stop = threading.Event()
-
-        def work() -> None:
-            try:
-                with self._client_factory(self.user, cache_scope=PUBLIC_SCOPE) as client:
-                    service = RepositoryAnalysisService(
-                        client, check_cancelled=self._check_cancelled, now=self.now
-                    )
-                    while not stop.is_set():
-                        try:
-                            repo_id = todo.get_nowait()
-                        except queue.Empty:
-                            return
-                        self._check_cancelled()
-                        results.put((repo_id, service.run(repo_id)))
-            except BaseException as exc:  # handed to the job's thread, which re-raises it
-                stop.set()
-                results.put(exc)
-            finally:
-                connections.close_all()
-
-        threads = [
-            threading.Thread(target=work, name=f"discovery-analysis-{i}", daemon=True)
-            for i in range(workers)
-        ]
-        for thread in threads:
-            thread.start()
-        error: BaseException | None = None
-        try:
-            while any(t.is_alive() for t in threads) or not results.empty():
-                try:
-                    item = results.get(timeout=1)
-                except queue.Empty:
-                    continue
-                if isinstance(item, BaseException):
-                    error = error or item  # the others finish their current repository
-                else:
-                    yield item
-        finally:
-            stop.set()
-            for thread in threads:
-                thread.join()
-        if error is not None:
-            raise error
+        return analyze_batch(
+            repo_ids,
+            user=self.user,
+            client_factory=self._client_factory,
+            check_cancelled=self._check_cancelled,
+            now=self.now,
+        )
 
     def _step_pool(self) -> str:
         pool = RepositoryCandidate.objects.filter(developer=self.profile)
@@ -404,15 +339,6 @@ class DiscoveryService:
         return removed
 
     def _input(self) -> DiscoveryInput:
-        skills = []
-        developer_skills = (
-            DeveloperSkill.objects.filter(profile=self.profile)
-            .select_related("skill")
-            .prefetch_related("evidence")
-        )
-        for ds in developer_skills:
-            sources = frozenset(e.source for e in ds.evidence.all())
-            skills.append(SkillSignal(ds.skill.slug, ds.confidence, sources))
         interests = tuple(
             InterestSignal(di.interest.slug, di.strength)
             for di in DeveloperInterest.objects.filter(profile=self.profile).select_related(
@@ -426,33 +352,12 @@ class DiscoveryService:
         ).prefetch_related("topics")
         topics = tuple(tuple(t.topic for t in repo.topics.all()) for repo in owned)
         return DiscoveryInput(
-            login=self._login(),
-            skills=tuple(skills),
+            login=github_login(self.user),
+            skills=skill_signals(self.profile),
             interests=interests,
             own_repository_topics=topics,
             now=self.now,
         )
-
-    def _login(self) -> str:
-        profile = GitHubProfile.objects.filter(user=self.user).first()
-        if profile is not None:
-            return profile.login
-        account = getattr(self.user, "github_account", None)
-        return account.username if account is not None else ""
-
-    def _owned(self) -> set[str]:
-        return {
-            name.lower()
-            for name in Repository.objects.filter(
-                user_links__user=self.user, user_links__relation=UserRepository.Relation.OWNER
-            ).values_list("full_name", flat=True)
-        }
-
-    def _store_search_result(self, gh: GitHubRepo) -> Repository:
-        # A search result carries no languages: it is not a metadata fetch.
-        repo = upsert_repository(gh, self.now, metadata_fetched=False)
-        replace_topics(repo.pk, gh.topics)
-        return repo
 
     def _record(self, repo: Repository, source: str, query: str, rank: int | None) -> None:
         candidate, created = RepositoryCandidate.objects.get_or_create(
@@ -500,16 +405,6 @@ class DiscoveryService:
             RepositoryCandidate.objects.filter(developer=self.profile).select_related("repository")
         )
         return [c.repository for c in candidates]
-
-    def _needs_analysis(self, repo: Repository) -> bool:
-        if repo.lifecycle in IN_PROGRESS:
-            return False  # another run holds it; the candidate counts as awaiting analysis
-        if repo.lifecycle in (Lifecycle.DISCOVERED, Lifecycle.STALE):
-            return True
-        if repo.lifecycle == Lifecycle.FAILED:
-            retry_after = timedelta(hours=settings.REPO_FAILED_RETRY_HOURS)
-            return repo.lifecycle_changed_at < self.now - retry_after
-        return bool(stale_parts(repo, self.now))
 
     def _check_cancelled(self) -> None:
         """Cancellation check and heartbeat: called between units of work."""

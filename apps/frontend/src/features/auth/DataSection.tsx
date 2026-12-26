@@ -13,12 +13,17 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 
-import { useAccountActionPending, useDeleteAccount, useDeleteGitHubData } from './api'
+import {
+  useAccountActionPending,
+  useDeleteAccount,
+  useDeleteGitHubData,
+  useLogoutOthers,
+} from './api'
 
 const GITHUB_DATA =
   'your synced GitHub profile and profile README, your repository list, your developer profile ' +
-  'with skills, interests and evidence, your candidate projects, recommendations, saved and ' +
-  'hidden projects, feedback and sync history'
+  'with skills, interests and evidence, your candidate projects, recommendations, last keyword ' +
+  'search, saved and hidden projects, feedback and sync history'
 
 function ConfirmDelete({
   trigger,
@@ -60,6 +65,7 @@ function ConfirmDelete({
 export function DataSection() {
   const deleteData = useDeleteGitHubData()
   const deleteAccount = useDeleteAccount()
+  const logoutOthers = useLogoutOthers()
   const busy = useAccountActionPending()
 
   return (
@@ -94,6 +100,22 @@ export function DataSection() {
       {(deleteData.isError || deleteAccount.isError) && (
         <p role="alert" className="text-destructive text-sm">
           That didn&apos;t work. Please try again.
+        </p>
+      )}
+      <p className="text-muted-foreground text-sm">
+        Signed in somewhere else? This ends your sessions on every other device. Nothing is deleted.
+      </p>
+      <Button variant="outline" size="sm" disabled={busy} onClick={() => logoutOthers.mutate()}>
+        Sign out other devices
+      </Button>
+      {logoutOthers.isSuccess && (
+        <p role="status" className="text-sm">
+          Your other devices are signed out.
+        </p>
+      )}
+      {logoutOthers.isError && (
+        <p role="alert" className="text-destructive text-sm">
+          Your other devices could not be signed out. Please try again.
         </p>
       )}
     </section>

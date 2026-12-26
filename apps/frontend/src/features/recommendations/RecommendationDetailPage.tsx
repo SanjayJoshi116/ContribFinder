@@ -6,7 +6,7 @@ import { ExternalLink } from '@/components/ExternalLink'
 import { Fact } from '@/components/Fact'
 import { DetailLoaded } from '@/components/Loaded'
 import { recordFeedback } from '@/features/feedback/api'
-import { formatDate } from '@/lib/format'
+import { countOf, formatDate } from '@/lib/format'
 import { useScrollToHash } from '@/lib/useScrollToHash'
 import {
   type DismissedProject,
@@ -44,7 +44,7 @@ function foundOrNot(value: boolean | null | undefined): string {
 
 function count(value: number | null | undefined, unit: string): string {
   if (value === null || value === undefined) return UNAVAILABLE
-  return `${value} ${unit}${value === 1 ? '' : 's'}`
+  return countOf(value, unit)
 }
 
 function ActivityFacts({ signals }: { signals: RecommendationDetail['activity_signals'] }) {

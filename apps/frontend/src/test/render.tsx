@@ -13,6 +13,7 @@ export function renderRoute(path: InitialEntry) {
   const queryClient = createQueryClient({
     retryDelay: 0,
     navigate: (path) => router.navigate(path, { replace: true }),
+    currentPath: () => router.state.location.pathname + router.state.location.search,
   })
   const utils = render(
     <QueryClientProvider client={queryClient}>

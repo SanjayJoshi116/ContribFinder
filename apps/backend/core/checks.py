@@ -444,13 +444,17 @@ POSITIVE_INT_SETTINGS = (
     "REPO_FAILED_RETRY_HOURS",
     "REPEATED_CONTRIBUTION_MIN_PRS",
     "DISCOVERY_ANALYSIS_CONCURRENCY",
+    "KEYWORD_SEARCH_MAX_REPOSITORIES",
     "SESSION_COOKIE_AGE",
+    "AUDIT_ADDRESS_RETENTION_DAYS",
+    "AUDIT_FAILED_SIGN_IN_RETENTION_DAYS",
 )
 # 0 is meaningful: no cooldown, no grace period.
 # NUM_PROXIES: 0 trusts no forwarded header; a negative count would index forwarded addresses
 # wrongly (500s, or a client-chosen address).
 NON_NEGATIVE_INT_SETTINGS = (
     "SYNC_COOLDOWN_SECONDS",
+    "KEYWORD_SEARCH_COOLDOWN_SECONDS",
     "REPO_DISCOVERED_GRACE_MINUTES",
     "NUM_PROXIES",
 )

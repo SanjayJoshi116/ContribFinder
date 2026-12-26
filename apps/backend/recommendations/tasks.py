@@ -7,6 +7,7 @@ from celery import shared_task
 
 from jobs.models import SyncJob
 from services.jobs import rerun_recommendations_if_requested, run_tracked_job
+from services.keyword_search.service import KeywordSearchService
 from services.ranking.freshness import start_due_generations
 from services.ranking.service import RecommendationService
 
@@ -38,3 +39,13 @@ def refresh_recommendations() -> int:
     if started:
         logger.info("Started %s recommendation generation job(s)", started)
     return started
+
+
+def _search(job: SyncJob) -> None:
+    KeywordSearchService(job).run()
+
+
+@shared_task(bind=True, name="recommendations.search_by_keyword", acks_late=True, max_retries=None)
+def search_by_keyword(self: Any, job_id: int) -> None:
+    """Run a keyword search job (job type ``keyword_search``). Job ID only."""
+    run_tracked_job(self, job_id, _search)

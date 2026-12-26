@@ -24,6 +24,7 @@ from django.db.models import Exists, F, OuterRef, Q, QuerySet
 
 from repositories.models import Lifecycle, Repository, RepositoryCandidate
 from services.github.oauth import has_app_credentials
+from services.github.retry import AUTH_INVALID
 from services.job_guard import lost_before
 
 from .lifecycle import IN_PROGRESS, abandoned_claims
@@ -32,8 +33,6 @@ from .staleness import PART_FIELDS, stale_parts
 logger = logging.getLogger(__name__)
 
 Kind = Literal["all", "readme", "issues"]
-# Recorded when GitHub rejects the app's client credentials during a refresh.
-AUTH_INVALID = "github_auth_invalid"
 
 
 def pooled() -> QuerySet[Repository]:

@@ -141,7 +141,7 @@ class PlannedQuery:
 
 def plan_queries(data: DiscoveryInput, cfg: QueryConfig) -> list[PlannedQuery]:
     skills = _qualifying_skills(data.skills, cfg.min_skill_confidence)
-    languages = [s for s in skills if _category(s) == LANGUAGE and s.slug not in MARKUP]
+    languages = _programming_languages(skills)
     top_language = languages[0].slug if languages else None
 
     cores: dict[str, list[tuple[str, str]]] = {}
@@ -217,7 +217,7 @@ def plan_queries(data: DiscoveryInput, cfg: QueryConfig) -> list[PlannedQuery]:
     return [
         PlannedQuery(
             SOURCE_BY_STRATEGY[strategy],
-            f"{core} {_qualifiers(data, cfg, band)}",
+            f"{core} {qualifiers(data.login, data.now, cfg, band)}",
             f"{key}@{index}" if banded else key,
             core,
             band_label(band) if banded else "",
@@ -274,6 +274,21 @@ def _qualifying_skills(skills: Sequence[SkillSignal], min_confidence: float) -> 
     )
 
 
+def _programming_languages(skills: Sequence[SkillSignal]) -> list[SkillSignal]:
+    return [s for s in skills if _category(s) == LANGUAGE and s.slug not in MARKUP]
+
+
+def language_qualifiers(
+    skills: Sequence[SkillSignal], min_confidence: float, limit: int
+) -> list[str]:
+    """``language:`` qualifiers of the developer's strongest languages, best first."""
+    names = [
+        _linguist(SKILLS_BY_SLUG[s.slug])
+        for s in _programming_languages(_qualifying_skills(skills, min_confidence))
+    ]
+    return [f"language:{_quote(name)}" for name in names if name][:limit]
+
+
 def _category(skill: SkillSignal) -> str:
     return SKILLS_BY_SLUG[skill.slug].category
 
@@ -299,8 +314,6 @@ def _quote(value: str) -> str:
     return value if re.fullmatch(r"[A-Za-z0-9-]+", value) else f'"{value}"'
 
 
-def _qualifiers(data: DiscoveryInput, cfg: QueryConfig, band: Band) -> str:
-    pushed = (data.now - timedelta(days=cfg.max_push_age_days)).date().isoformat()
-    return (
-        f"archived:false fork:false is:public pushed:>={pushed} {_stars(band)} -user:{data.login}"
-    )
+def qualifiers(login: str, now: datetime, cfg: QueryConfig, band: Band) -> str:
+    pushed = (now - timedelta(days=cfg.max_push_age_days)).date().isoformat()
+    return f"archived:false fork:false is:public pushed:>={pushed} {_stars(band)} -user:{login}"

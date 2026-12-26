@@ -26,6 +26,9 @@ class AuditEvent(models.Model):
         ACCOUNT_DELETED = "account_deleted"
         SCORING_CONFIG_ACTIVATED = "scoring_config_activated"
         GITHUB_REVOCATION_FAILED = "github_revocation_failed"
+        ACCOUNT_DEACTIVATED = "account_deactivated"
+        ACCOUNT_REACTIVATED = "account_reactivated"
+        OTHER_SESSIONS_ENDED = "other_sessions_ended"
 
     class Outcome(models.TextChoices):
         SUCCESS = "success"

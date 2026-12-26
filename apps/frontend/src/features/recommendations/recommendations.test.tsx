@@ -286,6 +286,63 @@ describe('recommendation cards', () => {
     )
   })
 
+  it('searches by keyword through the URL, from the first page', async () => {
+    mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      'GET /api/v1/recommendations/status': () => json({ ...GENERATED, count: 25 }),
+      'GET /api/v1/recommendations?page=2': () => page([RECOMMENDATION], { previous: 'p1' }),
+      'GET /api/v1/recommendations?q=http+client': () => page([RECOMMENDATION]),
+      'GET /api/v1/recommendations': () => page([RECOMMENDATION]),
+    })
+    const { router } = renderRoute('/app?page=2')
+    await screen.findByRole('article', { name: 'httpx' })
+
+    await userEvent.type(
+      screen.getByRole('searchbox', { name: 'Search your matches' }),
+      ' http client {Enter}',
+    )
+    await waitFor(() => expect(router.state.location.search).toBe('?q=http+client'))
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search your matches' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }))
+    await waitFor(() => expect(router.state.location.search).toBe(''))
+  })
+
+  it('explains a keyword without a match and clears it', async () => {
+    mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      'GET /api/v1/recommendations/status': () => json({ ...GENERATED, count: 10 }),
+      'GET /api/v1/recommendations?q=parser': () => page([]),
+      'GET /api/v1/recommendations': () => page([RECOMMENDATION]),
+    })
+    // One page of recommendations: the box still shows, because the keyword is active.
+    const { router } = renderRoute('/app?q=parser')
+    expect(await screen.findByText(/search covers only your recommendations/)).toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: 'Search your matches' })).toHaveValue('parser')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(await screen.findByRole('article', { name: 'httpx' })).toBeInTheDocument()
+    expect(router.state.location.search).toBe('')
+  })
+
+  it('returns from the detail page to the searched list', async () => {
+    mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      'GET /api/v1/recommendations/status': () => json({ ...GENERATED, count: 25 }),
+      'GET /api/v1/recommendations?q=http': () => page([RECOMMENDATION]),
+      'GET /api/v1/recommendations/7': () => json(DETAIL),
+      'POST /api/v1/recommendations/7/feedback': () => new Response(null, { status: 204 }),
+    })
+    renderRoute('/app?q=http')
+    await userEvent.click(await screen.findByRole('link', { name: 'httpx' }))
+    expect(await screen.findByRole('link', { name: '← Back to recommendations' })).toHaveAttribute(
+      'href',
+      '/app?q=http',
+    )
+  })
+
   it('keeps filters from the URL on load', async () => {
     mockFetch({
       ...ME_ROUTE,

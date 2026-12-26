@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from developers.models import DeveloperInterest, DeveloperProfile, DeveloperSkill, SkillSource
 from feedback.models import DismissedRepository
-from repositories.models import RepositoryCandidate, RepositorySnapshot
+from repositories.models import Repository, RepositoryCandidate, RepositorySnapshot
 from repositories.queries import latest_snapshot
 from services.repositories.lifecycle import SCORABLE
 
@@ -118,27 +118,47 @@ def load_candidates(
         )
         .order_by("repository__full_name")
     )
-    result = []
-    for candidate in candidates:
-        repo = candidate.repository
-        latest = repo.latest_snapshots[0] if repo.latest_snapshots else None  # type: ignore[attr-defined]
-        result.append(
-            RepoData(
-                id=repo.pk,
-                full_name=repo.full_name,
-                description=repo.description,
-                languages=tuple((lang.language, lang.bytes) for lang in repo.languages.all()),
-                topics=tuple(t.topic for t in repo.topics.all()),
-                dependencies=tuple((d.ecosystem, d.name) for d in repo.dependencies.all()),
-                has_contributing=bool(repo.has_contributing),
-                has_issue_templates=bool(repo.has_issue_templates),
-                has_good_first_issue_label=bool(repo.has_good_first_issue_label),
-                has_help_wanted_label=bool(repo.has_help_wanted_label),
-                snapshot=_snapshot(latest, repo.pushed_at, now, thresholds),
-                best_search_rank=candidate.best_rank,
-            )
-        )
-    return result
+    return [
+        _repo_data(candidate.repository, candidate.best_rank, now, thresholds)
+        for candidate in candidates
+    ]
+
+
+def load_repositories(
+    user_id: int, search_ranks: Mapping[int, int], *, now: datetime
+) -> list[RepoData]:
+    """The scorable repositories among ``search_ranks`` (repository id -> search rank) that the
+    user has not dismissed, whether or not they are candidates."""
+    thresholds = default_thresholds()
+    dismissed = DismissedRepository.objects.filter(user_id=user_id, repository=OuterRef("pk"))
+    repositories = (
+        Repository.objects.filter(pk__in=search_ranks, lifecycle__in=SCORABLE, is_eligible=True)
+        .exclude(Exists(dismissed))
+        .prefetch_related("languages", "topics", "dependencies", latest_snapshot())
+        .order_by("full_name")
+    )
+    return [_repo_data(repo, search_ranks[repo.pk], now, thresholds) for repo in repositories]
+
+
+def _repo_data(
+    repo: Repository, search_rank: int | None, now: datetime, thresholds: Mapping[str, int]
+) -> RepoData:
+    """``repo`` with languages, topics, dependencies and ``latest_snapshot`` prefetched."""
+    latest = repo.latest_snapshots[0] if repo.latest_snapshots else None  # type: ignore[attr-defined]
+    return RepoData(
+        id=repo.pk,
+        full_name=repo.full_name,
+        description=repo.description,
+        languages=tuple((lang.language, lang.bytes) for lang in repo.languages.all()),
+        topics=tuple(t.topic for t in repo.topics.all()),
+        dependencies=tuple((d.ecosystem, d.name) for d in repo.dependencies.all()),
+        has_contributing=bool(repo.has_contributing),
+        has_issue_templates=bool(repo.has_issue_templates),
+        has_good_first_issue_label=bool(repo.has_good_first_issue_label),
+        has_help_wanted_label=bool(repo.has_help_wanted_label),
+        snapshot=_snapshot(latest, repo.pushed_at, now, thresholds),
+        best_search_rank=search_rank,
+    )
 
 
 def current_activity(

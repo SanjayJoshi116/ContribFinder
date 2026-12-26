@@ -31,8 +31,8 @@ IDENTITY = {"id": 424242, "login": "octocat", "name": "The Octocat", "avatar_url
 SECRETS = (TOKEN, CODE, settings.GITHUB_CLIENT_SECRET)
 
 
-def start(client: Client) -> str:
-    response = client.get("/api/v1/auth/github")
+def start(client: Client, **params: str) -> str:
+    response = client.get("/api/v1/auth/github", params)
     assert response.status_code == 302
     return parse_qs(urlparse(response["Location"]).query)["state"][0]
 
@@ -194,7 +194,9 @@ def test_expired_state_rejected_without_calling_github(
     token_route = respx_mock.post(TOKEN_URL)
     state = start(client)
     session = client.session
-    session[OAUTH_STATES_SESSION_KEY] = {state: time.time() - settings.OAUTH_STATE_TTL_SECONDS - 1}
+    pending = session[OAUTH_STATES_SESSION_KEY]
+    pending[state]["issued"] = time.time() - settings.OAUTH_STATE_TTL_SECONDS - 1
+    session[OAUTH_STATES_SESSION_KEY] = pending
     session.save()
 
     response = callback(client, code=CODE, state=state)

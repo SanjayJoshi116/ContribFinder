@@ -1,4 +1,5 @@
-from factory.declarations import LazyAttribute, Sequence, SubFactory
+from django.utils import timezone
+from factory.declarations import LazyAttribute, LazyFunction, Sequence, SubFactory
 from factory.django import DjangoModelFactory, Password
 from factory.faker import Faker
 
@@ -15,6 +16,7 @@ class UserFactory(DjangoModelFactory[User]):
     username = Sequence(lambda n: f"gh_{1000 + n}")
     display_name = Faker("name")
     password = Password(None)  # unusable, like GitHub-only users
+    last_login = LazyFunction(timezone.now)  # signed in: the freshness run covers them
 
 
 class GitHubAccountFactory(DjangoModelFactory[GitHubAccount]):

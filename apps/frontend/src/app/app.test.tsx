@@ -126,7 +126,11 @@ describe('retry policy', () => {
   })
 
   it('does not retry an error that is not an ApiError', async () => {
-    const queryClient = createQueryClient({ retryDelay: 0, navigate: async () => undefined })
+    const queryClient = createQueryClient({
+      retryDelay: 0,
+      navigate: async () => undefined,
+      currentPath: () => '/app',
+    })
     const queryFn = vi.fn(() => Promise.reject(new SyntaxError('bug')))
     await expect(queryClient.fetchQuery({ queryKey: ['bug'], queryFn })).rejects.toThrow('bug')
     expect(queryFn).toHaveBeenCalledTimes(1)

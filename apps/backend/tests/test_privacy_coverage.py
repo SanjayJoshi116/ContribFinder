@@ -23,6 +23,8 @@ DELETED = {
     "feedback.DismissedRepository": "Saved and hidden projects",
     "feedback.RecommendationFeedback": "Feedback events",
     "jobs.SyncJob": "Sync and job history",
+    # With the developer profile (cascade), like the results.
+    "recommendations.KeywordSearch": "Keyword search and its results",
 }
 # Kept by delete-data; removed (or unlinked) only with the account.
 KEPT = {

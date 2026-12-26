@@ -22,7 +22,6 @@ from repositories.models import (
     RepositoryTopic,
 )
 from services import jobs
-from services.discovery import service as discovery_service
 from services.discovery.filters import (
     FilterConfig,
     has_dependencies_annotation,
@@ -359,7 +358,7 @@ def test_results_stored_in_github_id_order(user, developer, respx_mock, monkeypa
         stored.append(gh.github_id)
         return real(gh, now, **kw)
 
-    monkeypatch.setattr(discovery_service, "upsert_repository", record)
+    monkeypatch.setattr("services.github.storage.upsert_repository", record)
     with override_settings(DISCOVERY_MAX_ANALYSES_PER_RUN=0):
         run(user)
     assert stored == [100, 200, 300]

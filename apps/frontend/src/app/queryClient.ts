@@ -2,7 +2,14 @@ import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
 
 import { ApiError } from '@/api/client'
 
-import { ENDS_SESSION_META_KEY, type Navigate, endSession, isMe, meQueryKey } from './session'
+import {
+  ENDS_SESSION_META_KEY,
+  type Navigate,
+  RENEWS_SESSION_META_KEY,
+  endSession,
+  isMe,
+  meQueryKey,
+} from './session'
 
 const MAX_RETRIES = 2
 
@@ -26,12 +33,14 @@ interface Options {
   /** Used once when a signed-in request answers 401 (to the sign-in page), and again only after
    * `/auth/me` succeeds. */
   navigate: Navigate
+  /** The path and search of the page shown now, to return to after signing in again. */
+  currentPath: () => string
   /** Tests pass 0; production keeps TanStack's exponential default. */
   retryDelay?: number
 }
 
 /** The one QueryClient setup, shared by the app and the tests. */
-export function createQueryClient({ navigate, retryDelay }: Options): QueryClient {
+export function createQueryClient({ navigate, currentPath, retryDelay }: Options): QueryClient {
   // The dashboard's parallel queries fail together when the session ends: react to the first.
   let signedOut = false
   const unauthenticated = (error: unknown) => {
@@ -41,7 +50,7 @@ export function createQueryClient({ navigate, retryDelay }: Options): QueryClien
     // removed the identity; putting it back keeps the signed-in pages, and the next 401 on it
     // ends the session with the notice again (CR-7).
     const me = queryClient.getQueryData(meQueryKey)
-    endSession(queryClient, navigate).catch(() => {
+    endSession(queryClient, navigate, currentPath()).catch(() => {
       signedOut = false
       if (me !== undefined) queryClient.setQueryData(meQueryKey, me)
     })
@@ -64,6 +73,9 @@ export function createQueryClient({ navigate, retryDelay }: Options): QueryClien
       // is not an ended session to tell the user about.
       onMutate: (_variables, mutation) => {
         if (endsSession(mutation.options.meta)) signedOut = true
+      },
+      onSuccess: (_data, _variables, _result, mutation) => {
+        if (mutation.options.meta?.[RENEWS_SESSION_META_KEY] === true) signedOut = false
       },
       onError: (error, _variables, _result, mutation) => {
         if (endsSession(mutation.options.meta)) {

@@ -18,7 +18,12 @@ from e2e.builders import add_candidate
 from feedback.models import DismissedRepository, RecommendationFeedback, SavedRepository
 from github.models import GitHubAccount, GitHubProfile
 from jobs.models import SyncJob
-from recommendations.models import Recommendation, RecommendationReason
+from recommendations.models import (
+    KeywordSearch,
+    KeywordSearchResult,
+    Recommendation,
+    RecommendationReason,
+)
 from repositories.models import (
     CandidateDiscovery,
     Repository,
@@ -51,6 +56,8 @@ PER_USER_MODELS = (
     CandidateDiscovery,
     Recommendation,
     RecommendationReason,
+    KeywordSearch,
+    KeywordSearchResult,
     SavedRepository,
     DismissedRepository,
     RecommendationFeedback,
@@ -68,6 +75,15 @@ def everything(user, synced, developer, pool):
     feedback.save(user, django_rec.pk)
     feedback.dismiss(user, plain_rec.repository_id)
     SyncJob.objects.create(user=user, job_type="github_profile_sync", status="COMPLETED")
+    search = KeywordSearch.objects.create(
+        developer=developer,
+        job=SyncJob.objects.create(user=user, job_type="keyword_search", status="COMPLETED"),
+        keyword="parser",
+        started_at=timezone.now(),
+    )
+    KeywordSearchResult.objects.create(
+        search=search, repository=pool["go"], position=1, match_label="good"
+    )
     return pool
 
 

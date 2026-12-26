@@ -10,6 +10,6 @@ export const issueKey = (id: number) => ['profile', 'issues', id] as const
 export function useIssue(id: number) {
   return useQuery<IssueDetail, ApiError>({
     queryKey: issueKey(id),
-    queryFn: () => apiFetch<IssueDetail>(`/issues/${id}`),
+    queryFn: ({ signal }) => apiFetch<IssueDetail>(`/issues/${id}`, { signal }),
   })
 }
