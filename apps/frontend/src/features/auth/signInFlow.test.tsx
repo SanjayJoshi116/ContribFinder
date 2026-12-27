@@ -201,11 +201,11 @@ describe('sign out other devices', () => {
       ...SYNCED_USER,
       [`POST ${LOGOUT_OTHERS}`]: noContent,
     })
-    const { router } = renderRoute('/app')
+    const { router } = renderRoute('/app/account')
     await userEvent.click(await button())
 
     expect(await screen.findByText('Your other devices are signed out.')).toBeInTheDocument()
-    expect(router.state.location.pathname).toBe('/app')
+    expect(router.state.location.pathname).toBe('/app/account')
     const [, init] = callsTo(fetchMock, 'POST', LOGOUT_OTHERS)[0]!
     expect(new Headers(init!.headers).get('X-CSRFToken')).toBe('test-csrf-token')
   })
@@ -216,20 +216,19 @@ describe('sign out other devices', () => {
     mockFetch({
       ...ME_ROUTE,
       ...SYNCED_USER,
-      'GET /api/v1/sync/status': (init) =>
-        replaced ? unauthenticated() : SYNCED_USER['GET /api/v1/sync/status']!(init),
+      'GET /api/v1/auth/me': () => (replaced ? unauthenticated() : json(ME)),
       [`POST ${LOGOUT_OTHERS}`]: async () => {
         replaced = true
-        await rendered.queryClient!.refetchQueries({ queryKey: ['sync', 'status'] })
+        await rendered.queryClient!.refetchQueries({ queryKey: meQueryKey })
         replaced = false
         return noContent()
       },
     })
-    Object.assign(rendered, renderRoute('/app'))
+    Object.assign(rendered, renderRoute('/app/account'))
     await userEvent.click(await button())
 
     expect(await screen.findByText('Your other devices are signed out.')).toBeInTheDocument()
-    expect(rendered.router!.state.location.pathname).toBe('/app')
+    expect(rendered.router!.state.location.pathname).toBe('/app/account')
     expect(screen.queryByText(/session ended/i)).not.toBeInTheDocument()
   })
 
@@ -252,7 +251,7 @@ describe('sign out other devices', () => {
         return noContent()
       },
     })
-    Object.assign(rendered, renderRoute('/app'))
+    Object.assign(rendered, renderRoute('/app/account'))
     await userEvent.click(await button())
 
     expect(await screen.findByText('Your other devices are signed out.')).toBeInTheDocument()
@@ -269,7 +268,7 @@ describe('sign out other devices', () => {
         return noContent()
       },
     })
-    renderRoute('/app')
+    renderRoute('/app/account')
     await userEvent.click(await button())
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/session ended/i)
@@ -282,7 +281,7 @@ describe('sign out other devices', () => {
       [`POST ${LOGOUT_OTHERS}`]: () =>
         json({ error: { code: 'server_error', message: 'Broken.' } }, 500),
     })
-    renderRoute('/app')
+    renderRoute('/app/account')
     await userEvent.click(await button())
 
     expect(await screen.findByText(/could not be signed out/i)).toBeInTheDocument()
@@ -295,7 +294,7 @@ describe('sign out other devices', () => {
       ...SYNCED_USER,
       [`POST ${LOGOUT_OTHERS}`]: () => new Promise<Response>(() => undefined),
     })
-    renderRoute('/app')
+    renderRoute('/app/account')
     await userEvent.click(await button())
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Log out' })).toBeDisabled())

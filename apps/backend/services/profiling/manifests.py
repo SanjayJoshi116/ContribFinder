@@ -1,4 +1,4 @@
-"""Root-level dependency manifest parsers (design D4). Pure functions: text in, names out.
+"""Dependency manifest choice and parsers (design D4). Pure functions: text in, names out.
 
 A manifest that cannot be parsed yields no dependencies rather than an error: one broken file
 must not fail a sync or an analysis. pom.xml and Gradle files are read with regular expressions,
@@ -11,7 +11,7 @@ import json
 import logging
 import re
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -182,8 +182,32 @@ def is_manifest(filename: str) -> bool:
     return filename in MANIFESTS
 
 
+PATH_MAX_LENGTH = 255  # ``RepositoryDependency.manifest_path``
+
+
+def choose_manifests(
+    files: Iterable[tuple[str, int]],
+    *,
+    max_files: int,
+    max_bytes: int,
+    excluded_dirs: Collection[str],
+) -> list[str]:
+    """The paths to read out of ``(path, size)``: supported manifests closest to the root first,
+    outside excluded and dot folders."""
+    excluded = {name.casefold() for name in excluded_dirs}
+    paths = []
+    for path, size in files:
+        *folders, filename = path.split("/")
+        if not is_manifest(filename) or size > max_bytes or len(path) > PATH_MAX_LENGTH:
+            continue
+        if any(name.startswith(".") or name.casefold() in excluded for name in folders):
+            continue
+        paths.append(path)
+    return sorted(paths, key=lambda path: (path.count("/"), path))[:max_files]
+
+
 def parse_manifest(filename: str, text: str) -> list[Dependency]:
-    """Dependencies declared in a supported root manifest; ``[]`` if unsupported or invalid."""
+    """Dependencies declared in a supported manifest; ``[]`` if unsupported or invalid."""
     if filename not in MANIFESTS:
         return []
     ecosystem, parser = MANIFESTS[filename]

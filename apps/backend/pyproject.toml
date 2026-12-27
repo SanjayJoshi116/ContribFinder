@@ -1,6 +1,6 @@
 [project]
 name = "contribfinder-backend"
-version = "0.12.82"
+version = "0.12.83"
 description = "ContribFinder API, workers and matching services"
 requires-python = ">=3.12"
 dependencies = [

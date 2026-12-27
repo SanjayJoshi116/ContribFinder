@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.db.models import F, QuerySet
 from drf_spectacular.utils import OpenApiResponse, extend_schema
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.generics import ListAPIView
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.request import Request
@@ -10,11 +10,17 @@ from rest_framework.views import APIView
 
 from core.authentication import current_user
 from core.serializers import error_responses
-from repositories.models import Repository, UserRepository
+from repositories.models import Repository
+from repositories.queries import owned_by
 from services import accounts
+from services.profiling.choice import NotOwnRepositories, leave_out
 
 from .models import GitHubProfile
-from .serializers import GitHubProfileSerializer, RepositorySerializer
+from .serializers import (
+    ExcludedRepositoriesSerializer,
+    GitHubProfileSerializer,
+    RepositorySerializer,
+)
 
 
 class NotSynced(NotFound):
@@ -72,10 +78,8 @@ class RepositoryListView(ListAPIView[Repository]):
 
     def get_queryset(self) -> QuerySet[Repository]:
         return (
-            Repository.objects.filter(
-                user_links__user=current_user(self.request),
-                user_links__relation=UserRepository.Relation.OWNER,
-            )
+            owned_by(current_user(self.request))
+            .annotate(counts_for_profile=F("user_links__counts_for_profile"))
             .prefetch_related("languages", "topics")
             .order_by(F("pushed_at").desc(nulls_last=True), "full_name")
         )
@@ -86,3 +90,23 @@ class RepositoryListView(ListAPIView[Repository]):
     )
     def get(self, request: Request, *args: object, **kwargs: object) -> Response:
         return super().get(request, *args, **kwargs)
+
+
+class ExcludedRepositoriesView(APIView):
+    @extend_schema(
+        operation_id="profile_repositories_exclude",
+        request=ExcludedRepositoriesSerializer,
+        responses={200: ExcludedRepositoriesSerializer, **error_responses(400, 401, 403)},
+    )
+    def put(self, request: Request) -> Response:
+        """Replace the set of own repositories left out of the profile. A changed set starts
+        an analysis of the stored data in the background."""
+        body = ExcludedRepositoriesSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        try:
+            stored = leave_out(current_user(request), body.validated_data["repository_ids"])
+        except NotOwnRepositories:
+            raise ValidationError(
+                {"repository_ids": "Only your own repositories that are not forks."}
+            ) from None
+        return Response(ExcludedRepositoriesSerializer({"repository_ids": stored}).data)

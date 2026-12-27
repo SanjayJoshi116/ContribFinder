@@ -28,11 +28,15 @@ export function usePipelineStage(fetchStages: boolean): PipelineStage | null {
   const recommendations = useRecommendationStatus(fetchStages)
 
   const syncJob = sync.data?.job
+  const analysisJob = sync.data?.analysis
   const discoveryJob = discovery.data?.job
   // The first active job of the chain decides; a stalled one says so instead of its stage.
-  const current = [syncJob, discoveryJob, recommendations.data?.job].find((job) => isActive(job))
+  const current = [syncJob, analysisJob, discoveryJob, recommendations.data?.job].find((job) =>
+    isActive(job),
+  )
   if (!current) return null
   if (current.stalled) return 'stalled'
   if (current === syncJob) return current.steps.analysis === 'running' ? 'analyzing' : 'syncing'
+  if (current === analysisJob) return 'analyzing'
   return current === discoveryJob ? 'finding' : 'preparing'
 }

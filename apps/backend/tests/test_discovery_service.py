@@ -447,6 +447,7 @@ def test_analysis_runs_in_parallel(user, developer, respx_mock, apis) -> None:
     assert job.steps["analysis"] == "done"
     assert job.metadata["analysis_outcomes"] == {"analyzed": 3}
     assert len(job.metadata["analyzed"]) == 3
+    assert job.metadata["github_usage"]["requests"] == len(respx_mock.calls)  # of every thread
     assert set(Repository.objects.values_list("lifecycle", flat=True)) == {"recommendable"}
 
 

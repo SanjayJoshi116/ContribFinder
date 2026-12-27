@@ -45,6 +45,23 @@ def repo_json(n: int, owner: str = "octocat", pushed: str = "2026-09-0{n}T10:00:
     }
 
 
+def tree_url(full_name: str) -> str:
+    """The listing of a whole repository, which the dependencies step reads."""
+    return f"{API}/repos/{full_name}/git/trees/HEAD"
+
+
+def tree_json(files: dict[str, int], truncated: bool = False) -> dict[str, object]:
+    """GitHub's recursive tree for ``{path: size}``."""
+    return {
+        "sha": "0" * 40,
+        "truncated": truncated,
+        "tree": [
+            {"path": path, "mode": "100644", "type": "blob", "size": size}
+            for path, size in files.items()
+        ],
+    }
+
+
 PROFILE = {
     "id": 424242,
     "login": "octocat",
@@ -77,7 +94,7 @@ def mock_github(
     # Phase 3 steps: no manifests and no external contributions unless a test adds them.
     # Exact URLs, so a test can override one repository by registering the same URL again.
     for repo in repos:
-        router.get(f"{API}/repos/{repo['full_name']}/contents/").respond(200, json=[])
+        router.get(tree_url(repo["full_name"])).respond(200, json=tree_json({}))
     router.get(f"{API}/search/issues").respond(200, json={"total_count": 0, "items": []})
     router.get(f"{API}/users/octocat/events/public").respond(200, json=[])
     return languages
@@ -225,13 +242,14 @@ def test_languages_and_topics_are_replaced_not_appended(job, user) -> None:
 
 
 @respx.mock
+@override_settings(CELERY_TASK_ALWAYS_EAGER=False)  # with a worker: a failed step is retried
 def test_retry_resumes_without_refetching_completed_work(job, user) -> None:
     mock_github(respx.mock)
     failing = {"count": 0}
 
     def languages(request: httpx.Request) -> httpx.Response:
-        # Fail once on the second repository's languages.
-        if request.url.path.endswith("/r2/languages") and failing["count"] == 0:
+        # Fail on the second repository's languages, also when the request is repeated.
+        if request.url.path.endswith("/r2/languages") and failing["count"] < 2:
             failing["count"] += 1
             return httpx.Response(502)
         return httpx.Response(200, json={"Python": 1})
@@ -409,3 +427,29 @@ def test_other_users_account_not_used(pending_job) -> None:
     # Sanity: a second user's account exists; the job must use its own user only.
     GitHubAccountFactory()
     assert pending_job.user.github_account is not None
+
+
+@respx.mock
+def test_unused_profile_values_are_not_stored(job, user) -> None:
+    mock_github(respx.mock, repos=[])
+    unused = {
+        "company": "ACME Secret Labs",
+        "location": "Atlantis",
+        "blog": "https://blog.example",
+        "followers": 50,
+        "following": 60,
+    }
+    respx.get(f"{API}/user").respond(200, json={**PROFILE, **unused})
+    run(job)
+    stored = GitHubProfile.objects.filter(user=user).values().get()
+    assert stored["bio"] == "Builds tools"
+    assert not unused.keys() & stored.keys()
+    assert not set(unused.values()) & {v for v in stored.values() if not isinstance(v, bool)}
+
+
+@respx.mock
+@override_settings(GITHUB_SYNC_MAX_REPOS=1)
+def test_a_repository_without_a_push_time_comes_last(job) -> None:
+    mock_github(respx.mock, repos=[repo_json(1, pushed_at=None), repo_json(2)])
+    run(job)
+    assert list(Repository.objects.values_list("name", flat=True)) == ["r2"]

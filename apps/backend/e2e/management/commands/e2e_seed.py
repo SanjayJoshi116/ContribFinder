@@ -41,7 +41,7 @@ READ_USERS = ("e2e-dashboard",)
 # One user per test that changes data, seeded once per attempt (``--attempts``: Playwright's
 # retries + 1), so a retry starts from seeded data. The sessions file maps these to a list (one
 # session per attempt) and the rest to one session; e2e/fixtures.ts ``signInAs`` reads only it.
-MUTATING_USERS = ("e2e-save", "e2e-dismiss", "e2e-delete")
+MUTATING_USERS = ("e2e-save", "e2e-dismiss", "e2e-delete", "e2e-choose")
 UNSYNCED_USER = "e2e-unsynced"
 PUSHED_DAYS_AGO = 2  # every seeded candidate, and its snapshot
 CANDIDATES = 25  # more than one page (20), so pagination and filters show

@@ -182,7 +182,9 @@ def test_readme_truncated(client, respx_mock) -> None:
     mock_repo_api(respx_mock, "encode/httpx", 7, readme="x" * 25)
     analyze(client, repo, ["readme"])
     readme = Repository.objects.get(pk=repo.pk).readme
-    assert (readme.content, readme.size, readme.truncated) == ("x" * 10, 25, True)
+    # The size is a minimum: the client stops reading a few bytes past the limit.
+    assert (readme.content, readme.truncated) == ("x" * 10, True)
+    assert 10 < readme.size <= 25
 
 
 @override_settings(REPO_SNAPSHOT_HISTORY=3)

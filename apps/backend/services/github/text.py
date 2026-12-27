@@ -13,6 +13,11 @@ _UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 _UNSTORABLE_ESCAPE = re.compile(r"\\u(?:0000|[dD][89a-fA-F])")
 
 
+def cut_bytes(text: str, limit: int) -> str:
+    """``text`` cut to ``limit`` bytes of UTF-8, never inside a character."""
+    return text.encode()[:limit].decode(errors="ignore")
+
+
 def storable(text: str) -> str:
     """``text`` without what PostgreSQL cannot store: NUL removed, unpaired surrogates (from a
     ``\\ud800`` escape in JSON; a valid pair is already one character) replaced by U+FFFD."""

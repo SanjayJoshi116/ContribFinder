@@ -28,7 +28,7 @@ const CATEGORIES: Category[] = [
   },
   {
     name: 'Public profile information',
-    purpose: 'Name, bio, company, location and similar, to describe your profile.',
+    purpose: 'Name and bio, to describe your profile.',
     retention: UNTIL_DELETED,
   },
   {
@@ -39,13 +39,14 @@ const CATEGORIES: Category[] = [
   {
     name: 'Public repository metadata and README content',
     purpose:
-      'Languages, topics, dependencies, activity and contribution guidelines of your repositories and of candidate projects, to build your profile and match projects.',
+      'Languages, topics, dependencies, activity and contribution guidelines of your repositories and of candidate projects, to build your profile and match projects. This includes which of your repositories you left out of your profile.',
     retention:
       'Your links to repositories: until deleted. Public project data shared with other users is removed once no one references it.',
   },
   {
     name: 'Public contribution information',
-    purpose: 'Merged pull requests and recent public pushes, as evidence for your skills.',
+    purpose:
+      'Merged pull requests and public pushes, as evidence for your skills. They stay after GitHub stops listing them.',
     retention: UNTIL_DELETED,
   },
   {
@@ -91,7 +92,7 @@ const CATEGORIES: Category[] = [
     name: 'Sign-in sessions',
     purpose: 'To keep you signed in on this device.',
     retention:
-      'Until you sign out, or for 14 days. You can sign out your other devices from the dashboard, and disconnecting GitHub ends your sessions on every device.',
+      'Until you sign out, for 14 days without using the app, or for 90 days at most. You can sign out your other devices on the Account page, and disconnecting GitHub ends your sessions on every device.',
   },
   {
     name: 'Audit entries',
@@ -136,11 +137,14 @@ export function PrivacyPage() {
         <h2 id="delete-heading" className="font-medium">
           How to delete it
         </h2>
+        <p className="text-sm">
+          Sign in and open &ldquo;Account&rdquo; at the top of any page. This also works before your
+          first sync has finished.
+        </p>
         <ul className="list-disc space-y-1 pl-5 text-sm">
           <li>
-            <strong>Delete GitHub data</strong> (dashboard, &ldquo;Your data&rdquo;) removes
-            everything derived from GitHub at once. Your account and connection stay, so you can
-            sync again.
+            <strong>Delete GitHub data</strong> removes everything derived from GitHub at once. Your
+            account and connection stay, so you can sync again.
           </li>
           <li>
             <strong>Disconnect GitHub</strong> revokes access on GitHub, deletes the credential and

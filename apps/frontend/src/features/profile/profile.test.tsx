@@ -40,7 +40,7 @@ describe('evidenceLabel', () => {
     [summary({ topic: 1 }, 1), '1 repository · topics'],
     [
       summary({ pull_request: 2, repeated_contribution: 1, commit: 1 }, 2),
-      '2 repositories · repeated contributions · pull requests · recent pushes',
+      '2 repositories · repeated contributions · pull requests · pushes',
     ],
     // Language evidence whose repository is gone still names its kind; never an empty label.
     [summary({ language: 2 }, 0), 'repository languages'],

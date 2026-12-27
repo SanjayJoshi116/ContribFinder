@@ -6,6 +6,7 @@ refresh is queued once the caller commits (``backlog.queue_released``)."""
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from datetime import datetime
 from typing import Any
 
 from django.conf import settings
@@ -19,12 +20,12 @@ from repositories.models import (
     RepositoryLanguage,
     RepositoryTopic,
 )
-from services.profiling.manifests import is_manifest, parse_manifest
+from services.profiling.manifests import choose_manifests, is_manifest, parse_manifest
 from services.repositories.backlog import queue_released
 from services.repositories.lifecycle import release_name
 
 from .client import ContentEntry, GitHubClient, GitHubRepo
-from .errors import GitHubNotFound
+from .errors import GitHubNotFound, GitHubResponseTooLarge
 
 
 def lock_for_upsert(repos: Sequence[GitHubRepo]) -> None:
@@ -120,24 +121,58 @@ def read_manifests(
 ) -> dict[tuple[str, str], str]:
     """``{(ecosystem, name): manifest path}`` from the repository's root manifests.
     ``entries`` is the root listing when the caller already has it."""
-    found: dict[tuple[str, str], str] = {}
     root = client.list_root_contents(full_name) if entries is None else entries
-    for entry in root:
-        if entry.type != "file" or not is_manifest(entry.name):
-            continue
-        if entry.size > settings.GITHUB_MANIFEST_MAX_BYTES:
-            continue
+    paths = [
+        entry.name
+        for entry in root
+        if entry.type == "file"
+        and is_manifest(entry.name)
+        and entry.size <= settings.GITHUB_MANIFEST_MAX_BYTES
+    ]
+    return _read_dependencies(client, full_name, paths)
+
+
+def read_all_manifests(client: GitHubClient, full_name: str) -> dict[tuple[str, str], str]:
+    """``read_manifests``, also from folders below the root. The root only when GitHub cannot
+    list the whole repository."""
+    try:
+        files = client.list_files(full_name)
+    except (GitHubNotFound, GitHubResponseTooLarge):
+        files = None
+    if files is None:
+        return read_manifests(client, full_name)
+    paths = choose_manifests(
+        ((file.path, file.size) for file in files),
+        max_files=settings.GITHUB_MANIFEST_MAX_FILES,
+        max_bytes=settings.GITHUB_MANIFEST_MAX_BYTES,
+        excluded_dirs=settings.GITHUB_MANIFEST_EXCLUDED_DIRS,
+    )
+    return _read_dependencies(client, full_name, paths)
+
+
+def _read_dependencies(
+    client: GitHubClient, full_name: str, paths: Iterable[str]
+) -> dict[tuple[str, str], str]:
+    found: dict[tuple[str, str], str] = {}
+    for path in paths:
         try:
-            text = client.get_file(full_name, entry.name)
+            text = client.get_file(full_name, path)
         except GitHubNotFound:
             continue  # removed between listing and fetching
-        for dep in parse_manifest(entry.name, text):
-            found.setdefault((dep.ecosystem, dep.name), entry.name)
+        for dep in parse_manifest(path.rsplit("/", 1)[-1], text):
+            found.setdefault((dep.ecosystem, dep.name), path)
     return found
 
 
-def replace_dependencies(repo: Repository, dependencies: dict[tuple[str, str], str]) -> None:
-    """Callers hold the repository row lock, as for ``replace_languages``."""
+def replace_dependencies(
+    repo: Repository,
+    dependencies: dict[tuple[str, str], str],
+    *,
+    manifests_read_at: datetime | None = None,
+) -> None:
+    """Callers hold the repository row lock, as for ``replace_languages``. ``manifests_read_at``:
+    when the whole repository was read; None for its root only."""
+    Repository.objects.filter(pk=repo.pk).update(manifests_read_at=manifests_read_at)
     RepositoryDependency.objects.filter(repository=repo).delete()
     RepositoryDependency.objects.bulk_create(
         RepositoryDependency(repository=repo, ecosystem=eco, name=name, manifest_path=path)

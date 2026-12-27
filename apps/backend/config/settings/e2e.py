@@ -31,10 +31,12 @@ CELERY_RESULT_BACKEND = "cache+memory://"
 CELERY_TASK_ALWAYS_EAGER = True
 RUN_STARTUP_CHECKS = False
 
-# Nothing listens on port 9 (discard): any GitHub call fails immediately.
+# Nothing listens on port 9 (discard): any GitHub call fails. Windows waits for the timeout
+# instead of refusing, and tasks run inside the request, so both are short.
 GITHUB_OAUTH_BASE_URL = "http://127.0.0.1:9"
 GITHUB_API_BASE_URL = "http://127.0.0.1:9"
-GITHUB_HTTP_TIMEOUT = 2.0
+GITHUB_HTTP_TIMEOUT = 0.2
+GITHUB_RETRY_PAUSE_SECONDS = 0
 GITHUB_CLIENT_ID = "e2e-client-id"
 GITHUB_CLIENT_SECRET = "e2e-client-secret"  # noqa: S105
 

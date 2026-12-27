@@ -2,7 +2,6 @@ import logging
 import re
 import secrets
 import time
-from datetime import timedelta
 from typing import TypedDict
 from urllib.parse import urlencode
 
@@ -21,7 +20,7 @@ from rest_framework.views import APIView
 
 from core.authentication import current_user
 from core.serializers import error_responses
-from services import accounts, audit, jobs
+from services import accounts, audit, jobs, sessions
 from services.github import oauth
 from services.github.accounts import AccountInactive, link_github_account, refuse_token
 
@@ -177,11 +176,7 @@ class GitHubCallbackView(APIView):
         try:
             result = link_github_account(identity, token)
             login(request, result.user, backend="django.contrib.auth.backends.ModelBackend")
-            # A fixed end: saving the session later (another sign-in started, other devices
-            # signed out) must not extend it past what ``freshness.due_profiles`` assumes.
-            request.session.set_expiry(
-                timezone.now() + timedelta(seconds=settings.SESSION_COOKIE_AGE)
-            )
+            sessions.start(request.session, timezone.now())
         except AccountInactive:
             refuse_token(token.access_token, grant=True)
             return _auth_error(request, ERROR_FAILED, "account_inactive", next_path)
@@ -225,6 +220,8 @@ class MeView(APIView):
     @extend_schema(operation_id="auth_me", responses={200: MeSerializer, **error_responses(401)})
     def get(self, request: Request) -> Response:
         user = User.objects.select_related("github_account").get(pk=current_user(request).pk)
+        # The app asks when it is opened or returned to: this is what "using it" means.
+        sessions.renew(request.session, user, timezone.now())
         return Response(MeSerializer(user).data)
 
 

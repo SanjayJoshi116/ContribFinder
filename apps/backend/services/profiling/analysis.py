@@ -31,6 +31,7 @@ from developers.models import (
 from github.models import GitHubProfile
 from jobs.models import SyncJob
 from repositories.models import Repository, UserRepository
+from repositories.queries import counted_for_profile
 from services.errors import JobCancelled, PermanentJobError
 from services.job_guard import job_write
 
@@ -184,9 +185,7 @@ def _repo_input(repo: Repository) -> RepoInput:
 def build_input(user: User, now: datetime) -> ProfileInput:
     github = GitHubProfile.objects.filter(user=user).first()
     owned = (
-        Repository.objects.filter(
-            user_links__user=user, user_links__relation=UserRepository.Relation.OWNER
-        )
+        counted_for_profile(user)
         .prefetch_related("languages", "topics", "dependencies")
         .order_by("-pushed_at", "pk")
         .distinct()

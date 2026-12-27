@@ -346,6 +346,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/profile/repositories/excluded': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * @description Replace the set of own repositories left out of the profile. A changed set starts
+     *     an analysis of the stored data in the background.
+     */
+    put: operations['profile_repositories_exclude']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/profile/skills': {
     parameters: {
       query?: never
@@ -786,6 +806,14 @@ export interface components {
       /** Format: date-time */
       last_observed_at: string | null
     }
+    /** @description The complete set of own repositories left out of the profile. */
+    ExcludedRepositories: {
+      repository_ids: number[]
+    }
+    /** @description The complete set of own repositories left out of the profile. */
+    ExcludedRepositoriesRequest: {
+      repository_ids: number[]
+    }
     FeedbackRequest: {
       /**
        * @description Saves and dismissals are recorded by their own endpoints.
@@ -803,13 +831,8 @@ export interface components {
       readonly login: string
       readonly name: string
       readonly bio: string
-      readonly company: string
-      readonly location: string
-      readonly blog: string
       /** Format: uri */
       readonly avatar_url: string
-      readonly followers: number
-      readonly following: number
       readonly public_repos: number
       /** Format: date-time */
       readonly github_created_at: string | null
@@ -1287,6 +1310,8 @@ export interface components {
       readonly pushed_at: string | null
       readonly languages: components['schemas']['RepositoryLanguage'][]
       readonly topics: string[]
+      /** @description False when the user left it out. Forks never count. */
+      readonly counts_for_profile: boolean
     }
     /**
      * @description A candidate in the developer's pool and why it is there. Deliberately carries no score
@@ -1386,6 +1411,21 @@ export interface components {
       | 'pull_request'
       | 'repeated_contribution'
     /**
+     * @description What the last completed sync read. ``repositories_truncated``: GitHub's list was cut off,
+     *     so the total is a minimum. Null counts: the step ended before it knew them.
+     */
+    SyncCoverage: {
+      repositories_total: number
+      repositories_read: number
+      repositories_unreadable: number
+      repositories_truncated: boolean
+      manifests_total: number | null
+      manifests_read: number | null
+      contributed_total: number | null
+      contributed_read: number | null
+      unfinished_steps: string[]
+    }
+    /**
      * @description Public view of a job. ``metadata`` and ``error_detail`` stay internal. ``stalled``: RUNNING
      *     with no heartbeat for ``SYNC_STALE_AFTER_SECONDS`` (its worker died); reading changes
      *     nothing, recovery still resumes it.
@@ -1417,10 +1457,13 @@ export interface components {
      * @enum {string}
      */
     SyncJobStatusEnum: 'PENDING' | 'RUNNING' | 'RETRYING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
+    /** @description ``analysis``: the latest analysis that ran on its own, outside a sync. */
     SyncStatus: {
       job: components['schemas']['SyncJob'] | null
+      analysis: components['schemas']['SyncJob'] | null
       /** Format: date-time */
       last_synced_at: string | null
+      coverage: components['schemas']['SyncCoverage'] | null
     }
     Technology: {
       slug: string
@@ -2160,6 +2203,55 @@ export interface operations {
         }
       }
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+    }
+  }
+  profile_repositories_exclude: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExcludedRepositoriesRequest']
+        'application/x-www-form-urlencoded': components['schemas']['ExcludedRepositoriesRequest']
+        'multipart/form-data': components['schemas']['ExcludedRepositoriesRequest']
+      }
+    }
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ExcludedRepositories']
+        }
+      }
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      403: {
         headers: {
           [name: string]: unknown
         }

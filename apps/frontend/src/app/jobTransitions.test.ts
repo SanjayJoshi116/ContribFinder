@@ -12,7 +12,7 @@ const PATH = '/sync/status'
 const job = (id: number, status: SyncJob['status']) =>
   ({ ...COMPLETED_JOB, id, status }) as unknown as SyncJob
 
-type Status = { job: SyncJob | null }
+type Status = { job: SyncJob | null; analysis?: SyncJob | null }
 
 /** Stubs `fetch` with one answer per call; each answer is a status, or a held one that answers
  * when released and rejects like `fetch` once aborted (unless it ignores the signal, like a
@@ -66,6 +66,16 @@ describe('fetchStatusAndRefresh', () => {
     const queryClient = clientWith({ job: job(5, 'RUNNING') })
     const refresh = vi.fn(async () => {})
     stubFetch({ job: job(5, 'COMPLETED') })
+
+    await run(queryClient, refresh)
+
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes for a finished analysis beside an unchanged sync', async () => {
+    const queryClient = clientWith({ job: job(5, 'COMPLETED'), analysis: job(6, 'RUNNING') })
+    const refresh = vi.fn(async () => {})
+    stubFetch({ job: job(5, 'COMPLETED'), analysis: job(6, 'COMPLETED') })
 
     await run(queryClient, refresh)
 

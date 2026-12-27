@@ -23,11 +23,29 @@ from django.db.models import (
 from django.db.models.expressions import Combinable
 from django.db.models.functions import Cast, Ceil, ExtractDay, Greatest
 
-from .models import ActivityLabel, RepositorySnapshot
+from accounts.models import User
+
+from .models import ActivityLabel, Repository, RepositorySnapshot, UserRepository
 
 # Newest snapshot first; ``pk`` breaks ties between snapshots captured at the same time. The
 # snapshot index has the same order, so this is an index scan.
 SNAPSHOT_NEWEST_FIRST = ("-captured_at", "-pk")
+
+
+def owned_by(user: User) -> QuerySet[Repository]:
+    """The user's own repositories, forks and left-out ones included."""
+    return Repository.objects.filter(
+        user_links__user=user, user_links__relation=UserRepository.Relation.OWNER
+    )
+
+
+def counted_for_profile(user: User) -> QuerySet[Repository]:
+    """``owned_by`` without the repositories the user left out of their profile."""
+    return Repository.objects.filter(
+        user_links__user=user,
+        user_links__relation=UserRepository.Relation.OWNER,
+        user_links__counts_for_profile=True,
+    )
 
 
 def latest_snapshot(prefix: str = "") -> Prefetch[str, QuerySet[RepositorySnapshot], str]:

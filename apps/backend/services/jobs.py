@@ -6,14 +6,14 @@ from __future__ import annotations
 import logging
 import math
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import F, Q, QuerySet
+from django.db.models import Case, F, Q, QuerySet, When
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
@@ -23,8 +23,8 @@ from jobs.models import SyncJob
 from services import dispatch
 from services.errors import JobCancelled, PermanentJobError, log_failure
 from services.github.errors import GitHubError
-from services.github.retry import AUTH_INVALID, Retry, attempt_number, decide_retry
-from services.github.sync import STEPS
+from services.github.retry import AUTH_INVALID, Retry, decide_for_job
+from services.github.sync import STEPS, cut_short
 from services.job_guard import held, lost_before, stale_before
 from services.locks import lock_developer
 
@@ -68,13 +68,15 @@ def claim_job(job_id: int) -> SyncJob | None:
     claimed = claimable.filter(attempts__lt=settings.SYNC_MAX_ATTEMPTS).update(
         status=Status.RUNNING,
         claim_token=token,
-        rerun_requested=False,  # this attempt loads its inputs: an earlier request is covered
+        # This attempt loads its inputs, so an earlier request is covered. Not for a discovery
+        # run: it resumes with the searches it planned before.
+        rerun_requested=Case(When(job_type=DISCOVERY, then=F("rerun_requested")), default=False),
         attempts=F("attempts") + 1,
         started_at=Coalesce("started_at", now),
         updated_at=now,
     )
     if not claimed:
-        if _end_jobs(claimable, Status.FAILED, error_code="worker_lost"):
+        if _fail_lost(claimable):
             logger.warning("Job %s used every attempt; failed", job_id)
         return None
     job = SyncJob.objects.select_related("user").filter(pk=job_id).first()
@@ -105,6 +107,21 @@ def _end_jobs(jobs: QuerySet[SyncJob], status: str, **fields: Any) -> int:
     return ended
 
 
+def _fail_lost(jobs: QuerySet[SyncJob]) -> int:
+    """Fail these jobs, which used every attempt and lost their worker, each with its follow-up:
+    no worker is left to run the task's ``on_failed`` hook."""
+    failed = 0
+    for job in jobs.select_related("user").order_by("pk"):
+        failed += _finish_and_follow_up(
+            job,
+            Status.FAILED,
+            analyze_waiting_choice if job.job_type == SYNC else None,
+            still=jobs.filter(pk=job.pk),
+            error_code="worker_lost",
+        )
+    return failed
+
+
 def finish_job(job: SyncJob, status: str, **fields: Any) -> bool:
     """Move a RUNNING job to a terminal state. False (no-op) if it was cancelled meanwhile or
     another worker holds its claim now."""
@@ -128,7 +145,7 @@ def run_tracked_job(
     on_completed: Callable[[SyncJob], None] | None = None,
     on_failed: Callable[[SyncJob], None] | None = None,
 ) -> None:
-    """Claim a job, run it, and translate failures through ``decide_retry`` into a Celery
+    """Claim a job, run it, and translate failures through ``decide_for_job`` into a Celery
     retry or a terminal FAILED state. ``on_completed`` runs once the job is COMPLETED,
     ``on_failed`` once it is FAILED for good (never on a scheduled retry or a cancel); their
     errors are logged and never change the job's outcome. The hook runs in the transaction that
@@ -148,14 +165,7 @@ def run_tracked_job(
         logger.info("Job %s cancelled or reclaimed", job_id)
         return
     except Exception as exc:
-        decision = decide_retry(
-            exc,
-            attempt_number(
-                job.attempts, settings.SYNC_MAX_ATTEMPTS, eager=settings.CELERY_TASK_ALWAYS_EAGER
-            ),
-            max_attempts=settings.SYNC_MAX_ATTEMPTS,
-            max_delay=settings.GITHUB_MAX_RETRY_DELAY,
-        )
+        decision = decide_for_job(exc, job.attempts)
         if isinstance(decision, Retry):
             moved = held(job).update(
                 status=Status.RETRYING,
@@ -200,20 +210,37 @@ def run_tracked_job(
     )
 
 
-def _finish_and_follow_up(
-    job: SyncJob, status: str, hook: Callable[[SyncJob], None] | None, **fields: Any
-) -> None:
-    """End the job and run its hook in one transaction (job lock first, as `services/locks.py`).
+def active_jobs_for_update(user_id: int) -> QuerySet[SyncJob]:
+    """Every active job of the user, locked in pk order once evaluated (in a transaction)."""
+    return (
+        SyncJob.objects.filter(user_id=user_id, status__in=SyncJob.ACTIVE_STATUSES)
+        .order_by("pk")
+        .select_for_update()
+    )
 
-    With a hook, every active job of the user is locked first, in pk order, as ``_end_jobs``
-    does: the hook may expire the user's stale jobs (``_expire_stale``), and taking those locks
+
+def _finish_and_follow_up(
+    job: SyncJob,
+    status: str,
+    hook: Callable[[SyncJob], None] | None,
+    *,
+    still: QuerySet[SyncJob] | None = None,
+    **fields: Any,
+) -> bool:
+    """End the job and start what follows in one transaction (job lock first, as
+    `services/locks.py`): the same job again when that was asked for while it ran
+    (``_start_or_rerun``), else its hook. False (no-op) when the job no longer matches
+    ``still``, by default this worker's claim.
+
+    Every active job of the user is locked first, in pk order, as ``_end_jobs`` does: a
+    follow-up may expire the user's stale jobs (``_expire_stale``), and taking those locks
     after the finishing job's own would deadlock with recovery or a cancel.
 
     The hook's tasks are sent on commit, outside its savepoint, through ``services.dispatch``
     (a broker refusal is logged there); any other error after the commit (a task run inline in
     eager mode) is logged, as a failing hook is. The job is ended, and job recovery re-sends a
     PENDING follow-up."""
-    committed = False
+    committed = ended = False
 
     def mark_committed() -> None:
         nonlocal committed
@@ -222,28 +249,25 @@ def _finish_and_follow_up(
     try:
         with transaction.atomic():
             transaction.on_commit(mark_committed)  # runs before the hook's callbacks
-            if hook is not None:
-                list(
-                    SyncJob.objects.filter(user_id=job.user_id, status__in=SyncJob.ACTIVE_STATUSES)
-                    .order_by("pk")
-                    .select_for_update()
-                    .values_list("pk", flat=True)
-                )
-            if finish_job(job, status, **fields):
+            list(active_jobs_for_update(job.user_id).values_list("pk", flat=True))
+            ended = bool(_end_jobs(held(job) if still is None else still, status, **fields))
+            if ended:
                 _follow_up(hook, job)
     except Exception:
         if not committed:
             raise
         logger.exception("Follow-up of job %s failed", job.pk)
+    return ended
 
 
 def _follow_up(hook: Callable[[SyncJob], None] | None, job: SyncJob) -> None:
-    """Run ``hook`` in a savepoint: a failing hook rolls back only its own writes."""
-    if hook is None:
-        return
+    """In a savepoint: a failing follow-up rolls back only its own writes."""
     try:
         with transaction.atomic():
-            hook(job)
+            if SyncJob.objects.filter(pk=job.pk, rerun_requested=True).exists():
+                _start_job(job.user, job.job_type)
+            elif hook is not None:
+                hook(job)
     except Exception:
         logger.exception("Follow-up of job %s failed", job.pk)
 
@@ -304,11 +328,7 @@ def recover_stale_jobs() -> dict[str, int]:
       a full period again. ``claim_job`` lets only one delivery run a duplicate."""
     now = timezone.now()
     stale = SyncJob.objects.filter(_stale_running(now))
-    failed = _end_jobs(
-        stale.filter(attempts__gte=settings.SYNC_MAX_ATTEMPTS),
-        Status.FAILED,
-        error_code="worker_lost",
-    )
+    failed = _fail_lost(stale.filter(attempts__gte=settings.SYNC_MAX_ATTEMPTS))
     waiting = SyncJob.objects.filter(
         status__in=[Status.PENDING, Status.RETRYING], updated_at__lt=lost_before(now)
     )
@@ -343,12 +363,24 @@ def last_completed(user: User, job_type: str = SYNC) -> SyncJob | None:
     )
 
 
+def finished_jobs(job_types: Collection[str], since: datetime | None) -> QuerySet[SyncJob]:
+    """Every user's finished jobs of these types, unordered, from ``since`` on (by start, or
+    creation for a job that never started)."""
+    jobs = SyncJob.objects.filter(
+        job_type__in=job_types, status__in=SyncJob.TERMINAL_STATUSES
+    ).order_by()
+    if since is not None:
+        jobs = jobs.alias(window=Coalesce("started_at", "created_at")).filter(window__gte=since)
+    return jobs
+
+
 def _expire_stale(user: User, job_type: str = SYNC) -> None:
-    _end_jobs(
-        SyncJob.objects.filter(_stale_running(timezone.now()), user=user, job_type=job_type),
-        Status.FAILED,
-        error_code="worker_lost",
-    )
+    """Fail the user's stalled jobs of a type that is about to start again. A choice that waited
+    for a stalled sync is analyzed now: the new sync may fail before its analysis."""
+    stale = SyncJob.objects.filter(_stale_running(timezone.now()), user=user, job_type=job_type)
+    waited = stale.filter(**{f"metadata__{CHOICE_WAITING}": True}).exists()
+    if _end_jobs(stale, Status.FAILED, error_code="worker_lost") and waited:
+        _reanalyze(user)
 
 
 def new_job(user: User, job_type: str) -> SyncJob:
@@ -398,7 +430,8 @@ def _enforce_cooldown(since: datetime, seconds: int) -> None:
 def start_profile_sync(user: User, *, enforce_cooldown: bool = True) -> tuple[SyncJob, bool]:
     """Return ``(job, created)``. An active job is returned as-is instead of starting another.
 
-    Raises GitHubNotConnected, or SyncCooldown(retry_after) within the cooldown window.
+    Raises GitHubNotConnected, or SyncCooldown(retry_after) within the cooldown window. No
+    cooldown after a sync that GitHub cut short: a refresh can add what is missing.
     """
     if not GitHubAccount.objects.filter(user=user).exists():
         raise GitHubNotConnected()
@@ -406,7 +439,8 @@ def start_profile_sync(user: User, *, enforce_cooldown: bool = True) -> tuple[Sy
     if existing := active_jobs(user).first():
         return existing, False
 
-    if enforce_cooldown and (done := last_completed(user)) and done.completed_at:
+    done = last_completed(user) if enforce_cooldown else None
+    if done and done.completed_at and not cut_short(done):
         _enforce_cooldown(done.completed_at, settings.SYNC_COOLDOWN_SECONDS)
 
     return _start_job(user, SYNC)
@@ -435,28 +469,75 @@ def start_profile_analysis(user: User) -> tuple[SyncJob, bool]:
     return _start_job(user, ANALYSIS)
 
 
+# Sync metadata: the user changed which repositories count before this sync analyzed them.
+CHOICE_WAITING = "choice_waiting"
+
+
+def analyze_new_choice(user: User, active: list[SyncJob]) -> None:
+    """Apply a changed choice of repositories to the profile. ``active``: the user's active jobs,
+    locked by the caller. A sync that has yet to analyze reads the choice itself, and so does the
+    first analysis of a user without a profile."""
+    for job in active:
+        if job.job_type == SYNC and job.steps.get("analysis") == SyncJob.StepState.PENDING:
+            SyncJob.objects.filter(pk=job.pk).update(
+                metadata={**job.metadata, CHOICE_WAITING: True}
+            )
+            return
+    _reanalyze(user)
+
+
+def _reanalyze(user: User) -> None:
+    from developers.models import DeveloperProfile
+
+    if DeveloperProfile.objects.filter(user=user).exists():
+        _start_or_rerun(user, ANALYSIS)
+
+
+def analyze_waiting_choice(job: SyncJob) -> None:
+    """``on_failed`` hook of profile sync jobs: a choice that waited for this sync's analysis."""
+    if SyncJob.objects.filter(pk=job.pk, **{f"metadata__{CHOICE_WAITING}": True}).exists():
+        _reanalyze(job.user)
+
+
 def cancel_active_syncs(user: User) -> int:
     return _end_jobs(
         SyncJob.objects.filter(user=user, status__in=SyncJob.ACTIVE_STATUSES), Status.CANCELLED
     )
 
 
-def start_discovery(user: User) -> tuple[SyncJob | None, bool]:
+def start_discovery(user: User, *, rerun_if_running: bool = False) -> tuple[SyncJob | None, bool]:
     """Queue a repository discovery run (Phase 4). No job without an analyzed developer
     profile or a connected GitHub account; an active discovery is returned instead of a
-    second one."""
+    second one, and asked to run again with ``rerun_if_running``."""
     from developers.models import DeveloperProfile
 
     if not DeveloperProfile.objects.filter(user=user).exists():
         return None, False
     if not GitHubAccount.objects.filter(user=user).exists():
         return None, False
-    return _start_job(user, DISCOVERY)
+    start = _start_or_rerun if rerun_if_running else _start_job
+    return start(user, DISCOVERY)
 
 
 def start_discovery_after(job: SyncJob) -> None:
-    """``on_completed`` hook of profile sync and profile analysis jobs."""
-    start_discovery(job.user)
+    """``on_completed`` hook of profile sync and profile analysis jobs. A separate analysis
+    follows a changed choice of repositories, which a running discovery does not know."""
+    start_discovery(job.user, rerun_if_running=job.job_type == ANALYSIS)
+
+
+def _start_or_rerun(user: User, job_type: str) -> tuple[SyncJob, bool]:
+    """``_start_job``, and an active job that is running already is asked to run again once it
+    ends, completed or failed (``_follow_up``)."""
+    # These may have loaded their inputs already; any other active job loads them when it runs.
+    # Only a discovery run keeps what it planned before a retry.
+    started = [Status.RUNNING, Status.RETRYING] if job_type == DISCOVERY else [Status.RUNNING]
+    job, created = _start_job(user, job_type)
+    if created or job.status not in started:
+        return job, created
+    # Serialized with its completion on the job row; if it finished first, start a new one.
+    if SyncJob.objects.filter(pk=job.pk, status__in=started).update(rerun_requested=True):
+        return job, False
+    return _start_job(user, job_type)
 
 
 def start_recommendations(
@@ -470,21 +551,8 @@ def start_recommendations(
 
     if not DeveloperProfile.objects.filter(user=user).exists():
         return None, False
-    job, created = _start_job(user, RECOMMENDATIONS)
-    if created or job.status != Status.RUNNING or not rerun_if_running:
-        return job, created  # a pending or retrying job loads its inputs when it runs
-    # A running job may have loaded its inputs already: have it run again once it completes.
-    # Serialized with its completion on the job row; if it finished first, start a new one.
-    if SyncJob.objects.filter(pk=job.pk, status=Status.RUNNING).update(rerun_requested=True):
-        return job, False
-    return _start_job(user, RECOMMENDATIONS)
-
-
-def rerun_recommendations_if_requested(job: SyncJob) -> None:
-    """``on_completed`` and ``on_failed`` hook of recommendation generation jobs (see
-    ``start_recommendations``): a request made while the job ran is never lost."""
-    if SyncJob.objects.filter(pk=job.pk, rerun_requested=True).exists():
-        start_recommendations(job.user)
+    start = _start_or_rerun if rerun_if_running else _start_job
+    return start(user, RECOMMENDATIONS)
 
 
 def start_recommendations_after(job: SyncJob) -> None:

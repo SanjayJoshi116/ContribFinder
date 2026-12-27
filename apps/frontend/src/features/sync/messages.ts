@@ -1,5 +1,5 @@
 import type { ApiError } from '@/api/client'
-import type { SyncJob, SyncStepState } from '@/api/types'
+import type { SyncCoverage, SyncJob, SyncStepState } from '@/api/types'
 import { formatDateTime, formatTime } from '@/lib/format'
 
 /** A stalled job (its worker stopped): the first sentence of every notice about it. */
@@ -107,6 +107,34 @@ const GENERIC_FAILURE: FailureMessage = {
 export function failureMessage(job: SyncJob): FailureMessage {
   if (job.status === 'CANCELLED') return { text: 'The sync was cancelled.', needsSignIn: false }
   return FAILURES[job.error_code] ?? GENERIC_FAILURE
+}
+
+const listOf = new Intl.ListFormat('en')
+
+/** What the last completed sync could not read, or null when nothing is missing or known. */
+export function coverageText(coverage: SyncCoverage | null | undefined): string | null {
+  if (!coverage) return null
+  const {
+    repositories_read: read,
+    repositories_total: total,
+    repositories_unreadable: unreadable,
+    repositories_truncated: truncated,
+    unfinished_steps: unfinished,
+  } = coverage
+  const parts: string[] = []
+  if (truncated || read < total)
+    parts.push(`Read ${read} of ${truncated ? 'more than ' : ''}${total} repositories.`)
+  if (unreadable)
+    parts.push(
+      `${unreadable} ${unreadable === 1 ? 'repository' : 'repositories'} could not be read completely.`,
+    )
+  if (unfinished.length) {
+    const steps = listOf.format(unfinished.map((step) => STEP_LABELS[step] ?? step))
+    parts.push(
+      `Not finished because GitHub stopped answering: ${steps.toLowerCase()}. Refresh to add what is missing.`,
+    )
+  }
+  return parts.join(' ') || null
 }
 
 /** The clock time `seconds` after `at`, with the date when it is another day. */

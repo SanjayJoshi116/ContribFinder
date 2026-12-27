@@ -89,3 +89,19 @@ test('a missing recommendation is a dead end with a focused heading', async ({
   await page.getByRole('link', { name: 'Back to your dashboard' }).click()
   await expect(page.getByRole('heading', { name: 'Skills' })).toBeVisible()
 })
+
+test('leaves a repository out of the profile and marks it', async ({ page, signInAs }) => {
+  await dashboard(page, signInAs, 'e2e-choose')
+  await page.getByRole('button', { name: 'Choose repositories' }).click()
+  await page.getByRole('checkbox', { name: /own-1 for my profile/ }).uncheck()
+  await page.getByRole('button', { name: 'Save', exact: true }).last().click()
+
+  const marked = page
+    .getByRole('list', { name: 'Repositories' })
+    .getByRole('listitem')
+    .filter({ hasText: 'left out of your profile' })
+  await expect(page.getByRole('button', { name: 'Choose repositories' })).toBeFocused()
+  await expect(marked).toHaveCount(1)
+  await page.reload()
+  await expect(marked).toContainText('own-1')
+})

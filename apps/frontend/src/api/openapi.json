@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "ContribFinder API",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "description": "Developer-to-contribution-opportunity matching API."
   },
   "paths": {
@@ -952,6 +952,80 @@
             "description": ""
           },
           "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/v1/profile/repositories/excluded": {
+      "put": {
+        "operationId": "profile_repositories_exclude",
+        "description": "Replace the set of own repositories left out of the profile. A changed set starts\nan analysis of the stored data in the background.",
+        "tags": ["profile"],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExcludedRepositoriesRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/ExcludedRepositoriesRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ExcludedRepositoriesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExcludedRepositories"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2555,6 +2629,32 @@
         },
         "required": ["by_source", "last_observed_at", "repository_count"]
       },
+      "ExcludedRepositories": {
+        "type": "object",
+        "description": "The complete set of own repositories left out of the profile.",
+        "properties": {
+          "repository_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": ["repository_ids"]
+      },
+      "ExcludedRepositoriesRequest": {
+        "type": "object",
+        "description": "The complete set of own repositories left out of the profile.",
+        "properties": {
+          "repository_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": ["repository_ids"]
+      },
       "FeedbackRequest": {
         "type": "object",
         "properties": {
@@ -2589,29 +2689,9 @@
             "type": "string",
             "readOnly": true
           },
-          "company": {
-            "type": "string",
-            "readOnly": true
-          },
-          "location": {
-            "type": "string",
-            "readOnly": true
-          },
-          "blog": {
-            "type": "string",
-            "readOnly": true
-          },
           "avatar_url": {
             "type": "string",
             "format": "uri",
-            "readOnly": true
-          },
-          "followers": {
-            "type": "integer",
-            "readOnly": true
-          },
-          "following": {
-            "type": "integer",
             "readOnly": true
           },
           "public_repos": {
@@ -2637,13 +2717,8 @@
         "required": [
           "avatar_url",
           "bio",
-          "blog",
-          "company",
-          "followers",
-          "following",
           "github_created_at",
           "has_profile_readme",
-          "location",
           "login",
           "name",
           "public_repos",
@@ -3861,9 +3936,15 @@
               "type": "string"
             },
             "readOnly": true
+          },
+          "counts_for_profile": {
+            "type": "boolean",
+            "readOnly": true,
+            "description": "False when the user left it out. Forks never count."
           }
         },
         "required": [
+          "counts_for_profile",
           "default_branch",
           "description",
           "forks",
@@ -4155,6 +4236,57 @@
         "type": "string",
         "description": "* `readme` - Readme\n* `language` - Language\n* `topic` - Topic\n* `dependency` - Dependency\n* `commit` - Commit\n* `pull_request` - Pull Request\n* `repeated_contribution` - Repeated Contribution"
       },
+      "SyncCoverage": {
+        "type": "object",
+        "description": "What the last completed sync read. ``repositories_truncated``: GitHub's list was cut off,\nso the total is a minimum. Null counts: the step ended before it knew them.",
+        "properties": {
+          "repositories_total": {
+            "type": "integer"
+          },
+          "repositories_read": {
+            "type": "integer"
+          },
+          "repositories_unreadable": {
+            "type": "integer"
+          },
+          "repositories_truncated": {
+            "type": "boolean"
+          },
+          "manifests_total": {
+            "type": "integer",
+            "nullable": true
+          },
+          "manifests_read": {
+            "type": "integer",
+            "nullable": true
+          },
+          "contributed_total": {
+            "type": "integer",
+            "nullable": true
+          },
+          "contributed_read": {
+            "type": "integer",
+            "nullable": true
+          },
+          "unfinished_steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "contributed_read",
+          "contributed_total",
+          "manifests_read",
+          "manifests_total",
+          "repositories_read",
+          "repositories_total",
+          "repositories_truncated",
+          "repositories_unreadable",
+          "unfinished_steps"
+        ]
+      },
       "SyncJob": {
         "type": "object",
         "description": "Public view of a job. ``metadata`` and ``error_detail`` stay internal. ``stalled``: RUNNING\nwith no heartbeat for ``SYNC_STALE_AFTER_SECONDS`` (its worker died); reading changes\nnothing, recovery still resumes it.",
@@ -4237,8 +4369,17 @@
       },
       "SyncStatus": {
         "type": "object",
+        "description": "``analysis``: the latest analysis that ran on its own, outside a sync.",
         "properties": {
           "job": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SyncJob"
+              }
+            ],
+            "nullable": true
+          },
+          "analysis": {
             "allOf": [
               {
                 "$ref": "#/components/schemas/SyncJob"
@@ -4250,9 +4391,17 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "coverage": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SyncCoverage"
+              }
+            ],
+            "nullable": true
           }
         },
-        "required": ["job", "last_synced_at"]
+        "required": ["analysis", "coverage", "job", "last_synced_at"]
       },
       "Technology": {
         "type": "object",

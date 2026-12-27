@@ -109,7 +109,7 @@ def test_pushes_are_commit_evidence_and_topics_attribute_skills() -> None:
     c = contribution(pushes=2, languages={"TypeScript": 100}, topics=("react",))
     evidence = contribution_skills(profile(contributions=(c,)), 0.1, 3)
     assert {(e.key, e.source) for e in evidence} == {("typescript", "commit"), ("react", "commit")}
-    assert evidence[0].detail.startswith("2 recent pushes")
+    assert evidence[0].detail.startswith("2 pushes")
 
 
 def test_no_contributions() -> None:

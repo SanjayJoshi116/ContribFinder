@@ -1,11 +1,15 @@
 from argparse import ArgumentParser
-from datetime import timedelta
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
-from django.utils import timezone
 
-from core.reports import write_json
+from core.reports import (
+    add_report_arguments,
+    share_text,
+    window_start,
+    window_text,
+    write_json,
+)
 from services.evaluation import feedback_report
 from services.evaluation.feedback_report import (
     ACTIONS,
@@ -24,7 +28,7 @@ class Command(BaseCommand):
     )
 
     def add_arguments(self, parser: ArgumentParser) -> None:
-        parser.add_argument("--since", type=int, metavar="DAYS", help="Default: all time.")
+        add_report_arguments(parser)
         parser.add_argument(
             "--config",
             action="append",
@@ -38,15 +42,12 @@ class Command(BaseCommand):
             default=feedback_report.DEFAULT_MINIMUM,
             help="Decisive actions a group needs before its share is shown.",
         )
-        parser.add_argument("--json", metavar="OUT", help="Also write the report here.")
 
     def handle(self, *args: Any, **options: Any) -> None:
         since_days = options["since"]
-        if since_days is not None and since_days < 1:
-            raise CommandError("--since must be at least 1 day.")
         if options["minimum"] < 1:
             raise CommandError("--minimum must be at least 1.")
-        since = timezone.now() - timedelta(days=since_days) if since_days else None
+        since = window_start(since_days)
         report = feedback_report.build(
             feedback_report.load(since),
             minimum=options["minimum"],
@@ -60,7 +61,7 @@ class Command(BaseCommand):
             self.stdout.write(f"Report written to {out}")
 
     def _print(self, report: FeedbackReport) -> None:
-        window = f"last {report.since_days} days" if report.since_days else "all time"
+        window = window_text(report.since_days)
         self.stdout.write(f"Feedback events, {window}; minimum {report.minimum} decisive actions")
         if not report.configs and not report.unattributed:
             self.stdout.write("No feedback events.")
@@ -69,9 +70,9 @@ class Command(BaseCommand):
             self.stdout.write(f"\n{config.version}")
             self._table("ranks", [(bucket_label(row.bucket), row) for row in config.buckets])
             self.stdout.write(
-                f"  positive share: raw {_share(config.raw_share)}, "
-                f"position-adjusted {_share(config.adjusted_share)} "
-                f"(coverage {_share(config.coverage)})"
+                f"  positive share: raw {share_text(config.raw_share)}, "
+                f"position-adjusted {share_text(config.adjusted_share)} "
+                f"(coverage {share_text(config.coverage)})"
             )
             if config.labels:
                 self._table("label", [(row.label, row) for row in config.labels])
@@ -106,11 +107,7 @@ class Command(BaseCommand):
         self.stdout.write(f"  {title:<7} {header}  {'users':>5}  {'share':>6}")
         for name, row in rows:
             counts = "  ".join(f"{row.counts[a]:>17}" for a in ACTIONS)
-            self.stdout.write(f"  {name:<7} {counts}  {row.users:>5}  {_share(row.share):>6}")
-
-
-def _share(value: float | None) -> str:
-    return "-" if value is None else f"{value:.4f}"
+            self.stdout.write(f"  {name:<7} {counts}  {row.users:>5}  {share_text(row.share):>6}")
 
 
 def _counts(found: dict[str, int]) -> str:

@@ -167,7 +167,6 @@ def issue_payload(number: int, **extra: Any) -> dict[str, Any]:
         "labels": [],
         "state": "open",
         "locked": False,
-        "assignee": None,
         "assignees": [],
         "comments": 2,
         "html_url": f"https://github.com/o/r/issues/{number}",

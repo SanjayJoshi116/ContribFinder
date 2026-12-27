@@ -19,6 +19,8 @@ PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 # Threaded analysis is covered by a transactional test that overrides this.
 DISCOVERY_ANALYSIS_CONCURRENCY = 1
 
+GITHUB_RETRY_PAUSE_SECONDS = 0
+
 CELERY_TASK_ALWAYS_EAGER = True
 CELERY_TASK_EAGER_PROPAGATES = True
 

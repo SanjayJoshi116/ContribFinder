@@ -1,7 +1,7 @@
 # Bug Backlog
 
 Findings from the codebase sweep on 2026-10-19 (v0.12.0, `main` @ 50acbb8) and the reviews of
-each fix release since; current through 0.12.82. Order: the full review sweep (top priority),
+each fix release since; current through 0.12.83. Order: the full review sweep (top priority),
 open items and known gaps, the release index, the fix-batch plan
 (nearly all shipped), the totals, then the review history (oldest first) with every row as
 verified.
@@ -97,7 +97,8 @@ findings), batches 36–49 fixed in 0.12.48–0.12.60 (the medium group done); l
 `services/matching/` reviewed as batch 60 (no security findings), fixed in 0.12.65; the rest of the
 low group reviewed as batches 63–70 (no security findings) and fixed in 0.12.66–0.12.74. The full
 review sweep is complete (2026-11-15). Fix-diff review of 0.12.70–0.12.74: batch 72, fixed in
-0.12.75. 0.12.78–0.12.80: one `/simplify` (batch 77; SIM6-9…SIM6-14 skipped) and one fix-diff
+0.12.75. 0.12.83: one `/simplify` (batch 80), one `/code-review` with older bugs (batch 81; CR10-1…CR10-5
+fixed) and one `/security-review` (no findings), all before commit. 0.12.78–0.12.80: one `/simplify` (batch 77; SIM6-9…SIM6-14 skipped) and one fix-diff
 `/code-review` (batch 78; CR9-1…CR9-8 fixed, CR9-9, CR9-10 rejected), all before commit.
 Batches 44–46 (0.12.55–0.12.57): one `/simplify` (batch 51; SIM2-9…SIM2-12 skipped, SIM2-9 then
 fixed as CR-1) and one fix-diff `/code-review` (batch 52, all fixed) over their combined diff.
@@ -119,7 +120,7 @@ a fresh holdout; they no longer wait for K-1 (since 2026-10-28).
 | K-3 | Issue-level evaluation (benchmark covers repositories only). | features.txt:673 | open |
 | K-4 | Docs-style repositories with a code language and no list topic (`system-design-primer`, `developer-roadmap`) pass `not_code`. Since 0.12.7 a suspected list (`awesome-*`, list topic) that declares manifest dependencies (lint or site tooling) passes too. | CHANGELOG 0.12.0, 0.12.7 | open (known limit; `ideas.md` §11) |
 | K-5 | Active config v2 is not an improvement over v1 on `benchmark-v1` (NDCG@10 +0.0195, P@5 −0.0333). | CLAUDE.md Phase 8b | open (a later config must win on `benchmark-v1`) |
-| K-6 | Expiring GitHub tokens are tested against mocked answers only. Not checked with a real app whose tokens expire: token answer, refused refresh, revocation with an expired token. | OpenSpec `expiring-github-tokens` tasks 1.1, 5.3; CLAUDE_HISTORY 0.12.82 | open (before an app registered from 2027-01-05 is used) |
+| K-6 | Expiring GitHub tokens are only partly checked with a real app. Seen 2026-12-27: the owner's app gives expiring tokens (access 8 hours, refresh token 182 days), stored at sign-in. Not checked: refused refresh, revocation with an expired token (mocked answers only). | OpenSpec `expiring-github-tokens` tasks 1.1, 5.3; CLAUDE_HISTORY 0.12.82 | open (before an app registered from 2027-01-05 is used) |
 
 ## Fixed by release
 
@@ -244,6 +245,8 @@ later reviews). Every verified row is in exactly one batch (A-10 dropped). All s
 | 78 | **Fix-diff review of 0.12.78–0.12.80** | CR9-1…CR9-10 | `/code-review` (high, no verify pass) of the uncommitted 0.12.78–0.12.80 code after batch 77, 2026-11-16; each row checked by reading; CR9-1…CR9-8 fixed before commit (owner: yes), CR9-9, CR9-10 rejected. |
 | 76 | **Dependabot alerts after going public** | DEP-1, DEP-2 | GitHub Dependabot alerts #1 and #2, 2026-11-16; pasted by the owner, checked with `npm ls` and `npm audit`; both dismissed as not used (dev-only, no outside input). |
 | 79 | **Failed weekly dependency audit** | DEP-4…DEP-10 | `audit.yml` runs of 2026-12-07 to 2026-12-21, and a local `audit:deps` on 2026-12-23 (DEP-8…DEP-10); versions checked with `npm ls` and `pip-audit`. all fixed in 0.12.81. |
+| 80 | **`/simplify` of 0.12.83** | SIM7-1…SIM7-21 | Four cleanup agents over the uncommitted 0.12.83 code, 2026-12-26. SIM7-1…SIM7-15, SIM7-20 and SIM7-21 fixed; SIM7-16…SIM7-19 skipped. |
+| 81 | **Review of 0.12.83** | CR10-1…CR10-5 | `/code-review` (high, older bugs included) and `/security-review` (no findings) of the uncommitted 0.12.83 code after batch 80, 2026-12-26; each row checked by reading. All fixed in 0.12.83. |
 
 Shipped: batch 1 in 0.12.1, 2 in 0.12.2, 3 in 0.12.3, 4 in 0.12.4, 5 and 12 in 0.12.5, 6 (with
 W-1…W-10) in 0.12.6, 7 and 13 in 0.12.7, 9 and 14 in 0.12.8, 10 and 15 in 0.12.9, 11 and 17 in
@@ -2127,3 +2130,45 @@ checked against the code. CR9-1…CR9-8 fixed before commit (owner: yes); CR9-9,
 | CR9-8 | rule | `apps/frontend/src/features/issues/evidence.ts:Vote` | Handwritten `Vote` duplicates the generated `DifficultyVote` (CLAUDE.md §4: API types are generated). | fixed: `Vote` = `DifficultyVote` with `signal: string` |
 | CR9-9 | schema | `issues/serializers.py:DifficultyVoteSerializer` | `vote` allows `unknown`; `signal` is a closed enum while stored evidence may hold other names. | rejected: the spec declares the enum on purpose; the page keeps its unknown-name guard; narrowing `vote` adds another enum for no consumer |
 | CR9-10 | simplification | `services/dispatch.send` | `delay` vs `apply_async` branch. | rejected: same as SIM6-13 |
+
+## `/simplify` of 0.12.83 (2026-12-26)
+
+Batch 80. Source: four cleanup agents (reuse, simplification, efficiency, altitude) over the
+uncommitted diff of the twelve OpenSpec changes of 0.12.83.
+
+| ID | Angle | Where | Finding | Status |
+|---|---|---|---|---|
+| SIM7-1 | altitude | `services/jobs.py` | Each job type wired its own "run again" hook; analysis needed a combined one. | fixed: `_follow_up` handles it for every type |
+| SIM7-2 | efficiency | `services/jobs._finish_and_follow_up` | Loaded full job rows only to lock them. | fixed: `active_jobs_for_update`, primary keys only |
+| SIM7-3 | reuse | three report commands | `--since`, `--json`, window and share text copied. | fixed: `core/reports.py` |
+| SIM7-4 | reuse | `usage_report.load`, `yield_report.load` | Same "finished jobs in the window" query. | fixed: `jobs.finished_jobs` |
+| SIM7-5 | reuse | five callers | "Owned by the user" and "counts for the profile" filters repeated. | fixed: `repositories.queries.owned_by`, `counted_for_profile` |
+| SIM7-6 | reuse | `sync._step_readme`, `analysis._store_readme` | Same cut to a byte limit. | fixed: `text.cut_bytes` |
+| SIM7-7 | simplification | `sync._step_contributions` | Keep and remove rules inside a long step. | fixed: pure `_keep_or_remove` |
+| SIM7-8 | simplification | `sync._latest` | Helper with one caller. | fixed: removed |
+| SIM7-9 | altitude | `jobs.start_profile_sync` | Read the sync's internal metadata key. | fixed: `sync.cut_short` |
+| SIM7-10 | simplification | `client.list_files` | Returned files and a flag; the files of a cut-off list were built and dropped. | fixed: `None` when cut off |
+| SIM7-11 | simplification | `usage.saw_quota` | `10**9` as "no value yet". | fixed |
+| SIM7-12 | reuse | `LandingPage.tsx`, `SamplePage.tsx` | Same sign-in button block. | fixed: `SignInButton` |
+| SIM7-13 | simplification | `features/auth/api.ts` | `cancelQueries` right before `removeQueries`. | fixed: removed |
+| SIM7-14 | efficiency | `features/sync/api.ts` | Polled for an analysis that never starts without a profile. | fixed; polling then replaced (CR10-4) |
+| SIM7-15 | reuse | tests | Copied helpers and sample data. | fixed: `links`, `signed_in_ago`, `COVERAGE` |
+| SIM7-16 | altitude | ranking readers | Nested manifests of own repositories that are also candidates. | skipped: ranking input |
+| SIM7-17 | simplification | sync coverage | Four counts no page shows. | skipped: the spec requires them |
+| SIM7-18 | simplification | `client.py` README cut | Shorter decoder. | skipped: differs for invalid UTF-8 |
+| SIM7-19 | altitude | request counting | One client factory for the counter. | skipped: small gain over three services |
+| SIM7-20 | efficiency | `sync._step_dependencies` | Read unchanged repositories again. | fixed (owner: yes): `Repository.manifests_read_at` |
+| SIM7-21 | efficiency | `sync._check_kept` | Read kept repositories again at every sync. | fixed (owner: yes): only when their metadata is stale |
+
+## Review of 0.12.83 (2026-12-26)
+
+Batch 81. Source: `/code-review --include-pre-existing` (high) of the uncommitted diff after batch
+80, then `/security-review` (no HIGH or MEDIUM findings). Each row checked against the code.
+
+| ID | Type | Where | Finding → failure | Status |
+|---|---|---|---|---|
+| CR10-1 | correctness | `services/jobs.start_discovery_after` | A choice saved while discovery runs started no new run: the pool kept candidates from the repository left out. | fixed: a started discovery runs again after a separate analysis, also over a retry; test |
+| CR10-2 | correctness | `services/jobs.recover_stale_jobs`, `claim_job`, `_expire_stale` | A choice waiting for a sync was lost when the sync ended as `worker_lost`: no hook runs there. | fixed: `_fail_lost` starts the follow-up; test for each path |
+| CR10-3 | correctness | `RepositoryList.tsx` | A running sync dropped a repository that was left out: every save got a 400 until the sync ended. | fixed: the list reloads and the draft stays; test |
+| CR10-4 | correctness | `features/sync/api.ts` | After two quick saves the page stopped at the first analysis and kept showing its profile. | fixed: `analysis` in the sync status, polled to its end; test |
+| CR10-5 | older bug | `services/github/sync.py` | `replace(year=1970)` raises on 29 February for a repository without a push time. | fixed: constant date; ordering test |

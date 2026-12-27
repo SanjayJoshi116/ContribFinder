@@ -18,6 +18,9 @@ export function isStalled(job: SyncJob | null | undefined): boolean {
 
 const jobKey = (job: SyncJob | null | undefined) => `${job?.id ?? ''}:${job?.status ?? ''}`
 
+// A sync status also carries the analysis that ran on its own.
+const JOBS = ['job', 'analysis'] as const
+
 /** Fetches the job status at `path` and refreshes what the job produces once it has finished.
  *
  * Runs inside the status query's `queryFn`, so it runs once per fetch however many components
@@ -29,7 +32,9 @@ const jobKey = (job: SyncJob | null | undefined) => `${job?.id ?? ''}:${job?.sta
  * leaving the signed-in pages) stops before comparing, so only the fetch that replaces it can
  * refresh (APP-2, APP-3). The refresh is started, not awaited: the status must not wait on (or
  * hang with) the derived refetches, which can include other status queries. */
-export async function fetchStatusAndRefresh<S extends { job?: SyncJob | null }>(
+export async function fetchStatusAndRefresh<
+  S extends Partial<Record<(typeof JOBS)[number], SyncJob | null>>,
+>(
   queryClient: QueryClient,
   key: QueryKey,
   path: string,
@@ -38,14 +43,10 @@ export async function fetchStatusAndRefresh<S extends { job?: SyncJob | null }>(
 ): Promise<S> {
   const previous = queryClient.getQueryData<S>(key)
   const status = await apiFetch<S>(path, { signal })
-  if (
-    !signal.aborted &&
-    previous !== undefined &&
-    status.job &&
-    jobKey(previous.job) !== jobKey(status.job) &&
-    !isActive(status.job)
-  ) {
-    void refresh()
-  }
+  const finished = JOBS.some((name) => {
+    const job = status[name]
+    return !!job && jobKey(previous?.[name]) !== jobKey(job) && !isActive(job)
+  })
+  if (!signal.aborted && previous !== undefined && finished) void refresh()
   return status
 }

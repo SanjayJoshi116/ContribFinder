@@ -5,16 +5,22 @@ dependencies and contributions steps record per-repository progress, so a retrie
 re-fetches completed work. The job is re-checked for cancellation before each step and each
 per-repository request. The final ``analysis`` step builds the developer profile from the
 stored data without calling GitHub (Phase 3).
+
+Languages, dependencies and contributions are optional: when GitHub fails one of them for good,
+it and the later ones are skipped (``metadata["unfinished"]``) and the profile is built from
+what is stored.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
+from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 from django.conf import settings
-from django.db.models import F, Q
+from django.db.models import F
 from django.utils import timezone
 
 from accounts.models import User
@@ -24,20 +30,30 @@ from repositories.models import (
     Repository,
     UserRepository,
 )
+from repositories.queries import owned_by
 from services.job_guard import heartbeat, job_write, merge_metadata, save_progress
 from services.profiling.analysis import ProfileAnalysisService
 
-from .client import GitHubClient, GitHubUser, PullRequestRef, PushRef, parse_dt
-from .errors import GitHubClientError, GitHubForbidden, GitHubNotFound, GitHubValidationError
+from .client import GitHubClient, GitHubRepo, GitHubUser, PullRequestRef, PushRef, parse_dt
+from .errors import (
+    GitHubAuthError,
+    GitHubClientError,
+    GitHubError,
+    GitHubForbidden,
+    GitHubNotFound,
+)
+from .retry import Fail, decide_for_job
 from .storage import (
     lock_for_upsert,
     lock_repository,
-    read_manifests,
+    read_all_manifests,
     replace_dependencies,
     replace_languages,
     replace_topics,
     upsert_repository,
 )
+from .text import cut_bytes
+from .usage import recorded_usage
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +68,8 @@ STEPS = (
     "contributions",
     "analysis",
 )
+NEVER = datetime(1970, 1, 1, tzinfo=UTC)
+OPTIONAL_STEPS = ("languages", "dependencies", "contributions")
 # A single repository we may not read (404, a 403 that is not a rate limit, other 4xx) is
 # skipped; rate limits and transient errors still go through the job's retry policy.
 SKIPPABLE = (GitHubNotFound, GitHubForbidden, GitHubClientError)
@@ -66,21 +84,32 @@ class GitHubSyncService:
     def __init__(
         self,
         job: SyncJob,
-        client_factory: Callable[[User], GitHubClient] = GitHubClient.for_user,
+        client_factory: Callable[..., GitHubClient] = GitHubClient.for_user,
     ) -> None:
         self.job = job
         self.user: User = job.user
         self._client_factory = client_factory
 
     def run(self) -> None:
-        with self._client_factory(self.user) as client:
+        with (
+            recorded_usage(self.job) as usage,
+            self._client_factory(self.user, usage=usage) as client,
+        ):
             for step in STEPS:
                 if self.job.steps.get(step) in FINISHED:
+                    continue
+                unfinished = self.job.metadata.get("unfinished")
+                if unfinished and step in OPTIONAL_STEPS:
+                    # GitHub refused for good or for long: ask nothing more in this sync.
+                    self._leave_unfinished(step, next(iter(unfinished.values())))
                     continue
                 self._set_step(step, Step.RUNNING)  # raises JobCancelled unless RUNNING
                 try:
                     outcome = getattr(self, f"_step_{step}")(client)
-                except Exception:
+                except Exception as exc:
+                    if step in OPTIONAL_STEPS and (code := self._gives_up(exc)):
+                        self._leave_unfinished(step, code)
+                        continue
                     self._set_step(step, Step.FAILED)
                     raise
                 self._set_step(step, outcome)
@@ -101,12 +130,7 @@ class GitHubSyncService:
                 "login": gh.login,
                 "name": gh.name,
                 "bio": gh.bio,
-                "company": gh.company,
-                "location": gh.location,
-                "blog": gh.blog,
                 "avatar_url": gh.avatar_url,
-                "followers": gh.followers,
-                "following": gh.following,
                 "public_repos": gh.public_repos,
                 "github_created_at": gh.created_at,
                 "synced_at": timezone.now(),
@@ -125,7 +149,7 @@ class GitHubSyncService:
         except SKIPPABLE:
             return Step.SKIPPED  # blocked or unreadable now: keep the README we stored before
         profile.has_profile_readme = content is not None
-        profile.profile_readme = content or ""
+        profile.profile_readme = cut_bytes(content or "", settings.REPO_README_MAX_BYTES)
         with job_write(self.job):
             profile.save(update_fields=["has_profile_readme", "profile_readme"])
         return Step.DONE if content is not None else Step.NOT_FOUND
@@ -134,7 +158,7 @@ class GitHubSyncService:
         login = self._profile().login
         repos, truncated = client.list_owned_repositories(login)
         owned = [r for r in repos if r.owner_login.lower() == login.lower()]
-        owned.sort(key=lambda r: r.pushed_at or timezone.now().replace(year=1970), reverse=True)
+        owned.sort(key=lambda r: r.pushed_at or NEVER, reverse=True)
         cap = settings.GITHUB_SYNC_MAX_REPOS
         # Chosen by push time, stored in GitHub ID order: the order of every bulk lock on
         # shared repository rows, so a sync never deadlocks with discovery (GHS-1).
@@ -167,6 +191,7 @@ class GitHubSyncService:
                 "repo_ids": [repo.pk for repo in stored],
                 "languages_done": [],
                 "languages_skipped": [],
+                "unfinished": {},
             },
         )
         return Step.DONE
@@ -201,6 +226,7 @@ class GitHubSyncService:
 
     def _step_dependencies(self, client: GitHubClient) -> str:
         done: list[int] = list(self.job.metadata.get("dependencies_done", []))
+        skipped: list[int] = list(self.job.metadata.get("dependencies_skipped", []))
         ids: list[int] | None = self.job.metadata.get("dependencies_ids")
         if ids is None:
             # Chosen once: a retry reads the same set, whatever was pushed since (GHS-9).
@@ -221,16 +247,19 @@ class GitHubSyncService:
         repos = Repository.objects.in_bulk([pk for pk in ids if pk not in done])
         for repo in (repos[pk] for pk in ids if pk in repos):  # chosen order; deleted ones gone
             self._check_cancelled()
-            try:
-                dependencies = read_manifests(client, repo.full_name)
-            except SKIPPABLE:
-                dependencies = None  # unreadable right now: keep what we knew
+            now = timezone.now()  # before reading: a later push is read next time
+            dependencies = None
+            if not _manifests_unchanged(repo, now):
+                try:
+                    dependencies = read_all_manifests(client, repo.full_name)
+                except SKIPPABLE:
+                    skipped.append(repo.pk)  # unreadable right now: keep what we knew
             if dependencies is not None:
                 with job_write(self.job):
                     lock_repository(repo)
-                    replace_dependencies(repo, dependencies)
+                    replace_dependencies(repo, dependencies, manifests_read_at=now)
             done.append(repo.pk)
-            merge_metadata(self.job, {"dependencies_done": done})
+            merge_metadata(self.job, {"dependencies_done": done, "dependencies_skipped": skipped})
         return Step.DONE
 
     def _step_contributions(self, client: GitHubClient) -> str:
@@ -239,9 +268,12 @@ class GitHubSyncService:
         if plan is None:
             try:
                 prs, prs_truncated = client.search_merged_pull_requests(login)
-            except GitHubValidationError:
+            except SKIPPABLE:
                 return Step.SKIPPED  # GitHub won't search this user; keep previous links
-            pushes = client.list_public_pushes(login)
+            try:
+                pushes = client.list_public_pushes(login)
+            except SKIPPABLE:
+                pushes = []  # unknown, not none: stored pushes are kept anyway
             plan, total = self._plan_contributions(login, prs, pushes)
             merge_metadata(
                 self.job,
@@ -264,33 +296,83 @@ class GitHubSyncService:
                 continue
             self._check_cancelled()
             try:
-                done[name] = self._store_contributed_repository(client, name, login)
+                done[name] = self._store_contributed_repository(
+                    client, partial(client.get_repository, name), login
+                )
             except SKIPPABLE:
                 done[name] = None
                 skipped.append(name)
             merge_metadata(self.job, {"contrib_done": done, "contrib_skipped": skipped})
 
         by_pk = _merge_by_repository(plan, done)
+        links = UserRepository.objects.filter(
+            user=self.user, relation=UserRepository.Relation.CONTRIBUTOR
+        )
+        known = {link.repository_id: link for link in links.select_related("repository")}
+        # Pull requests outside the plan are unknown, not gone, when a limit cut the list off.
+        cut_off = self.job.metadata["contrib_prs_truncated"] or self.job.metadata["contrib_capped"]
+        outside = [link for pk, link in known.items() if pk not in by_pk]
+        kept, removed = _keep_or_remove(outside, done, skipped, cut_off=cut_off)
+        removed += self._check_kept(client, kept, login)
+
         with job_write(self.job):
-            links = UserRepository.objects.filter(
-                user=self.user, relation=UserRepository.Relation.CONTRIBUTOR
-            )
-            unreadable = Q()
-            for name in skipped:
-                unreadable |= Q(repository__full_name__iexact=name)
-            links.exclude(repository_id__in=by_pk).exclude(unreadable).delete()
+            links.filter(repository_id__in=removed).delete()
+            if not cut_off:  # the search is complete: it found no pull request in these
+                links.filter(repository_id__in=[link.repository_id for link in kept]).update(
+                    merged_pr_count=0
+                )
             for pk, item in by_pk.items():
+                pr_count, push_count = item["prs"], item["pushes"]
+                last = parse_dt(item["last"])
+                if stored := known.get(pk):
+                    # The larger count, never the sum: two syncs may see the same push.
+                    push_count = max(push_count, stored.push_count or 0)
+                    if self.job.metadata["contrib_prs_truncated"]:
+                        pr_count = max(pr_count, stored.merged_pr_count or 0)
+                    last = max(filter(None, (last, stored.last_contributed_at)), default=None)
                 UserRepository.objects.update_or_create(
                     user=self.user,
                     repository_id=pk,
                     relation=UserRepository.Relation.CONTRIBUTOR,
                     defaults={
-                        "merged_pr_count": item["prs"],
-                        "push_count": item["pushes"],
-                        "last_contributed_at": parse_dt(item["last"]),
+                        "merged_pr_count": pr_count,
+                        "push_count": push_count,
+                        "last_contributed_at": last,
                     },
                 )
         return Step.DONE
+
+    def _check_kept(
+        self, client: GitHubClient, kept: list[UserRepository], login: str
+    ) -> list[int]:
+        """Look up the kept repositories whose metadata is stale, those not read for longest
+        first, and store what GitHub answers. Returns those that are gone, private or now the
+        user's own."""
+        checked: list[int] = list(self.job.metadata.get("contrib_checked", []))
+        gone: list[int] = list(self.job.metadata.get("contrib_gone", []))
+        fresh = _stale_before("metadata", timezone.now())
+        waiting = sorted(
+            (
+                link.repository
+                for link in kept
+                if link.repository_id not in checked and link.repository.synced_at < fresh
+            ),
+            key=lambda repo: (repo.synced_at, repo.pk),
+        )
+        for repo in waiting[: max(0, settings.GITHUB_CONTRIB_MAX_REPOS - len(checked))]:
+            self._check_cancelled()
+            try:
+                # By ID: a renamed repository is found, a new one under the old name is not.
+                found = self._store_contributed_repository(
+                    client, partial(client.get_repository_by_id, repo.github_id), login
+                )
+            except SKIPPABLE:
+                found = repo.pk  # blocked right now, not gone
+            if found is None:
+                gone.append(repo.pk)
+            checked.append(repo.pk)
+            merge_metadata(self.job, {"contrib_checked": checked, "contrib_gone": gone})
+        return gone
 
     def _step_analysis(self, client: GitHubClient) -> str:
         # Raises ProfileAnalysisError (not retried), or JobCancelled after a deletion.
@@ -298,12 +380,12 @@ class GitHubSyncService:
         return Step.DONE
 
     def _store_contributed_repository(
-        self, client: GitHubClient, full_name: str, login: str
+        self, client: GitHubClient, fetch: Callable[[], GitHubRepo], login: str
     ) -> int | None:
         """The stored repository's pk, or None when it is gone (404) or now the user's own.
         Other ``SKIPPABLE`` errors propagate: the repository is observed but unreadable."""
         try:
-            gh = client.get_repository(full_name)
+            gh = fetch()
             if gh.owner_login.lower() == login.lower():
                 return None  # transferred to the user since: it is their own repository now
             languages = client.get_languages(gh.full_name)
@@ -320,12 +402,7 @@ class GitHubSyncService:
     ) -> tuple[list[dict[str, Any]], int]:
         """Group contributions by repository, drop the user's own repositories, and keep the
         top ``GITHUB_CONTRIB_MAX_REPOS`` by merged PRs, then pushes. JSON-serializable."""
-        owned = {
-            name.lower()
-            for name in Repository.objects.filter(
-                user_links__user=self.user, user_links__relation=UserRepository.Relation.OWNER
-            ).values_list("full_name", flat=True)
-        }
+        owned = {name.lower() for name in owned_by(self.user).values_list("full_name", flat=True)}
         events = [(pr.repo_full_name, "prs", pr.merged_at) for pr in prs]
         events += [(push.repo_full_name, "pushes", push.created_at) for push in pushes]
         grouped: dict[str, dict[str, Any]] = {}
@@ -348,6 +425,20 @@ class GitHubSyncService:
     def _profile(self) -> GitHubProfile:
         return GitHubProfile.objects.get(user=self.user)
 
+    def _gives_up(self, exc: Exception) -> str | None:
+        """The error code when ``exc`` is a GitHub failure that would end the job. A rejected
+        token is not one: only signing in again helps, so the job has to fail."""
+        if not isinstance(exc, GitHubError) or isinstance(exc, GitHubAuthError):
+            return None
+        decision = decide_for_job(exc, self.job.attempts)
+        return decision.code if isinstance(decision, Fail) else None
+
+    def _leave_unfinished(self, step: str, code: str) -> None:
+        logger.warning("Job %s: %s not finished (%s)", self.job.pk, step, code)
+        self.job.steps = {**self.job.steps, step: str(Step.SKIPPED)}
+        unfinished = {**self.job.metadata.get("unfinished", {}), step: code}
+        merge_metadata(self.job, {"unfinished": unfinished}, steps=self.job.steps)
+
     def _check_cancelled(self) -> None:
         """Cancellation check and heartbeat: called between units of work."""
         heartbeat(self.job)  # raises JobCancelled when cancelled, deleted or reclaimed
@@ -355,6 +446,77 @@ class GitHubSyncService:
     def _set_step(self, step: str, state: str) -> None:
         self.job.steps = {**self.job.steps, step: str(state)}
         save_progress(self.job, steps=self.job.steps)
+
+
+def cut_short(job: SyncJob) -> bool:
+    """GitHub ended an optional step of this sync early, so another sync can add data."""
+    return bool(job.metadata.get("unfinished"))
+
+
+def coverage(job: SyncJob) -> dict[str, Any] | None:
+    """What a completed sync read, from the metadata written above. None for a sync from before
+    ``unfinished`` was recorded. The manifest and contribution counts are None when their step
+    ended before it knew them."""
+    data = job.metadata
+    if "unfinished" not in data:
+        return None
+    manifests_skipped = data.get("dependencies_skipped", [])
+    manifests_read = contributed_read = None
+    if "dependencies_total" in data:
+        manifests_read = len(data.get("dependencies_done", [])) - len(manifests_skipped)
+    if "contrib_repos_total" in data:
+        contributed_read = len(data["contrib_done"]) - len(data.get("contrib_skipped", []))
+    return {
+        "repositories_total": data["repos_total"],
+        "repositories_read": len(data["repo_ids"]),
+        "repositories_unreadable": len({*data["languages_skipped"], *manifests_skipped}),
+        "repositories_truncated": data["repos_truncated"],
+        "manifests_total": data.get("dependencies_total"),
+        "manifests_read": manifests_read,
+        "contributed_total": data.get("contrib_repos_total"),
+        "contributed_read": contributed_read,
+        "unfinished_steps": [step for step in OPTIONAL_STEPS if step in data["unfinished"]],
+    }
+
+
+def _stale_before(part: str, now: datetime) -> datetime:
+    return now - timedelta(hours=settings.REPO_STALE_AFTER[part])
+
+
+def _manifests_unchanged(repo: Repository, now: datetime) -> bool:
+    """No push since a sync read the whole repository. Read again after the usual age anyway:
+    the parser, the settings or the default branch may have changed."""
+    read = repo.manifests_read_at
+    return (
+        read is not None
+        and repo.pushed_at is not None
+        and repo.pushed_at < read
+        and read >= _stale_before("dependencies", now)
+    )
+
+
+def _keep_or_remove(
+    links: Iterable[UserRepository],
+    done: Mapping[str, int | None],
+    skipped: Iterable[str],
+    *,
+    cut_off: bool,
+) -> tuple[list[UserRepository], list[int]]:
+    """Stored links outside the plan: those to keep, and the repository ids to remove. A link
+    whose repository could not be read this time is in neither."""
+    unread = {name.lower() for name in skipped}
+    gone = {name.lower() for name, pk in done.items() if pk is None} - unread
+    kept, removed = [], []
+    for link in links:
+        name = link.repository.full_name.lower()
+        if name in unread:
+            continue
+        # GitHub lists pushes for 30 days only: a stored one stays.
+        if name not in gone and (link.push_count or cut_off):
+            kept.append(link)
+        else:
+            removed.append(link.repository_id)
+    return kept, removed
 
 
 def _merge_by_repository(

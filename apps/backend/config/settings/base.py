@@ -187,6 +187,10 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_SECURE = False
 SESSION_COOKIE_AGE = env.int("SESSION_COOKIE_AGE", default=int(timedelta(days=14).total_seconds()))
+# Using the app renews a session; it never lasts longer than this after its sign-in (90 days).
+SESSION_MAX_AGE_SECONDS = env.int(
+    "SESSION_MAX_AGE_SECONDS", default=int(timedelta(days=90).total_seconds())
+)
 # Days until audit entries lose their address hash, and until failed sign-ins are deleted. The
 # privacy page states both.
 AUDIT_ADDRESS_RETENTION_DAYS = env.int("AUDIT_ADDRESS_RETENTION_DAYS", default=90)
@@ -259,7 +263,7 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "ContribFinder API",
     "DESCRIPTION": "Developer-to-contribution-opportunity matching API.",
-    "VERSION": "1.0.0",
+    "VERSION": "2.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
     "SCHEMA_PATH_PREFIX": r"/api/v1",
@@ -305,6 +309,11 @@ OAUTH_STATE_TTL_SECONDS = env.int("OAUTH_STATE_TTL_SECONDS", default=600)
 GITHUB_OAUTH_BASE_URL = "https://github.com"
 GITHUB_API_BASE_URL = "https://api.github.com"
 GITHUB_HTTP_TIMEOUT = env.float("GITHUB_HTTP_TIMEOUT", default=10.0)
+# Pause before a request that timed out or got a 5xx is sent once more.
+GITHUB_RETRY_PAUSE_SECONDS = env.int("GITHUB_RETRY_PAUSE_SECONDS", default=1)
+# Reading stops here (decoded bytes): a larger response counts as unreadable, a README is cut at
+# REPO_README_MAX_BYTES.
+GITHUB_MAX_RESPONSE_BYTES = env.int("GITHUB_MAX_RESPONSE_BYTES", default=10 * 1024 * 1024)
 
 # --- GitHub sync (Phase 2) ---
 GITHUB_SYNC_MAX_REPOS = env.int("GITHUB_SYNC_MAX_REPOS", default=100)
@@ -376,6 +385,32 @@ EXPERIENCE_THRESHOLDS: dict[str, list[float]] = env_mapping(
 )
 GITHUB_MANIFEST_MAX_REPOS = env.int("GITHUB_MANIFEST_MAX_REPOS", default=30)
 GITHUB_MANIFEST_MAX_BYTES = env.int("GITHUB_MANIFEST_MAX_BYTES", default=512 * 1024)
+# Dependency files read per owned repository, those closest to the root first, and folders (at any
+# level, any case) whose files say nothing about the developer. Dot folders are always left out.
+GITHUB_MANIFEST_MAX_FILES = env.int("GITHUB_MANIFEST_MAX_FILES", default=8)
+GITHUB_MANIFEST_EXCLUDED_DIRS = env_list(
+    "GITHUB_MANIFEST_EXCLUDED_DIRS",
+    default=[
+        "node_modules",
+        "vendor",
+        "third_party",
+        "examples",
+        "example",
+        "samples",
+        "sample",
+        "demo",
+        "demos",
+        "test",
+        "tests",
+        "testdata",
+        "fixtures",
+        "docs",
+        "doc",
+        "templates",
+        "dist",
+        "build",
+    ],
+)
 GITHUB_CONTRIB_MAX_PRS = env.int("GITHUB_CONTRIB_MAX_PRS", default=200)
 GITHUB_CONTRIB_MAX_REPOS = env.int("GITHUB_CONTRIB_MAX_REPOS", default=20)
 

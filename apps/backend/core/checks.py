@@ -434,9 +434,11 @@ POSITIVE_INT_SETTINGS = (
     "GITHUB_MAX_RETRY_DELAY",
     "GITHUB_ETAG_TTL",
     "GITHUB_ETAG_MAX_BYTES",
+    "GITHUB_MAX_RESPONSE_BYTES",
     "GITHUB_CACHE_BACKOFF_SECONDS",
     "GITHUB_MANIFEST_MAX_REPOS",
     "GITHUB_MANIFEST_MAX_BYTES",
+    "GITHUB_MANIFEST_MAX_FILES",
     "GITHUB_CONTRIB_MAX_PRS",
     "GITHUB_CONTRIB_MAX_REPOS",
     "OAUTH_STATE_MAX_PENDING",
@@ -446,16 +448,18 @@ POSITIVE_INT_SETTINGS = (
     "DISCOVERY_ANALYSIS_CONCURRENCY",
     "KEYWORD_SEARCH_MAX_REPOSITORIES",
     "SESSION_COOKIE_AGE",
+    "SESSION_MAX_AGE_SECONDS",
     "AUDIT_ADDRESS_RETENTION_DAYS",
     "AUDIT_FAILED_SIGN_IN_RETENTION_DAYS",
 )
-# 0 is meaningful: no cooldown, no grace period.
+# 0 is meaningful: no cooldown, no grace period, no pause.
 # NUM_PROXIES: 0 trusts no forwarded header; a negative count would index forwarded addresses
 # wrongly (500s, or a client-chosen address).
 NON_NEGATIVE_INT_SETTINGS = (
     "SYNC_COOLDOWN_SECONDS",
     "KEYWORD_SEARCH_COOLDOWN_SECONDS",
     "REPO_DISCOVERED_GRACE_MINUTES",
+    "GITHUB_RETRY_PAUSE_SECONDS",
     "NUM_PROXIES",
 )
 POSITIVE_NUMBER_SETTINGS = ("GITHUB_HTTP_TIMEOUT", "REDIS_SOCKET_TIMEOUT")
@@ -464,8 +468,21 @@ POSITIVE_NUMBER_SETTINGS = ("GITHUB_HTTP_TIMEOUT", "REDIS_SOCKET_TIMEOUT")
 @register()
 def sync_github_config_check(app_configs: Any = None, **kwargs: Any) -> list[CheckMessage]:
     """Job, sync, GitHub client, OAuth and session limits."""
-    return (
+    errors = (
         _rule_errors(POSITIVE_INT_SETTINGS, POSITIVE_INT)
         + _rule_errors(NON_NEGATIVE_INT_SETTINGS, NON_NEGATIVE_INT)
         + _rule_errors(POSITIVE_NUMBER_SETTINGS, POSITIVE_NUMBER)
     )
+    folders = settings.GITHUB_MANIFEST_EXCLUDED_DIRS
+    if not isinstance(folders, list) or not all(
+        isinstance(name, str) and name and "/" not in name for name in folders
+    ):
+        errors.append(
+            Error("GITHUB_MANIFEST_EXCLUDED_DIRS must be a list of folder names.", id="core.E053")
+        )
+    age, longest = settings.SESSION_COOKIE_AGE, settings.SESSION_MAX_AGE_SECONDS
+    if _is_int(age) and _is_int(longest) and 0 < longest < age:
+        errors.append(
+            Error("SESSION_MAX_AGE_SECONDS cannot be below SESSION_COOKIE_AGE.", id="core.E052")
+        )
+    return errors

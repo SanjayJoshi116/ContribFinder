@@ -1,6 +1,7 @@
 ## 1. Verify GitHub's behaviour
 
 - [ ] 1.1 With a test OAuth app set to expiring tokens (the owner registers it), record in `design.md`: the fields of the token answer, the error of a refused refresh token, and the status of revoking a grant and a token with an expired access token. Adjust D6 and D7 if they differ. Never write a token down
+  - 2026-12-27: the owner's own app already gives expiring tokens (access 8 hours, refresh token 182 days), stored at sign-in. Open: refused refresh token, revocation with an expired token
 
 ## 2. Storage
 

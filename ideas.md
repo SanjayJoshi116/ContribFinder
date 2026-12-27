@@ -9,7 +9,7 @@ optional; `Bug_Backlog.md`).
 
 Layout: the priority table, the module list, then the open ideas by when they can ship, then what has shipped.
 "Can ship now" (no ranking change) runs in the priority table's order: discovery and
-repository data, freshness and client, platform and tooling, then evaluation. "Ranking-visible"
+repository data, GitHub, freshness and client, platform and tooling, then evaluation. "Ranking-visible"
 holds the ranking-visible ideas (including what is left of §11 and §12, whose measurement and
 cleanup shipped) and the follow-ups of §4, whose ideas have shipped. Shipped ideas are listed
 only in "Shipped"; §7, §8, §10, §13, §17 and §19 shipped whole, so they have no section above. Section numbers
@@ -24,25 +24,28 @@ Open ideas only, in suggested order within each cell. † = changes what users a
 | | Cheap | Expensive |
 |---|---|---|
 | **High value** | significance gate for ranking changes (§3); opportunity qualifiers† (§6) | content-based `not_code`† (§11, needs a judged sample); responsiveness signals† (§2); user intent / preferences† (§1); upstream dependencies† (§6); `similar_repo` from saves† (§6) |
-| **Lower value** | IDF weighting† (§1); per-owner diversity cap† (§1) | discovery-recall metric (§3); second judge / κ (§3); server page clamping (§14, API change); stored activity (§16, migration); periodic resync (§9, budget); GitHub budget load model (§5); starred repos† (§6, privacy disclosure) |
+| **Lower value** | IDF weighting† (§1); per-owner diversity cap† (§1) | discovery-recall metric (§3); second judge / κ (§3); server page clamping (§14, API change); stored activity (§16, migration); periodic resync (§9, budget); GitHub budget load model (§5, `github_usage_report` has the numbers); starred repos† (§6, privacy disclosure) |
 
 Not ranked yet: acting on the discovery yield report† (§12, needs runs), intervals on the
 feedback-report shares (§4, needs traffic), dismiss reasons against grades (§4, needs real-developer grades),
 label bands† (§4), time decay on skill evidence† (§1), pooling bias (§3), accessibility and
-observability (§5), interface revamp (§18, owner request; design direction first).
+observability (§5), interface revamp (§18, owner request; design direction first), contribution
+history ("GitHub").
 
 ## Modules
 
-Every module of the project, as of 2026-12-25 (v0.12.81 plus the keyword search of v0.12.82).
+Every module of the project, as of 2026-12-26 (v0.12.83).
 The numbered sections (§) are grouped by topic. Ideas found by exploring one module are listed
-after the tables, as P1 to P3.
+after the tables, as P1 to P3: P1 = a gap in what the app does or promises today, P2 = clear value
+for users or operation, P3 = a larger bet or a small extra. ✅ = explored, and its P1 and P2 ideas
+shipped (details at the end of "Shipped"). So far explored: `accounts` ✅ and `github` ✅.
 
 **Backend apps** (`apps/backend/`)
 
 | Module | What it holds |
 |---|---|
-| `accounts` | users, sign-in and session, audit events, data deletion endpoints |
-| `github` | GitHub account and profile, sync task |
+| `accounts` ✅ | users, sign-in and session, audit events, data deletion endpoints |
+| `github` ✅ | GitHub account and profile, sync task |
 | `jobs` | tracked background jobs, sync status, data versions, job recovery |
 | `developers` | developer profile, skills, interests and their evidence |
 | `repositories` | shared repository data, candidate pool, discovery |
@@ -91,148 +94,6 @@ after the tables, as P1 to P3.
 | `apps/frontend/tools/api-types` | API type generator |
 | `.github/` | CI, dependency audit, Dependabot |
 
-### Module ideas: `accounts`
-
-Explored 2026-12-25 from the code (backend app, `services/accounts.py`, `services/audit.py`,
-`services/github/accounts.py`, `features/auth`), its specs and the backlog. Reviewed 2026-12-26
-against the code and GitHub's current documentation: each idea kept is feasible and worth doing,
-the rest are listed at the end with the reason. None changes the ranking. P1 = a gap in what the
-app does or promises today, P2 = clear value for users or operation, P3 = a larger bet or a small
-extra. In suggested order within each group.
-
-The P1 and P2 ideas shipped in v0.12.82 (see "Shipped"), except:
-
-- **Fewer repository refreshes for idle users** (P2). The freshness run skips users who cannot
-  have a session, but repositories only they have in their pool are still refreshed from the
-  shared GitHub quota. Measure first.
-
-**P3**
-
-- **Keep active users signed in.** A session ends 14 days after sign-in however often it is used.
-  Extend it on use, at most once a day, with a fixed upper limit. Signing in again is usually one
-  click, so the gain is small once the return path works. Changes the spec, the privacy page and
-  the `last_login` rule of the freshness run (`due_profiles`).
-- **One account page.** Your data, the GitHub connection and signing out other devices, instead of
-  the end of a long dashboard. Do it with the interface revamp (§18).
-- **Try it without signing in.** A sample page: a made-up developer from the benchmark personas
-  with their matches and reasons, so visitors see the value before granting access. Static data in
-  the SPA is enough, no public endpoint, with a visible "sample" label. Never a real person's
-  profile looked up by username: they did not ask for it.
-
-Considered and left out:
-
-- undo after deletion (the spec promises deletion is complete at once), email and password sign-in
-  (the profile comes from GitHub), and closing the two sign-in races accepted in the backlog
-  (ACC-4, GH-6);
-- removed in the 2026-12-26 review:
-  - moving to a GitHub App: OAuth apps now have expiring tokens too, which leaves only the
-    webhook for a revoked access, and that does not justify every user signing in again;
-  - an account picker at sign-in: GitHub already shows it to people with several accounts signed
-    in, and forcing it adds a step for everyone else;
-  - "Rebuild my profile": Refresh already rebuilds the profile and keeps saved and hidden projects;
-  - a fresh sign-in before account deletion: GitHub may approve it without asking anything, so it
-    proves little, and the dialog already confirms;
-  - revoking dormant accounts' tokens: GitHub revokes a token unused for a year itself; the
-    background work is the part worth stopping (P2);
-  - a data download: nearly all of it is public GitHub data or visible in the app. Reconsider if
-    the app is hosted for other people, where a right to a copy may apply;
-  - recent account activity, a deletion receipt and a notice when the privacy page changes: nobody
-    asked, and each adds an endpoint, a stored version or a screen to maintain.
-
-### Module ideas: `github`
-
-Explored 2026-12-26 from the code (backend app, `services/github/`), the `github-data-sync` spec,
-the backlog and GitHub's current API documentation. Sign-in, revocation and expiring tokens are
-under `accounts`. P1 to P3 as above, in suggested order within each group. † = changes what users
-are recommended, so it must win on the benchmark.
-
-**P1**
-
-- **Retry one failed request, not the whole job.** The client never retries. A single timeout or
-  502 among the hundreds of requests of a sync puts the job to sleep for at least 30 seconds and
-  uses one of its 5 attempts, which progress never gives back. Without a worker it fails the sync
-  outright. Retry a timeout, connection error or 5xx once or twice in `GitHubClient._send` after a
-  second or two, then fall back to the job's retry. Requests there are all GETs. Small.
-- **Wait for the hourly limit instead of failing.** GitHub's main limit resets within an hour, but
-  a wait above `GITHUB_MAX_RETRY_DELAY` (15 minutes) fails the job, and the next sync starts from
-  the first step. Keep the job and resume it at the reset time, and say when that is ("Continues at
-  14:20"). The steps are resumable already. The cap also protects the Redis visibility timeout and
-  job recovery, so the long wait belongs in the database, not in a Celery countdown.
-- **Build the profile from what arrived.** Analysis is the last step, so a failure in an optional
-  one (manifests, contributions) leaves new repositories and languages stored but the profile old,
-  and a new user with nothing. After the last attempt, mark the optional step skipped and still run
-  the analysis. Two calls are stricter than their neighbours today: the public events listing has
-  no error handling of its own, and the pull request search forgives only a 422. A rejected token
-  must still stop everything.
-- **Remember contributions GitHub stops listing†.** Pushes come from the public events, which GitHub
-  documents as the past 30 days (the comment in `client.py` says about 90). A link that is no
-  longer observed is deleted, so somebody who pushes to a project without pull requests loses that
-  evidence a month later. The same happens to pull requests beyond the newest 200. Keep the link
-  with its last date, and remove it only when the repository is gone or the user deletes their
-  data. Needs a spec change and a rule against counting the same push twice.
-- **Say when a sync was partial.** The job records caps, truncated lists and unreadable
-  repositories, but only internally, and manifests that could not be read are not recorded at all.
-  The user sees "Done" and a profile with a hole. Return a few counts with the sync status: "100 of
-  240 repositories read, 2 could not be read". Never expose the raw metadata.
-
-**P2**
-
-- **Read manifests below the root†.** Only root files are read, so a monorepo with
-  `apps/backend/pyproject.toml` shows no Django; this repository is one. One Git tree request lists
-  every path. Take the shallowest few manifests, skip vendored and example folders, and cap files
-  per repository. Probably the largest gain in skill detection here. Candidates use the same
-  reader (`read_manifests`), so decide whether both sides change together.
-- **Skip repositories that did not change.** Every sync asks again for languages and manifests, one
-  request after another. An unchanged answer (304) saves quota but not time. When `pushed_at` and
-  the default branch match the last successful read, skip both. Needs a "read at" mark per
-  repository and a version of the manifest parser, so a parser change still rereads everything.
-- **Let the user choose which repositories count†.** Coursework, a tutorial or an old job's stack
-  shapes the profile, and the only way out is to change GitHub. Add "Don't use for my profile" to
-  the repository list: the choice survives syncs, and a re-analysis applies it without GitHub.
-- **Measure GitHub usage.** The rate-limit headers are read only after a refusal, so nobody knows
-  what a sync costs or how close a user is to the limit. Count requests, 304s, retries and the
-  lowest remaining quota per job in its metadata, and add a small report command. It feeds the
-  budget model (§5), and shows whether the shared ETag cache really hits when different tokens ask
-  for the same repository. Do this before the performance ideas here.
-- **Sync with fewer requests through GraphQL.** One query can return many repositories with their
-  languages and topics, instead of one languages request each. It has its own point-based limit,
-  no ETags, and errors inside a 200 answer, so it needs its own error mapping. Try it on the
-  languages step first, and compare with skipping unchanged repositories, which may be enough.
-- **Cap what one response may load.** The cache has a size limit, but the client reads any body
-  into memory first, and the profile README is stored without a limit (candidate READMEs have
-  `REPO_README_MAX_BYTES`). Stream the body and stop at a cap, with a typed error that callers
-  treat as unreadable.
-- **Store only the profile fields we use.** Company, location, website, followers and following are
-  fetched, stored and returned by the API, but no service and no page reads them. Drop them, or
-  give each a purpose. Less personal data, and a shorter privacy page. API contract change.
-
-**P3**
-
-- **Look at what a pull request touched†.** A merged pull request counts for the project's main
-  languages and topics: a documentation fix in a Rust project becomes Rust evidence. The changed
-  file names show the real language. One request per pull request, so only the newest few per
-  repository.
-- **Count more than merged code†.** Reviews on other people's pull requests and issues they opened
-  are public and searchable, and show experience that commits do not. Each kind needs its own
-  evidence type, weight and privacy-page line.
-- **Notice a rejected token once.** A 401 is stored only on the job that met it. Mark the
-  account, stop starting jobs that must fail, and clear the mark at the next sign-in. It also gives
-  the dashboard's sign-in button (v0.12.82) one source.
-- **Check the client against the real GitHub.** Tests use recorded answers, so a change on
-  GitHub's side shows up first in production. A weekly CI run with a few public, read-only
-  requests, comparing the fields we read, would notice. Never required for a merge.
-- **Plan the API version move.** The client pins `2022-11-28`, which GitHub supports until
-  2028-03-10; after that, requests get a 410, which `list_open_issues` would read as "issues
-  disabled" and store as no issues. Move to `2026-03-10` after reading its breaking changes. No
-  hurry, but it would fail quietly.
-- **Rehearse a bad GitHub day.** A test client that injects timeouts, limits, 451s and cut-off
-  bodies at random points of a whole sync, checking that it always ends in a correct state and
-  never loses stored data. Seeded, so a failure can be repeated.
-
-Considered and left out: private repositories (needs the broad `repo` scope; the app promises
-public data only), webhooks for the user's repositories (needs write access or a GitHub App), and
-periodic resync and starred repositories (already §9 and §6).
-
 ---
 
 # Can ship now (no ranking change)
@@ -251,6 +112,40 @@ Round 6 (2026-10-22), from the `performance-cleanup` review and `/simplify` pass
   v0.12.65 every reader computes the label when it reads (`features.current_activity`, SQL form
   `repositories.queries.with_current_activity`; `Bug_Backlog.md` MAT-1, CR5-2): store the counts
   and the capture time, never a label, and keep the parity test.
+
+## GitHub
+
+What is left of the `github` module, whose P1 and P2 ideas shipped in v0.12.83 (see "Shipped"). All
+P3. † = changes what users are recommended. The benchmark cannot judge that one: it starts from
+finished skills, so profiles of a few real accounts are compared before and after by a person.
+
+Measured on 2026-12-27 (`github_usage_report`, one real account, nothing cached): a sync of 14
+repositories sent 52 requests in 40 s, the discovery after it 206 in 89 s for 39 repositories. That
+is 258 of the 5,000 requests an hour, with no rate limit. A second refresh four minutes later sent 24
+(22 of them answered 304, which cost no quota) in 13 s, and 20 searches in 39 s. Two ideas were
+dropped for that reason:
+
+- waiting for the hourly limit instead of failing: one user does not get near it;
+- skipping languages that did not change: it would save no quota, only a few seconds of background
+  work (14 of the 24 requests), and needs its own mark on the repository.
+
+Still open:
+
+- **Look at what a pull request touched†.** A merged pull request counts for the project's main
+  languages and topics: a documentation fix in a Rust project becomes Rust evidence, with one of
+  the highest weights. The changed file names show the real language. One request per pull request,
+  so only the newest few per repository. Needs a map from file extensions to languages, and
+  languages stored per contribution.
+- **Contribution history** (noted 2026-12-27; "contribution tracking" in `features.txt`). The app
+  shows no list of what the user contributed to other projects. The sync finds their merged pull
+  requests but stores only totals per repository (`UserRepository`, relation `contributor`: merged
+  pull requests, pushes, last contribution; at most `GITHUB_CONTRIB_MAX_REPOS` repositories, 20 by
+  default). Two steps, each its own change:
+  - a read-only "Your contributions" list from those rows: no new GitHub request and no new
+    model, one paginated endpoint. It must say when the list was cut off;
+  - a row per pull request (title, number, link, merge date), which the search already returns and
+    the sync drops. Needs a table, deletion with the GitHub data and a line on the privacy page.
+    It could then show which recommended projects led to a merged pull request.
 
 ## Freshness and client
 
@@ -678,9 +573,22 @@ Newest first.
 
 | Idea | § | Shipped in |
 |---|---|---|
+| One quick repeat of a failed request, response size limit, events fail on their own | `github` | v0.12.83 |
+| Profile built from what arrived, and the page says what is missing | `github` | v0.12.83 (counts only, never raw metadata) |
+| Contributions stay after GitHub stops listing them | `github` | v0.12.83 (tests only, no real account with pushes compared) |
+| Dependency files below the root | `github` | v0.12.83 (own repositories only; a copied package counts too, known limit) |
+| Choose which repositories count for the profile | `github` | v0.12.83 (own repositories only) |
+| GitHub usage per job (`github_usage_report`) | `github` | v0.12.83 (background refresh not included) |
+| Unchanged dependency files and recently read contributions not asked for again | `github` | v0.12.83 (languages: measured, not worth it) |
+| API version `2026-03-10` and a weekly check against the real GitHub (`check_github_api`) | `github` | v0.12.83 |
+| Unused profile fields no longer stored | `github` | v0.12.83 (OpenAPI 2.0.0) |
+| Account page | `accounts` | v0.12.83 (restyled later with §18) |
+| Sessions renewed by use, at most 90 days | `accounts` | v0.12.83 |
+| Fewer repository refreshes for idle users | `accounts` | v0.12.83 |
+| Public sample page | `accounts` | v0.12.83 (benchmark persona, static data) |
 | Search inside matches (`q` filter and search box) | §19 | v0.12.82 (stored recommendations only) |
 | Search GitHub by keyword, rank by profile | §19 | v0.12.82 (no-overlap results hidden and counted; found repositories never join the pool) |
-| Expiring GitHub tokens (refresh token, renewal claimed on the row, renew before revoking) | `accounts` | v0.12.82 (not yet checked with a real expiring app; `Bug_Backlog.md` K-6) |
+| Expiring GitHub tokens (refresh token, renewal claimed on the row, renew before revoking) | `accounts` | v0.12.82 (only partly checked with a real expiring app; `Bug_Backlog.md` K-6) |
 | Safe staff changes to users; deactivate and reactivate actions | `accounts` | v0.12.82 |
 | Audit retention (90 days for both periods, settings) | `accounts` | v0.12.82 |
 | Encryption key rotation (`rotate_token_encryption`) | `accounts` | v0.12.82 |
@@ -725,3 +633,54 @@ Newest first.
 | Snapshot index with the `-id` tie-break | §16 | v0.12.11 (Q-10 in part; the rest accepted in v0.12.13) |
 | One `taskkill` per stop | §15 | v0.12.10 (Z-9) |
 | Playwright browser tests for the main flows | §10 | v0.12.8 (backlog batch 9) |
+
+## Module `accounts` ✅ (v0.12.82)
+
+Explored 2026-12-25 from the code (backend app, `services/accounts.py`, `services/audit.py`,
+`services/github/accounts.py`, `features/auth`), its specs and the backlog. Reviewed 2026-12-26
+against the code and GitHub's current documentation. None of its ideas changes the ranking. The
+shipped ones are the `accounts` rows above; the last four shipped in v0.12.83.
+
+Considered and left out:
+
+- undo after deletion (the spec promises deletion is complete at once), email and password sign-in
+  (the profile comes from GitHub), and closing the two sign-in races accepted in the backlog
+  (ACC-4, GH-6);
+- removed in the 2026-12-26 review:
+  - moving to a GitHub App: OAuth apps now have expiring tokens too, which leaves only the
+    webhook for a revoked access, and that does not justify every user signing in again;
+  - an account picker at sign-in: GitHub already shows it to people with several accounts signed
+    in, and forcing it adds a step for everyone else;
+  - "Rebuild my profile": Refresh already rebuilds the profile and keeps saved and hidden projects;
+  - a fresh sign-in before account deletion: GitHub may approve it without asking anything, so it
+    proves little, and the dialog already confirms;
+  - revoking dormant accounts' tokens: GitHub revokes a token unused for a year itself; the
+    background work is the part worth stopping (P2);
+  - a data download: nearly all of it is public GitHub data or visible in the app. Reconsider if
+    the app is hosted for other people, where a right to a copy may apply;
+  - recent account activity, a deletion receipt and a notice when the privacy page changes: nobody
+    asked, and each adds an endpoint, a stored version or a screen to maintain.
+
+## Module `github` ✅ (v0.12.83)
+
+Explored and reviewed 2026-12-26 from the code (backend app, `services/github/`), the
+`github-data-sync` spec, the backlog and GitHub's current API documentation. The shipped ideas are
+the `github` rows above; two stay open ("GitHub").
+
+Considered and left out:
+
+- private repositories (needs the broad `repo` scope; the app promises public data only), webhooks
+  for the user's repositories (needs write access or a GitHub App), and periodic resync and starred
+  repositories (already §9 and §6);
+- removed in the 2026-12-26 review:
+  - syncing through GraphQL: a second API with its own limit, errors inside a 200 answer and no
+    ETags, to save at most about 100 of 5,000 requests. Skipping unchanged repositories does it
+    with the client we have;
+  - counting reviews and opened issues: opening an issue shows use, not skill, and people who
+    review other projects' code are rarely looking for a first contribution. Each kind would need a
+    search, a weight and a privacy-page line;
+  - marking the account after a rejected token: only the user starts jobs that use the token, such
+    a job ends at its first request, and since v0.12.82 the pages offer the sign-in and signing in
+    starts a new sync;
+  - a randomized "bad GitHub day" test: failing each request in turn covers the same ground and
+    always repeats; it is part of "Build the profile from what arrived".

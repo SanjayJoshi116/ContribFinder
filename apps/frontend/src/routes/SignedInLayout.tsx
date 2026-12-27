@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Outlet, useLocation } from 'react-router'
+import { Link, Outlet, useLocation } from 'react-router'
 
 import { useDataVersions } from '@/app/dataVersions'
 import { Button } from '@/components/ui/button'
@@ -32,6 +32,9 @@ export function SignedInLayout() {
         <div className="flex items-center gap-3">
           {me.avatar_url && <img src={me.avatar_url} alt="" className="size-8 rounded-full" />}
           <span className="hidden text-sm sm:inline">{me.github_username}</span>
+          <Link to="/app/account" className="text-sm underline-offset-2 hover:underline">
+            Account
+          </Link>
           <Button
             variant="outline"
             size="sm"

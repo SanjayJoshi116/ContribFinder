@@ -54,7 +54,8 @@ def dependency_skills(profile: ProfileInput) -> list[Evidence]:
     evidence = []
     for repo in profile.own_work:
         seen: set[str] = set()
-        for dep in repo.dependencies:
+        # One record per skill: from the manifest closest to the root.
+        for dep in sorted(repo.dependencies, key=lambda dep: dep.manifest_path.count("/")):
             slug = skill_for_dependency(dep.ecosystem, dep.name)
             if slug and slug not in seen:
                 seen.add(slug)
@@ -87,7 +88,7 @@ def contribution_skills(
                 detail = _plural(prs, "merged pull request", "merged pull requests")
                 evidence.append(Evidence(slug, "pull_request", repo.id, detail[:255], when))
             if pushes > 0:
-                detail = _plural(pushes, "recent push", "recent pushes")
+                detail = _plural(pushes, "push", "pushes")
                 evidence.append(Evidence(slug, "commit", repo.id, detail[:255], when))
             if prs >= repeated_min_prs:
                 detail = f"{prs} merged pull requests to the same repository"

@@ -50,6 +50,7 @@ from services.github.storage import (
     replace_topics,
     upsert_repository,
 )
+from services.github.text import cut_bytes
 from services.issues import labels
 from services.issues.analysis import IssueInput, analyze
 from services.matching.activity import WINDOW_DAYS, ActivityData, compute_activity
@@ -359,14 +360,14 @@ class RepositoryAnalysisService:
         if content is None:
             RepositoryReadme.objects.filter(repository=repo).delete()
             return
-        raw = content.encode()
+        size = len(content.encode())
         limit = settings.REPO_README_MAX_BYTES
         RepositoryReadme.objects.update_or_create(
             repository=repo,
             defaults={
-                "content": raw[:limit].decode(errors="ignore"),
-                "size": len(raw),
-                "truncated": len(raw) > limit,
+                "content": cut_bytes(content, limit),
+                "size": size,
+                "truncated": size > limit,
                 "fetched_at": now,
             },
         )

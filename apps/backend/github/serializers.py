@@ -14,12 +14,7 @@ class GitHubProfileSerializer(serializers.ModelSerializer[GitHubProfile]):
             "login",
             "name",
             "bio",
-            "company",
-            "location",
-            "blog",
             "avatar_url",
-            "followers",
-            "following",
             "public_repos",
             "github_created_at",
             "has_profile_readme",
@@ -39,6 +34,10 @@ class RepositorySerializer(serializers.ModelSerializer[Repository]):
     languages = RepositoryLanguageSerializer(many=True, read_only=True)
     topics: serializers.SlugRelatedField[RepositoryTopic] = serializers.SlugRelatedField(
         many=True, read_only=True, slug_field="topic"
+    )
+
+    counts_for_profile = serializers.BooleanField(
+        read_only=True, help_text="False when the user left it out. Forks never count."
     )
 
     class Meta:
@@ -63,5 +62,12 @@ class RepositorySerializer(serializers.ModelSerializer[Repository]):
             "pushed_at",
             "languages",
             "topics",
+            "counts_for_profile",
         ]
         read_only_fields = fields
+
+
+class ExcludedRepositoriesSerializer(serializers.Serializer[dict[str, list[int]]]):
+    """The complete set of own repositories left out of the profile."""
+
+    repository_ids = serializers.ListField(child=serializers.IntegerField())

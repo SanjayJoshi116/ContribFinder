@@ -29,7 +29,7 @@ from services.ranking import freshness
 
 from .checks_helpers import ids
 from .factories import GitHubAccountFactory
-from .shared_fixtures import make_developer
+from .shared_fixtures import make_developer, signed_in_ago
 from .test_github_auth import CODE, IDENTITY, callback, mock_github_ok, start
 
 pytestmark = pytest.mark.django_db
@@ -211,11 +211,6 @@ def due_user(user: User) -> User:
     )
     assert len(freshness.due_profiles()) == 1
     return user
-
-
-def signed_in_ago(user: User, seconds: int | None) -> None:
-    when = None if seconds is None else timezone.now() - timedelta(seconds=seconds)
-    User.objects.filter(pk=user.pk).update(last_login=when)
 
 
 def test_the_sweep_covers_only_users_who_can_have_a_session(due_user: User, settings) -> None:

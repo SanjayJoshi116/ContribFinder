@@ -11,15 +11,23 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 
-import { useAccountActionPending, useDisconnectGitHub } from './api'
+import { useAccountActionPending, useDisconnectGitHub, useSignedInUser } from './api'
 
 export function DisconnectSection() {
+  const me = useSignedInUser()
   const disconnect = useDisconnectGitHub()
   const busy = useAccountActionPending()
 
   return (
-    <section className="space-y-3 rounded-lg border p-4">
-      <h2 className="font-medium">GitHub connection</h2>
+    <section className="space-y-3 rounded-lg border p-4" aria-labelledby="connection-heading">
+      <h2 id="connection-heading" className="font-medium">
+        GitHub connection
+      </h2>
+      {me.github_username && (
+        <p className="text-sm">
+          Connected as <strong>{me.github_username}</strong>
+        </p>
+      )}
       <p className="text-muted-foreground text-sm">
         Disconnecting revokes ContribFinder&apos;s access on GitHub, deletes the stored credential,
         stops any sync in progress, deletes your GitHub data from ContribFinder, and signs you out.

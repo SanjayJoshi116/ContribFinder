@@ -35,11 +35,15 @@ The system SHALL allow at most one active (PENDING, RUNNING or RETRYING) job per
 - **THEN** one creates a job and the other is refused with HTTP 409 and error code `search_running`
 
 ### Requirement: Sync cooldown
-A new sync SHALL NOT start within the configured cooldown after the user's last completed sync. The rejection SHALL tell the client when a sync becomes possible.
+A new sync SHALL NOT start within the configured cooldown after the user's last completed sync. The cooldown SHALL NOT apply when that sync skipped an optional step because of a GitHub failure. The rejection SHALL tell the client when a sync becomes possible.
 
 #### Scenario: Refresh too soon
 - **WHEN** the user's last sync completed 1 minute ago, the cooldown is 5 minutes, and the user requests a sync
 - **THEN** the system responds with HTTP 429, error code `sync_cooldown`, and a `Retry-After` header of about 240 seconds
+
+#### Scenario: Refresh after an unfinished sync
+- **WHEN** the user's last sync completed 1 minute ago but skipped its contributions step because GitHub was unavailable, and the user requests a sync
+- **THEN** a new sync starts
 
 ### Requirement: Job lifecycle and progress
 Each sync job SHALL move through PENDING → RUNNING → COMPLETED, or into FAILED, RETRYING or CANCELLED. It SHALL record start time, completion time, attempt count, a machine-readable error code on failure, and per-step status for the steps profile, readme, repositories, languages, topics, dependencies, contributions and analysis, in that order. Each step's status SHALL be pending, running, done, not_found, skipped or failed. Jobs created before the dependencies, contributions and analysis steps existed SHALL still be readable, and a missing step SHALL be reported as pending. A job of any type that ends as FAILED or CANCELLED, by its worker, by recovery, by expiry or by cancellation, SHALL have no step left `running`: every running step SHALL become `failed`, and other steps SHALL keep their status.
@@ -49,8 +53,8 @@ Each sync job SHALL move through PENDING → RUNNING → COMPLETED, or into FAIL
 - **THEN** the job status is COMPLETED, every step is done, not_found or skipped, and the start and completion times are set
 
 #### Scenario: Failed job keeps partial progress
-- **WHEN** the languages step fails permanently after profile and repositories completed
-- **THEN** the job status is FAILED with an error code, the profile and repositories steps stay done, the languages step is failed, and the data from completed steps is kept
+- **WHEN** the repositories step fails permanently after the profile and README steps completed
+- **THEN** the job status is FAILED with an error code, the profile and README steps stay done, the repositories step is failed, and the data from completed steps is kept
 
 #### Scenario: Analysis failure
 - **WHEN** every GitHub step completes but the analysis step fails
@@ -60,8 +64,12 @@ Each sync job SHALL move through PENDING → RUNNING → COMPLETED, or into FAIL
 - **WHEN** the user disconnects GitHub while the repositories step of their sync is running
 - **THEN** the job is CANCELLED, the repositories step is failed, and no step is reported as running
 
+#### Scenario: Optional step gives up
+- **WHEN** the dependencies step still fails with a GitHub error on the job's last attempt
+- **THEN** the dependencies and contributions steps are skipped, the analysis step is done, and the job status is COMPLETED
+
 ### Requirement: Sync status endpoint
-The system SHALL provide the user's most recent sync job and the time of their last successful sync. It SHALL expose only the requesting user's jobs.
+The system SHALL provide the user's most recent sync job and the time of their last successful sync. It SHALL also provide a summary of what the last successful sync read: how many repositories, manifest sets and contributed repositories were found and read, how many repositories could not be read, whether GitHub's list was cut off, and which steps did not finish. The summary SHALL be null when there is no successful sync or when it did not record these numbers. The job's internal metadata SHALL NOT be exposed. The endpoint SHALL expose only the requesting user's jobs.
 
 #### Scenario: Status during a sync
 - **WHEN** a signed-in user requests `GET /api/v1/sync/status` while their sync is RUNNING with profile done
@@ -74,6 +82,14 @@ The system SHALL provide the user's most recent sync job and the time of their l
 #### Scenario: Another user's jobs are not visible
 - **WHEN** user A requests the status
 - **THEN** no job belonging to user B is returned
+
+#### Scenario: Summary of a capped sync
+- **WHEN** the user owns 240 repositories, the cap is 100, and the languages of 2 could not be read
+- **THEN** the summary reports 240 repositories in total, 100 read and 2 unreadable
+
+#### Scenario: Sync from before the summary existed
+- **WHEN** the user's last successful sync did not record these numbers
+- **THEN** the summary is null and the rest of the response is unchanged
 
 ### Requirement: Initial sync after first sign-in
 When a user signs in and has never synced, the system SHALL start a sync automatically. Signing in SHALL NOT wait for that sync.
@@ -140,7 +156,7 @@ After sign-in, a user without a completed sync SHALL see an onboarding view. It 
 - **THEN** the view explains that the profile could not be built from the synced data and offers a retry
 
 ### Requirement: Discovery after profile changes
-When a profile sync completes, or a standalone profile analysis completes, the system SHALL start a repository discovery job for that user in the background. If a discovery job is already active for the user, no second job SHALL be created. A failed sync or analysis SHALL NOT start discovery. Starting discovery SHALL NOT change the outcome of the sync or analysis job.
+When a profile sync completes, or a standalone profile analysis completes, the system SHALL start a repository discovery job for that user in the background. If a discovery job is already active for the user, no second job SHALL be created. When a standalone analysis completes while a discovery job has started and not ended, that job SHALL run again once it ends, so the candidates reflect the new profile. A failed sync or analysis SHALL NOT start discovery. Starting discovery SHALL NOT change the outcome of the sync or analysis job.
 
 #### Scenario: Sync completes
 - **WHEN** a user's profile sync ends as COMPLETED
@@ -152,7 +168,7 @@ When a profile sync completes, or a standalone profile analysis completes, the s
 
 #### Scenario: Discovery already active
 - **WHEN** a re-analysis completes while the user's discovery job is RUNNING
-- **THEN** no second discovery job is created
+- **THEN** no second discovery job is created while it runs, and one starts when it ends
 
 ### Requirement: Recovery of jobs whose worker died
 A RUNNING job SHALL record a heartbeat between units of work (each repository, query or step). A RUNNING job with no heartbeat for `SYNC_STALE_AFTER_SECONDS` (default 10 minutes) SHALL be treated as abandoned by a dead worker. A periodic task (every `JOB_RECOVERY_INTERVAL_SECONDS`, default 5 minutes) SHALL move each abandoned job to RETRYING, revoke its claim, and requeue it so that it resumes from its unfinished steps, without waiting for the broker's redelivery. A PENDING or RETRYING job that has not been picked up for `SYNC_STALE_AFTER_SECONDS` plus `GITHUB_MAX_RETRY_DELAY` SHALL be treated as having lost its queued task and SHALL be requeued. A job SHALL be requeued at most once per such waiting period, so recovery does not send the same job again on every run. A job that has used all `SYNC_MAX_ATTEMPTS`, whether it is found abandoned by the recovery task or redelivered by the broker, SHALL end as FAILED with error code `worker_lost` instead of running again. A requeued job that is already running again SHALL NOT be run twice. Redis calls SHALL time out (`REDIS_SOCKET_TIMEOUT`, default 5 seconds) so a stalled connection fails the work instead of blocking a worker.
@@ -193,10 +209,10 @@ Each time a worker starts running a job (a first run, a retry, a redelivery or a
 - **THEN** the job is completed once and at most one discovery job is started after it
 
 ### Requirement: No inline retries without a worker
-When background work runs inline because no broker is configured, an error that would otherwise be retried after a countdown SHALL NOT be retried immediately. The job SHALL instead end as FAILED with the error code it would get after its last attempt (for example `github_rate_limited` or `github_unavailable`).
+When background work runs inline because no broker is configured, an error that would otherwise be retried after a countdown SHALL NOT be retried immediately. The job SHALL instead end as it would after its last attempt: as FAILED with that error code (for example `github_rate_limited` or `github_unavailable`), or, in an optional sync step, with that step skipped. The single short repeat of a failed request (`github-data-sync` "Transient failure handling") is not such a retry.
 
 #### Scenario: Rate limited without Redis
-- **WHEN** `REDIS_URL` is empty and a sync hits a GitHub rate limit
+- **WHEN** `REDIS_URL` is empty and the first request of a sync hits a GitHub rate limit
 - **THEN** the job ends as FAILED with error code `github_rate_limited` after one GitHub request, and no request is repeated without waiting
 
 ### Requirement: Data versions endpoint
@@ -346,3 +362,24 @@ When a user signs in and their latest sync or latest discovery failed because Gi
 - **WHEN** a returning user's last sync failed with `github_unavailable`
 - **THEN** signing in starts no sync
 
+### Requirement: Status of a standalone analysis
+The sync status SHALL include the user's latest profile analysis that ran outside a sync, or null. While it is active the dashboard SHALL show that the profile is being analyzed, and when it ends the dashboard SHALL show the new profile without a reload. A failed analysis SHALL be reported on the dashboard until a later sync completes.
+
+#### Scenario: Choice saved
+- **WHEN** the user saves a changed choice of repositories
+- **THEN** the dashboard shows that the profile is being analyzed, then the new skills
+
+#### Scenario: Saved twice
+- **WHEN** the user saves again while the first analysis is running
+- **THEN** the dashboard follows the second analysis too and ends with the profile of the second choice
+
+#### Scenario: Analysis fails
+- **WHEN** the analysis ends as FAILED
+- **THEN** the dashboard says that the profile could not be updated
+
+### Requirement: Follow-up of a job that lost its worker
+A job that ends as FAILED `worker_lost` SHALL start what it owes: the same job again when that was requested while it ran, or the analysis of a choice of repositories that waited for a sync.
+
+#### Scenario: Sync lost with a waiting choice
+- **WHEN** a choice was saved during a sync, and the sync ends as `worker_lost` before its analysis
+- **THEN** an analysis of the stored data starts

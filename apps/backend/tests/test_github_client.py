@@ -66,7 +66,7 @@ def test_authenticated_user_normalized(client) -> None:
     assert user.created_at is not None and user.created_at.year == 2011
     request = respx.calls.last.request
     assert request.headers["Authorization"] == f"Bearer {TOKEN}"
-    assert request.headers["X-GitHub-Api-Version"] == "2022-11-28"
+    assert request.headers["X-GitHub-Api-Version"] == "2026-03-10"
 
 
 @respx.mock

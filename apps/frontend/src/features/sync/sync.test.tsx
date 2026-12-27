@@ -7,12 +7,16 @@ import { ApiError } from '@/api/client'
 import { startErrorText } from '@/features/sync/messages'
 import {
   COMPLETED_JOB,
+  COVERAGE,
   ME,
   REPO,
+  SKILLS,
   SYNCED_USER,
   callsTo,
+  changingVersions,
   json,
   mockFetch,
+  page,
   renderRoute,
 } from '@/test/render'
 
@@ -327,6 +331,29 @@ describe('dashboard', () => {
     expect(within(repos).getByText('cli')).toBeInTheDocument()
   })
 
+  it('says what the last sync could not read, and nothing without gaps', async () => {
+    const coverage = {
+      ...COVERAGE,
+      repositories_total: 240,
+      repositories_read: 100,
+      unfinished_steps: ['contributions'],
+    }
+    const status = (value: unknown) => () =>
+      json({ job: COMPLETED_JOB, last_synced_at: COMPLETED_JOB.completed_at, coverage: value })
+    mockFetch({ ...ME_ROUTE, ...SYNCED_USER, 'GET /api/v1/sync/status': status(coverage) })
+    const { unmount } = renderRoute('/app')
+    expect(await screen.findByText(/read 100 of 240 repositories/i)).toHaveTextContent(
+      /contributions\. refresh to add/i,
+    )
+    unmount()
+
+    const complete = { ...coverage, repositories_read: 240, unfinished_steps: [] }
+    mockFetch({ ...ME_ROUTE, ...SYNCED_USER, 'GET /api/v1/sync/status': status(complete) })
+    renderRoute('/app')
+    expect(await screen.findByText(/last synced/i)).toBeInTheDocument()
+    expect(screen.queryByText(/of 240 repositories|refresh to add/i)).not.toBeInTheDocument()
+  })
+
   it('lists repositories from every page', async () => {
     const repo = (name: string) => ({
       ...REPO,
@@ -434,5 +461,131 @@ describe('dashboard', () => {
     )
     expect(text).toMatch(/you can refresh again after /i)
     expect(times.some((time) => text.endsWith(time))).toBe(true)
+  })
+})
+
+describe('choosing repositories', () => {
+  const EXCLUDED = 'PUT /api/v1/profile/repositories/excluded'
+  const REPOS = [
+    REPO,
+    { ...REPO, id: 12, full_name: 'octocat/course', counts_for_profile: false },
+    { ...REPO, id: 13, full_name: 'octocat/forked', is_fork: true },
+  ]
+  const LIST = { 'GET /api/v1/profile/repositories?page_size=100': () => page(REPOS) }
+
+  const choose = async () =>
+    userEvent.click(await screen.findByRole('button', { name: 'Choose repositories' }))
+  const box = (name: string) =>
+    screen.getByRole('checkbox', { name: `Count octocat/${name} for my profile` })
+  const marks = () => screen.queryAllByText('left out of your profile')
+
+  it('edits a draft that Cancel throws away', async () => {
+    const fetchMock = mockFetch({ ...ME_ROUTE, ...SYNCED_USER, ...LIST })
+    renderRoute('/app')
+    await choose()
+
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2) // none for the fork
+    expect(box('tools')).toHaveFocus()
+    expect(box('tools')).toBeChecked()
+    expect(box('course')).not.toBeChecked()
+    const save = screen.getByRole('button', { name: 'Save' })
+    expect(save).toBeDisabled()
+    await userEvent.click(box('tools'))
+    expect(save).toBeEnabled()
+    await userEvent.click(box('tools'))
+    expect(save).toBeDisabled()
+
+    await userEvent.click(box('tools'))
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('button', { name: 'Choose repositories' })).toHaveFocus()
+    expect(marks()).toHaveLength(1)
+    await choose()
+    expect(box('tools')).toBeChecked()
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  })
+
+  const analysis = (id: number, status: string) => ({
+    ...COMPLETED_JOB,
+    id,
+    job_type: 'profile_analysis',
+    status,
+    steps: { analysis: status === 'FAILED' ? 'failed' : 'pending' },
+    created_at: new Date().toISOString(),
+  })
+  const statusWith = (job: unknown) =>
+    json({ job: COMPLETED_JOB, analysis: job, last_synced_at: COMPLETED_JOB.completed_at })
+
+  it('saves the whole set, marks it and follows the analysis to its end', async () => {
+    const versions = changingVersions()
+    let saved = false
+    let polls = 0
+    let skillFetches = 0
+    const fetchMock = mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      ...LIST,
+      ...versions.route,
+      'GET /api/v1/profile/skills?page_size=200': () => {
+        skillFetches += 1
+        return page(SKILLS)
+      },
+      'GET /api/v1/sync/status': () => {
+        if (!saved) return statusWith(null)
+        polls += 1
+        if (polls === 1) return statusWith(analysis(21, 'RUNNING'))
+        // Asked to run again meanwhile: the next analysis follows without a pause.
+        if (polls === 2) return statusWith(analysis(22, 'PENDING'))
+        if (polls === 3) versions.change('profile')
+        return statusWith(analysis(22, 'COMPLETED'))
+      },
+      [EXCLUDED]: () => {
+        saved = true
+        return json({ repository_ids: [11, 12] })
+      },
+    })
+    renderRoute('/app')
+    await choose()
+    await userEvent.click(box('tools'))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('button', { name: 'Choose repositories' })).toHaveFocus()
+    expect(marks()).toHaveLength(2)
+    const [put] = callsTo(fetchMock, 'PUT', '/api/v1/profile/repositories/excluded')
+    expect(JSON.parse(String(put![1]!.body))).toEqual({ repository_ids: [11, 12] })
+    expect(await screen.findByText('Analyzing your profile…')).toBeInTheDocument()
+    await waitFor(() => expect(skillFetches).toBe(2), { timeout: 8000 })
+    expect(polls).toBe(3)
+    expect(screen.queryByText('Analyzing your profile…')).not.toBeInTheDocument()
+  }, 12_000)
+
+  it('says that an analysis failed', async () => {
+    mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      'GET /api/v1/sync/status': () => statusWith(analysis(21, 'FAILED')),
+    })
+    renderRoute('/app')
+    expect(await screen.findByText(/your profile could not be updated/i)).toBeInTheDocument()
+  })
+
+  it('keeps the draft and reloads the list when a choice is refused', async () => {
+    let fetches = 0
+    mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      // A running sync dropped `octocat/tools` after the first load.
+      'GET /api/v1/profile/repositories?page_size=100': () =>
+        page(fetches++ ? REPOS.slice(1) : REPOS),
+      [EXCLUDED]: () => json({ error: { code: 'invalid', message: 'No.' } }, 400),
+    })
+    renderRoute('/app')
+    await choose()
+    await userEvent.click(box('course'))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText(/could not save your choice/i)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getAllByRole('checkbox')).toHaveLength(1))
+    expect(box('course')).toBeChecked()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 })

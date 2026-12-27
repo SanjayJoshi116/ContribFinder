@@ -1,12 +1,16 @@
-"""JSON files written by management commands: reports, exports, benchmarks, e2e sessions."""
+"""What management commands share: JSON files (reports, exports, benchmarks, e2e sessions) and the
+options of the report commands."""
 
 import json
 import os
 import tempfile
+from argparse import ArgumentParser
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from django.core.management.base import CommandError
+from django.utils import timezone
 
 
 def json_text(data: Any) -> str:
@@ -36,3 +40,25 @@ def write_json(out: Path | str, data: Any, *, what: str) -> None:
             raise
     except OSError as exc:
         raise CommandError(f"{what} not written to {out}: {exc}") from exc
+
+
+def add_report_arguments(parser: ArgumentParser) -> None:
+    parser.add_argument("--since", type=int, metavar="DAYS", help="Default: all time.")
+    parser.add_argument("--json", metavar="OUT", help="Also write the report here.")
+
+
+def window_start(since_days: int | None) -> datetime | None:
+    """The start of the ``--since`` window; None for all time."""
+    if since_days is None:
+        return None
+    if since_days < 1:
+        raise CommandError("--since must be at least 1 day.")
+    return timezone.now() - timedelta(days=since_days)
+
+
+def window_text(since_days: int | None) -> str:
+    return f"last {since_days} days" if since_days else "all time"
+
+
+def share_text(value: float | None) -> str:
+    return "-" if value is None else f"{value:.4f}"

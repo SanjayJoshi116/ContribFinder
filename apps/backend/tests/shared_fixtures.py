@@ -3,6 +3,7 @@ that use them, not put in ``conftest.py``: a global ``client`` fixture would rep
 pytest-django's test client in every other module."""
 
 from collections.abc import Callable, Iterator
+from datetime import timedelta
 
 import pytest
 from django.contrib.admin.sites import site
@@ -12,6 +13,7 @@ from django.test import Client, RequestFactory
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+from accounts.models import User
 from developers.models import (
     DeveloperInterest,
     DeveloperProfile,
@@ -68,6 +70,11 @@ def public_client() -> Iterator[GitHubClient]:
     """A GitHub client in the shared public cache scope (repository analysis)."""
     with GitHubClient(TOKEN, cache_scope=PUBLIC_SCOPE) as c:
         yield c
+
+
+def signed_in_ago(user: User, seconds: int | None) -> None:
+    when = None if seconds is None else timezone.now() - timedelta(seconds=seconds)
+    User.objects.filter(pk=user.pk).update(last_login=when)
 
 
 def active_configs() -> list[str]:

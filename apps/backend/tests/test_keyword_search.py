@@ -167,6 +167,7 @@ def test_full_run(user, developer, respx_mock, apis) -> None:
     assert (search.analyzed_count, search.left_out_count) == (3, 1)  # the Go project
     search.job.refresh_from_db()
     assert set(search.job.steps.values()) == {"done"}
+    assert search.job.metadata["github_usage"]["requests"] == len(respx_mock.calls)
     first = search.results.order_by("position").first()
     assert first is not None and first.match_label
     assert first.reasons and first.reasons[0].keys() == {"type", "text", "detail"}

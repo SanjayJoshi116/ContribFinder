@@ -7,11 +7,70 @@ the minor version (`0.x.0`).
 
 ## [Unreleased]
 
+## [0.12.83] - 2026-12-27
+
+Steadier and cheaper GitHub syncs, a choice of which repositories count, an account page, session
+renewal and a public sample (OpenSpec `github-request-resilience`, `partial-profile-syncs`,
+`lasting-contributions`, `nested-manifests`, `choose-profile-repositories`, `github-usage-report`,
+`github-api-version-2026`, `trim-github-profile`, `account-page`, `session-renewal`,
+`idle-repository-refreshes`, `sample-page`; ideas.md modules `github` and `accounts`). OpenAPI
+contract `2.0.0`, still under `/api/v1`. Migrations: `github.0004` (deletes data, see Removed),
+`repositories.0011` and `repositories.0012`. No scoring change; profiles can change, and with them
+what is recommended.
+
+### Added
+
+- Choose which of your own repositories count for your profile
+  (`PUT /api/v1/profile/repositories/excluded`). Saving updates the profile and recommendations
+  without a new sync; repositories you leave out are still never recommended to you.
+- The dashboard says what the last sync could not read, shows when your profile is being analyzed,
+  and says when that failed (`coverage` and `analysis` in `GET /api/v1/sync/status`).
+- Dependency files below the root of your own repositories are read, so a monorepo shows its
+  frameworks (`GITHUB_MANIFEST_MAX_FILES`, `GITHUB_MANIFEST_EXCLUDED_DIRS`).
+- Account page at `/app/account`, linked in the header: GitHub connection, signing out other
+  devices, and your data. It also works before the first sync has finished.
+- Public sample page at `/sample`, linked from the sign-in page: an invented developer's matches,
+  written by the new command `export_sample` from the real ranking code.
+- `github_usage_report`: GitHub requests per sync, discovery run and keyword search.
+- `check_github_api`, also a weekly CI run: checks the real GitHub API for the values the app reads.
+- Settings `SESSION_MAX_AGE_SECONDS` (90 days), `GITHUB_RETRY_PAUSE_SECONDS` (1) and
+  `GITHUB_MAX_RESPONSE_BYTES` (10 MB).
+
+### Changed
+
+- A GitHub request that times out or gets a 5xx is sent once more before the job is retried.
+- When GitHub fails the languages, dependencies or contributions for good, the profile is built from
+  the rest, and you can refresh again at once.
+- Contributions stay in the profile after GitHub stops listing them (30 days for pushes), until the
+  repository is gone, private or yours. Evidence reads "2 pushes" instead of "2 recent pushes".
+- Syncs ask GitHub for less: dependency files only after a push or 7 days, kept contributions only
+  when their data is older than 12 hours.
+- GitHub API version `2026-03-10`.
+- Using the app renews the session, at most once a day: it ends after 14 days without use instead
+  of 14 days after the sign-in. Sessions from before this release keep their end.
+- The dashboard no longer holds the disconnect, sign-out and deletion controls.
+- The hourly repository refresh leaves out repositories that only idle or deactivated users have
+  in their pool, which saves GitHub requests.
+
+### Removed
+
+- **Breaking (API):** `company`, `location`, `blog`, `followers` and `following` in
+  `GET /api/v1/profile/github`. No page showed them; the stored values are deleted.
+
+### Fixed
+
+- A profile sync no longer fails when only the public events cannot be read.
+- A profile sync no longer fails on 29 February for a repository without a push time.
+
+### Security
+
+- GitHub responses are read up to a size limit, the profile README included.
+
 ## [0.12.82] - 2026-12-26
 
 Keyword search, expiring GitHub tokens, sign-in flow and account operations (OpenSpec
 `search-within-recommendations`, `github-keyword-search`, `expiring-github-tokens`,
-`sign-in-flow`, `account-operations`; ideas.md §19 and "Module ideas: `accounts`"). API additions
+`sign-in-flow`, `account-operations`; ideas.md §19 and module `accounts`). API additions
 only (`1.0.0` unchanged). Migrations in `accounts`, `github`, `jobs` and `recommendations`. No
 ranking change.
 

@@ -5,8 +5,10 @@ import { RequireAuth } from '@/features/auth/RequireAuth'
 import { SavedPage } from '@/features/feedback/SavedPage'
 import { IssueDetailPage } from '@/features/issues/IssueDetailPage'
 import { RecommendationDetailPage } from '@/features/recommendations/RecommendationDetailPage'
+import { SamplePage } from '@/features/sample/SamplePage'
 import { SearchPage } from '@/features/search/SearchPage'
 
+import { AccountPage } from './AccountPage'
 import { AppShell } from './AppShell'
 import { LandingPage } from './LandingPage'
 import { OnboardingPage } from './OnboardingPage'
@@ -21,6 +23,7 @@ export const routes: RouteObject[] = [
     children: [
       { path: '/', element: <LandingPage /> },
       { path: '/privacy', element: <PrivacyPage /> },
+      { path: '/sample', element: <SamplePage /> },
       {
         element: <RequireAuth />,
         children: [
@@ -46,6 +49,7 @@ export const routes: RouteObject[] = [
               },
               { path: '/app/saved', element: <SavedPage /> },
               { path: '/app/search', element: <SearchPage /> },
+              { path: '/app/account', element: <AccountPage /> },
               { path: '/onboarding', element: <OnboardingPage /> },
             ],
           },

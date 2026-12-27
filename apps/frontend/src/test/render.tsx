@@ -114,18 +114,14 @@ export const REPO = {
   pushed_at: '2026-09-01T00:00:00Z',
   languages: [{ language: 'Python', bytes: 7000 }],
   topics: ['cli'],
+  counts_for_profile: true,
 }
 
 export const PROFILE = {
   login: 'octocat',
   name: 'The Octocat',
   bio: 'Builds tools',
-  company: '',
-  location: '',
-  blog: '',
   avatar_url: 'https://avatars.example/1',
-  followers: 1,
-  following: 0,
   public_repos: 1,
   github_created_at: '2011-01-25T18:44:36Z',
   has_profile_readme: true,
@@ -152,6 +148,19 @@ export const COMPLETED_JOB = {
   started_at: '2026-09-28T10:00:00Z',
   completed_at: '2026-09-28T10:00:05Z',
   stalled: false,
+}
+
+/** A last sync that read everything. */
+export const COVERAGE = {
+  repositories_total: 40,
+  repositories_read: 40,
+  repositories_unreadable: 0,
+  repositories_truncated: false,
+  manifests_total: 30,
+  manifests_read: 30,
+  contributed_total: 2,
+  contributed_read: 2,
+  unfinished_steps: [],
 }
 
 export const DEVELOPER_PROFILE = {

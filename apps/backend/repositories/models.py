@@ -102,6 +102,9 @@ class Repository(models.Model):
     readme_synced_at = models.DateTimeField(null=True, blank=True)
     community_synced_at = models.DateTimeField(null=True, blank=True)
     dependencies_synced_at = models.DateTimeField(null=True, blank=True)
+    # When a profile sync read the manifests of the whole repository; null when the stored
+    # dependencies come from the root only (candidate analysis).
+    manifests_read_at = models.DateTimeField(null=True, blank=True)
     activity_synced_at = models.DateTimeField(null=True, blank=True)
     issues_synced_at = models.DateTimeField(null=True, blank=True)
     # The last issue fetch stopped at ISSUES_MAX_PAGES: older open issues were not stored.
@@ -150,8 +153,9 @@ class RepositoryTopic(models.Model):
 
 
 class RepositoryDependency(models.Model):
-    """A dependency declared in a root-level manifest (Phase 3). Names are normalized per
-    ecosystem (``services.profiling.manifests``); raw manifest contents are not stored."""
+    """A dependency declared in a manifest (Phase 3): at the root, for a user's own repositories
+    also in folders below it. Names are normalized per ecosystem
+    (``services.profiling.manifests``); raw manifest contents are not stored."""
 
     class Ecosystem(models.TextChoices):
         PYPI = "pypi"
@@ -194,6 +198,8 @@ class UserRepository(models.Model):
     repository = models.ForeignKey(Repository, on_delete=models.CASCADE, related_name="user_links")
     relation = models.CharField(max_length=20, choices=Relation.choices, default=Relation.OWNER)
     linked_at = models.DateTimeField(auto_now_add=True)
+    # Owner links only: false when the user left the repository out of their profile.
+    counts_for_profile = models.BooleanField(default=True)
     # Contributor links only (null for owner links).
     merged_pr_count = models.PositiveIntegerField(null=True, blank=True)
     push_count = models.PositiveIntegerField(null=True, blank=True)

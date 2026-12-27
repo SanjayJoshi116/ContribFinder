@@ -1,5 +1,5 @@
 ContribFinder - Feature list
-Version: 0.12.47 (2026-11-02)
+Version: 0.12.83 (2026-12-27)
 Legend: [x] shipped   [~] partial / carried over   [ ] planned
 FR IDs refer to "Software Requirements Specification - 2.txt" section 83.
 Phase details: CLAUDE.md section 7. Release notes: CHANGELOG.md. Unplanned ideas: ideas.md.
@@ -439,6 +439,37 @@ Browser tests
       its page, browser tests ignore the local .env except DATABASE_URL
 
 ============================================================================
+SHIPPED - v0.12.83 - Steadier GitHub syncs, repository choice, account and sample pages
+============================================================================
+
+GitHub sync (OpenSpec github-request-resilience, partial-profile-syncs, lasting-contributions,
+nested-manifests; ideas.md module github)
+  [x] One quick repeat of a failed request; response size limit; events and search fail separately
+  [x] Profile built from what arrived; the dashboard says what is missing; no cooldown after it
+  [x] Contributions outlive GitHub's 30 days of events; re-checked when their data is stale
+  [x] Dependency files below the root of own repositories; unchanged repositories not read again
+  [x] Nested dependency files compared on a real profile; known limit: a copied plugin's
+      package.json can add a wrong skill. Lasting contributions: accepted on the tests only
+
+Profile (OpenSpec choose-profile-repositories, trim-github-profile)
+  [x] Choose which own repositories count; analysis status and failure on the dashboard
+  [x] Company, location, website, followers and following no longer stored (OpenAPI 2.0.0)
+
+GitHub operations (OpenSpec github-usage-report, github-api-version-2026)
+  [x] Request usage per job and github_usage_report
+  [x] API version 2026-03-10; check_github_api, weekly in CI
+  [x] Real sign-in, sync, discovery and disconnect on the new version
+  [~] First run of the weekly check in CI (github-api-version-2026 2.3, 3.3; after the merge)
+
+Accounts and first visit (OpenSpec account-page, session-renewal, idle-repository-refreshes,
+sample-page)
+  [x] Account page, reachable without a completed sync
+  [~] README screenshots with the new header (account-page 3.2)
+  [x] Sessions renewed by use, at most 90 days after the sign-in
+  [x] No repository refresh for pools of idle or deactivated users only
+  [x] Public sample page and export_sample
+
+============================================================================
 SHIPPED - v0.12.82 - Keyword search, expiring tokens, sign-in and account operations
 ============================================================================
 
@@ -450,7 +481,8 @@ Search (OpenSpec search-within-recommendations, github-keyword-search; ideas.md 
 GitHub tokens (OpenSpec expiring-github-tokens)
   [x] Refresh token stored encrypted; expired tokens renewed by background work, one renewal
       at a time; revocation renews first when needed
-  [~] Check with a real app whose tokens expire (tasks 1.1 and 5.3 open)
+  [~] Check with a real app whose tokens expire: token answer seen 2026-12-27; refused refresh and
+      revocation with an expired token open (tasks 1.1 and 5.3)
 
 Sign-in (OpenSpec sign-in-flow)
   [x] Sign in again where a failure needs it; the refused work resumes
@@ -1346,7 +1378,8 @@ PLANNED - MVP+ / FUTURE
   [ ] Judge real-a-v2 (K-1, optional since 2026-10-28), build benchmark-v2, evaluate v1/v2, write its baseline
   [ ] Phase 6  Semantic matching (embeddings, pgvector; AI provider not chosen)
   [ ]          Issue-level evaluation
-  [ ]          Personalized ranking, notifications, contribution tracking
+  [ ]          Personalized ranking, notifications, contribution tracking (contribution history:
+               ideas.md "GitHub")
   [ ] ideas.md  Unplanned, ordered by when they can ship. Now (no ranking change):
                 interface revamp (§18). Ranking-visible (win on the benchmark): IDF weighting, diversity, preferences,
                 contribution-success signals, retrieval sources,

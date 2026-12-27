@@ -69,7 +69,7 @@ The system SHALL record topic evidence for each catalog skill that a topic of an
 - **THEN** the Django skill has topic evidence naming that repository and the topic `django`
 
 ### Requirement: Dependency evidence
-The system SHALL record dependency evidence for each catalog skill that a dependency of an owned non-fork repository maps to, naming the repository, the manifest and the dependency. The supported manifests are requirements.txt, pyproject.toml, package.json, go.mod, Cargo.toml, pom.xml, build.gradle and build.gradle.kts, read from the repository root. Dependencies that are commented out SHALL provide no evidence. A requirements.txt line naming a package by direct reference (`name @ URL`) SHALL count as that package. A manifest value of an unexpected type (for example a string where a list of dependencies is expected) SHALL provide no dependencies rather than being misread. A manifest that cannot be parsed SHALL be skipped without failing analysis.
+The system SHALL record dependency evidence for each catalog skill that a dependency of an owned non-fork repository maps to, naming the repository, the manifest with its path in the repository, and the dependency. The supported manifests are requirements.txt, pyproject.toml, package.json, go.mod, Cargo.toml, pom.xml, build.gradle and build.gradle.kts, at the root or in folders below it (`github-data-sync` "Dependency manifest ingestion"). A skill SHALL get at most one dependency evidence record per repository, from the manifest closest to the root. Dependencies that are commented out SHALL provide no evidence. A requirements.txt line naming a package by direct reference (`name @ URL`) SHALL count as that package. A manifest value of an unexpected type (for example a string where a list of dependencies is expected) SHALL provide no dependencies rather than being misread. A manifest that cannot be parsed SHALL be skipped without failing analysis.
 
 #### Scenario: Python dependency
 - **WHEN** an owned repository's pyproject.toml depends on `djangorestframework` and `celery`
@@ -91,13 +91,17 @@ The system SHALL record dependency evidence for each catalog skill that a depend
 - **WHEN** a pyproject.toml declares `optional-dependencies = { dev = "pytest" }`
 - **THEN** that group provides no dependencies (no single-letter names are stored)
 
+#### Scenario: Manifest below the root
+- **WHEN** an owned repository's only manifest is `apps/backend/pyproject.toml`, which depends on `django`
+- **THEN** Django has dependency evidence naming that repository and `apps/backend/pyproject.toml`
+
 ### Requirement: Contribution evidence
 The system SHALL record contribution evidence from repositories the user does not own:
 - a merged pull request is `pull_request` evidence;
-- a public push in the recent public activity GitHub provides is `commit` evidence;
+- a public push is `commit` evidence, also after GitHub stops listing it;
 - merged pull requests to the same repository reaching a configured count (default 3) are one `repeated_contribution` evidence record.
 
-Each record SHALL be attributed to the skills of the contributed repository: its catalog languages (under the same share rule as owned repositories) and topics. Evidence SHALL name the contributed repository. Contributions to a forked repository SHALL provide no evidence. When contribution data is unavailable, analysis SHALL continue without it.
+Each record SHALL be attributed to the skills of the contributed repository: its catalog languages (under the same share rule as owned repositories) and topics. Evidence SHALL name the contributed repository, and evidence from pushes SHALL NOT call them recent; the time of the latest one is given. Contributions to a forked repository SHALL provide no evidence. When contribution data is unavailable, analysis SHALL continue without it.
 
 #### Scenario: Merged pull request
 - **WHEN** the user has one merged pull request to `pallets/flask`, a Python repository
@@ -114,6 +118,10 @@ Each record SHALL be attributed to the skills of the contributed repository: its
 #### Scenario: Contribution data unavailable
 - **WHEN** GitHub search returned no usable contribution data for the user
 - **THEN** skills are detected from the other sources and analysis completes
+
+#### Scenario: Old push
+- **WHEN** the user's only link to a Go repository is 2 pushes from three months ago
+- **THEN** the Go skill has commit evidence naming that repository, with the detail "2 pushes" and the date of the latest push
 
 ### Requirement: Evidence records per skill
 Every detected skill SHALL have at least one evidence record. Each record SHALL state its source (readme, language, topic, dependency, commit, pull_request or repeated_contribution), the supporting repository when there is one, a short factual detail (such as the matched topic, dependency or byte share) and when it was observed. For each skill the system SHALL provide the number of evidence records per source, the number of distinct supporting repositories and the most recent observation date. Evidence text SHALL come only from the data it was computed from.

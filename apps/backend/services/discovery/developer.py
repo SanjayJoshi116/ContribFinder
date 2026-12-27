@@ -5,7 +5,7 @@ from __future__ import annotations
 from accounts.models import User
 from developers.models import DeveloperProfile, DeveloperSkill
 from github.models import GitHubProfile
-from repositories.models import Repository, UserRepository
+from repositories.queries import owned_by
 
 from .queries import SkillSignal
 
@@ -20,12 +20,7 @@ def github_login(user: User) -> str:
 
 def owned_names(user: User) -> set[str]:
     """Lowercased full names of the user's own repositories."""
-    return {
-        name.lower()
-        for name in Repository.objects.filter(
-            user_links__user=user, user_links__relation=UserRepository.Relation.OWNER
-        ).values_list("full_name", flat=True)
-    }
+    return {name.lower() for name in owned_by(user).values_list("full_name", flat=True)}
 
 
 def skill_signals(profile: DeveloperProfile) -> tuple[SkillSignal, ...]:

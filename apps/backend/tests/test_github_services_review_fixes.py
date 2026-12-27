@@ -24,7 +24,16 @@ from services.github.errors import GitHubClientError, GitHubRateLimited, GitHubT
 
 from .test_github_auth import GRANT_URL, TOKEN
 from .test_github_client import client  # noqa: F401  (fixture)
-from .test_github_sync import API, job, mock_github, repo_json, run, running_sync_job  # noqa: F401
+from .test_github_sync import (  # noqa: F401
+    API,
+    job,
+    mock_github,
+    repo_json,
+    run,
+    running_sync_job,
+    tree_json,
+    tree_url,
+)
 from .test_github_sync_profile import calls, mock_contributions, pr
 
 pytestmark = pytest.mark.django_db
@@ -56,9 +65,7 @@ def test_repositories_are_chosen_by_push_and_stored_by_github_id(job: SyncJob) -
 @respx.mock
 def test_sync_locks_the_repository_row_before_each_replace(job: SyncJob, table: str) -> None:
     mock_github(respx.mock, repos=[repo_json(1)])
-    respx.get(f"{API}/repos/octocat/r1/contents/").respond(
-        200, json=[{"name": "requirements.txt", "type": "file", "size": 7}]
-    )
+    respx.get(tree_url("octocat/r1")).respond(200, json=tree_json({"requirements.txt": 7}))
     respx.get(f"{API}/repos/octocat/r1/contents/requirements.txt").respond(200, text="django\n")
     with CaptureQueriesContext(connection) as ctx:
         run(job)
@@ -251,11 +258,15 @@ def test_gone_contributed_repository_drops_its_link(job: SyncJob, user: User) ->
 
 
 @respx.mock
-@override_settings(GITHUB_MANIFEST_MAX_REPOS=1)
+@override_settings(GITHUB_MANIFEST_MAX_REPOS=1, CELERY_TASK_ALWAYS_EAGER=False)
 def test_retried_dependencies_step_reads_the_first_set(job: SyncJob) -> None:
     mock_github(respx.mock, repos=[repo_json(1), repo_json(2)])  # r2 pushed later: chosen
-    respx.get(f"{API}/repos/octocat/r2/contents/").mock(
-        side_effect=[httpx.Response(502), httpx.Response(200, json=[])]
+    respx.get(tree_url("octocat/r2")).mock(
+        side_effect=[
+            httpx.Response(502),
+            httpx.Response(502),
+            httpx.Response(200, json=tree_json({})),
+        ]
     )
     with pytest.raises(GitHubTransientError):
         run(job)
@@ -264,7 +275,7 @@ def test_retried_dependencies_step_reads_the_first_set(job: SyncJob) -> None:
         pushed_at=timezone.now() + timedelta(days=1)
     )
     run(job)
-    assert calls("/repos/octocat/r2/contents/") == 2
-    assert calls("/repos/octocat/r1/contents/") == 0
+    assert calls("/repos/octocat/r2/git/trees/HEAD") == 3  # failed, repeated, read by the retry
+    assert calls("/repos/octocat/r1/git/trees/HEAD") == 0
     job.refresh_from_db()
     assert job.metadata["dependencies_ids"] == [Repository.objects.get(full_name="octocat/r2").pk]

@@ -105,7 +105,9 @@ def test_start_requires_csrf(csrf_client: APIClient, user) -> None:
 def test_status_never_synced(signed_in_client: APIClient) -> None:
     assert signed_in_client.get("/api/v1/sync/status").json() == {
         "job": None,
+        "analysis": None,
         "last_synced_at": None,
+        "coverage": None,
     }
 
 
@@ -186,7 +188,16 @@ def test_profile_github(signed_in_client: APIClient, synced) -> None:
     body = signed_in_client.get("/api/v1/profile/github").json()
     assert body["login"] == "octocat"
     assert body["has_profile_readme"] is True
-    assert "profile_readme" not in body
+    assert set(body) == {
+        "login",
+        "name",
+        "bio",
+        "avatar_url",
+        "public_repos",
+        "github_created_at",
+        "has_profile_readme",
+        "synced_at",
+    }
     assert len(respx.mock.calls) == 0  # served from the database only
 
 

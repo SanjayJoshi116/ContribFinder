@@ -3,10 +3,10 @@
 Finds open-source repositories and issues that match a developer's demonstrated skills and
 interests. It builds an evidence-backed profile from GitHub and explains every recommendation.
 
-**Version 0.12.82** (keyword search, expiring GitHub tokens, sign-in and account operations; MVP+). After signing in with
+**Version 0.12.83** (steadier GitHub syncs, choosing which repositories count, account and sample pages; MVP+). After signing in with
 GitHub, your public profile, README, repositories, dependencies and contributions are synced in
 the background and turned into an evidence-backed profile: skills (with the evidence behind each),
-interests and languages. From that profile ContribFinder finds and analyzes candidate projects,
+interests and languages. You choose which of your repositories count. From that profile ContribFinder finds and analyzes candidate projects,
 then ranks them with deterministic, versioned scoring and shows each recommendation with a match
 label (Strong, Good, Partial) and the reasons behind it, never a percentage. You can save or
 dismiss projects (optionally saying why: not my stack, too big, inactive, already know it),
@@ -62,7 +62,9 @@ it reads public data only.
 
 Apps registered from 2027-01-05 on get GitHub tokens that expire after 8 hours; older apps can turn
 this on in their settings. Both kinds are supported: ContribFinder renews an expiring token in the
-background (not yet checked with a real app whose tokens expire). After 6 months without use the user signs in again.
+background. A real app's expiring tokens are stored at sign-in; a refused renewal and revoking an
+expired token are so far tested with mocked answers only. After 6 months without use the user signs
+in again.
 
 ## 2a. Run locally (no Docker)
 
@@ -139,6 +141,9 @@ going: requests go out without their ETag condition, and the cache is skipped fo
 (256 KiB) are never cached, so big READMEs do not grow Redis, which also holds the broker.
 
 Open http://localhost:5173. API health: http://localhost:5173/api/v1/health/.
+
+To update: `npm run stop`, pull the new version, `npm run setup` (installs and migrates), then
+`npm start`. Stop first: an old process can fail on a migrated database.
 
 Django management commands work from the root without uv on PATH:
 
@@ -252,6 +257,12 @@ and the selection benchmark. It merges: `--config v2-deterministic` replaces v2'
 keeps v1's. A different `--top-n` must cover every configuration recorded for the dataset, and
 `--min-score` is refused (the test recomputes each configuration at its own minimum score).
 
+The public sample page (`/sample`) shows an invented benchmark developer with matches ranked by a
+named configuration. After activating another one, or after changing reason texts, set
+`CONFIG_VERSION` in `services/evaluation/sample.py` if needed, run
+`npm run manage -- export_sample` and commit `sample.json`; a backend test fails while it is out of
+date.
+
 To make a configuration active, use the activation command. It is the only way: the Django admin
 shows the command on each configuration's page but never runs the benchmark comparison itself.
 
@@ -283,6 +294,19 @@ fails if another one does):
 2. Evaluate it against the active configuration (`evaluate_ranking --config <active> --config
    <new>`) and on a fresh acceptance holdout, then record its baseline (`--write-baseline`).
 3. Activate it with `activate_scoring_config <new>`.
+
+### GitHub usage report
+
+```bash
+npm run manage -- github_usage_report --since 30
+```
+
+Shows what finished syncs, discovery runs and keyword searches cost in GitHub requests: median, 90th
+percentile and maximum per job, the share of conditional requests answered as unchanged (for the
+user's own response cache and the shared one), repeated and rate-limited requests, and the lowest
+remaining quota GitHub reported. Other tools of the same user share that quota. Jobs from before
+usage was recorded are only counted, and the background refresh is not included. `--json OUT` writes
+it (`--json ../../reports/github-usage.json`). Aggregates only; it changes nothing.
 
 ### Discovery yield report
 
@@ -343,7 +367,8 @@ separately. Committing it is the judge's decision; if it stays local, the baseli
 
 ## Your data
 
-The dashboard's "Your data" section and the public `/privacy` page cover what is stored.
+The account page (`/app/account`, linked in the header) holds these controls and "Sign out other
+devices"; the public `/privacy` page lists what is stored.
 **Delete GitHub data** removes everything derived from GitHub (profile, skills, recommendations,
 your last keyword search, saved and hidden projects, feedback, job history) and keeps your
 account, so you can sync again.
@@ -423,6 +448,13 @@ Windows (`scripts-windows`). CI installs exactly what the lockfiles record (`uv 
 (about 18 s): give every `RunPython` / `RunSQL` a reverse (`noop` when there is nothing to undo),
 or it fails naming the migration.
 All commands are in `CLAUDE.md` §6.
+
+### GitHub API check
+
+`npm run manage -- check_github_api` reads a few public repositories through the real GitHub client
+and fails when a value the app relies on is missing or GitHub no longer supports our API version. It
+needs a token in `GITHUB_TOKEN` and runs weekly in CI (`.github/workflows/github-api.yml`), never on
+pull requests. Exit codes: 0 fine, 1 a difference, 2 could not check.
 
 ### Dependency audit
 

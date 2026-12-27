@@ -178,7 +178,7 @@ describe('signed-in shell', () => {
         return json({ revocation: 'queued' })
       },
     })
-    const { router } = renderRoute('/app')
+    const { router } = renderRoute('/app/account')
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole('button', { name: /disconnect github/i }))
@@ -207,6 +207,9 @@ describe('signed-in shell', () => {
     const { router, queryClient } = renderRoute('/app')
     const user = userEvent.setup()
 
+    await screen.findByRole('heading', { name: /welcome/i })
+    expect(cached(queryClient, 'profile')).toBeGreaterThan(0)
+    await user.click(screen.getByRole('link', { name: 'Account' }))
     await user.click(await screen.findByRole('button', { name: 'Delete account' }))
     await user.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', {
@@ -227,7 +230,7 @@ describe('signed-in shell', () => {
       ...SYNCED_USER,
       'DELETE /api/v1/auth/account': () => new Promise<Response>(() => undefined),
     })
-    renderRoute('/app')
+    renderRoute('/app/account')
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole('button', { name: 'Delete account' }))

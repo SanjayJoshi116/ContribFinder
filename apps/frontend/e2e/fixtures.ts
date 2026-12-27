@@ -5,10 +5,10 @@ import { test as base, expect, type TestInfo } from '@playwright/test'
 import { SESSIONS_FILE } from './sessions.ts'
 
 /** Users created by `e2e_seed` (apps/backend/e2e). Tests that change data each own one of
- * `e2e-save`, `e2e-dismiss`, `e2e-delete`; the others only read (opening a detail page records
+ * `e2e-save`, `e2e-dismiss`, `e2e-delete`, `e2e-choose`; the others only read (opening a detail page records
  * a view, E2EC-4). */
 export type SeededUser =
-  'e2e-dashboard' | 'e2e-unsynced' | 'e2e-save' | 'e2e-dismiss' | 'e2e-delete'
+  'e2e-dashboard' | 'e2e-unsynced' | 'e2e-save' | 'e2e-dismiss' | 'e2e-delete' | 'e2e-choose'
 
 // Written by the seed after this module loads (the backend web server), so read on first use.
 let sessions: Record<string, string | string[]> | undefined

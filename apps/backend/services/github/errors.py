@@ -6,7 +6,9 @@ import time
 
 import httpx
 
-API_VERSION = "2022-11-28"
+# GitHub supports a version for at least two years after the next one; the weekly
+# `check_github_api` run fails once this one is no longer listed.
+API_VERSION = "2026-03-10"
 # GitHub asks clients to wait at least a minute on a secondary limit without Retry-After.
 SECONDARY_LIMIT_DEFAULT_WAIT = 60
 # How GitHub words a secondary limit in the error message (current and older wording).
@@ -48,6 +50,10 @@ class GitHubClientError(GitHubError):
 class GitHubInvalidResponse(GitHubClientError):
     """A successful response whose body is not the JSON the client expects (not JSON, a
     missing field, a wrong type)."""
+
+
+class GitHubResponseTooLarge(GitHubClientError):
+    """A successful response above ``GITHUB_MAX_RESPONSE_BYTES``: unreadable, never retried."""
 
 
 class GitHubValidationError(GitHubClientError):

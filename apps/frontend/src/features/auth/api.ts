@@ -89,8 +89,8 @@ export function useDisconnectGitHub() {
   })
 }
 
-/** Deletes GitHub-derived data; the account and connection stay, so the dashboard falls
- * through to onboarding. */
+/** Deletes GitHub-derived data; the account and connection stay, so the user starts over at
+ * onboarding. */
 export function useDeleteGitHubData() {
   const queryClient = useQueryClient()
   const replace = useReplace()
@@ -100,11 +100,10 @@ export function useDeleteGitHubData() {
     onSuccess: async () => {
       const deleted = [{ queryKey: ['profile'] }, { queryKey: ['jobs'] }]
       await Promise.all(deleted.map((filters) => queryClient.cancelQueries(filters)))
-      // The sync status now has no last sync: the dashboard redirects to onboarding.
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: meQueryKey }),
-        queryClient.invalidateQueries({ queryKey: ['sync'] }),
-      ])
+      // The cached sync status still has a last sync, which would send onboarding back to the
+      // dashboard. Nothing on the account page observes it.
+      queryClient.removeQueries({ queryKey: ['sync', 'status'] })
+      await queryClient.invalidateQueries({ queryKey: meQueryKey })
       await replace('/onboarding')
       // No page observes them any more.
       for (const filters of deleted) queryClient.removeQueries(filters)

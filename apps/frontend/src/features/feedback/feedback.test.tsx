@@ -835,6 +835,8 @@ describe('your data', () => {
     const reset = vi.spyOn(queryClient, 'resetQueries')
     const user = userEvent.setup()
 
+    await screen.findByRole('heading', { name: /welcome/i })
+    await user.click(screen.getByRole('link', { name: 'Account' }))
     await user.click(await screen.findByRole('button', { name: 'Delete GitHub data' }))
     const dialog = await screen.findByRole('alertdialog')
     expect(dialog).toHaveTextContent(
@@ -854,7 +856,7 @@ describe('your data', () => {
 
   it('cancelling the account deletion deletes nothing', async () => {
     const fetchMock = mockFetch(WITH_RECOMMENDATION)
-    renderRoute('/app')
+    renderRoute('/app/account')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Delete account' }))
     const dialog = await screen.findByRole('alertdialog')
@@ -873,7 +875,7 @@ describe('your data', () => {
         return noContent()
       },
     })
-    const { router } = renderRoute('/app')
+    const { router } = renderRoute('/app/account')
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole('button', { name: 'Delete account' }))
@@ -890,7 +892,7 @@ describe('your data', () => {
 
   it('links to the privacy page', async () => {
     mockFetch(WITH_RECOMMENDATION)
-    renderRoute('/app')
+    renderRoute('/app/account')
     const section = await screen.findByRole('region', { name: 'Your data' })
     expect(within(section).getByRole('link', { name: /what we store/i })).toHaveAttribute(
       'href',
@@ -925,6 +927,7 @@ describe('privacy page', () => {
     expect(screen.getAllByText(/^Kept:/).length).toBeGreaterThanOrEqual(14)
     expect(screen.getByText('Kept: Until you delete your account.')).toBeInTheDocument()
     expect(screen.getByText(/address hash are removed/)).toBeInTheDocument()
+    expect(screen.getByText(/14 days without using the app, or for 90 days at most/)).toBeVisible()
     expect(screen.getByRole('heading', { name: 'How to delete it' })).toBeInTheDocument()
   })
 

@@ -14,7 +14,7 @@ import logging
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from datetime import datetime, timedelta
-from functools import cached_property
+from functools import cached_property, partial
 from typing import Any
 
 from django.conf import settings
@@ -30,12 +30,14 @@ from repositories.models import (
     RepositoryCandidate,
     UserRepository,
 )
+from repositories.queries import counted_for_profile
 from services.errors import PermanentJobError
 from services.github.client import GitHubClient, GitHubRepo
 from services.github.errors import GitHubValidationError
 from services.github.storage import (
     store_search_results,
 )
+from services.github.usage import recorded_usage
 from services.job_guard import heartbeat, job_write, merge_metadata, save_progress
 from services.jobs import DISCOVERY_STEPS
 from services.repositories.analysis import Outcome
@@ -92,7 +94,10 @@ class DiscoveryService:
             raise NotAnalyzed("No analyzed developer profile")
         self.profile = profile
         self.now = self._now or timezone.now()
-        with self._client_factory(self.user) as self.search_client:
+        with (
+            recorded_usage(self.job) as self.usage,
+            self._client_factory(self.user, usage=self.usage) as self.search_client,
+        ):
             for step in DISCOVERY_STEPS:
                 if self.job.steps.get(step) in FINISHED:
                     continue
@@ -250,7 +255,7 @@ class DiscoveryService:
         return analyze_batch(
             repo_ids,
             user=self.user,
-            client_factory=self._client_factory,
+            client_factory=partial(self._client_factory, usage=self.usage),
             check_cancelled=self._check_cancelled,
             now=self.now,
         )
@@ -345,11 +350,7 @@ class DiscoveryService:
                 "interest"
             )
         )
-        owned = Repository.objects.filter(
-            user_links__user=self.user,
-            user_links__relation=UserRepository.Relation.OWNER,
-            is_fork=False,
-        ).prefetch_related("topics")
+        owned = counted_for_profile(self.user).filter(is_fork=False).prefetch_related("topics")
         topics = tuple(tuple(t.topic for t in repo.topics.all()) for repo in owned)
         return DiscoveryInput(
             login=github_login(self.user),

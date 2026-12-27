@@ -36,7 +36,7 @@ export const SKILL_SOURCE_LABELS: Record<SkillSource, string> = {
   language: 'Repository language',
   topic: 'Repository topic',
   dependency: 'Dependency',
-  commit: 'Recent push',
+  commit: 'Push',
   pull_request: 'Merged pull request',
   repeated_contribution: 'Repeated contribution',
 }
@@ -56,7 +56,7 @@ export const INTEREST_SOURCE_LABELS: Record<
 const LABEL_PARTS: readonly [SkillSource, string][] = [
   ['repeated_contribution', 'repeated contributions'],
   ['pull_request', 'pull requests'],
-  ['commit', 'recent pushes'],
+  ['commit', 'pushes'],
   ['dependency', 'dependencies'],
   ['topic', 'topics'],
   ['readme', 'README'],

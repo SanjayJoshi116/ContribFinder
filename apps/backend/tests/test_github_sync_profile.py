@@ -7,6 +7,7 @@ import pytest
 import respx
 from django.test import override_settings
 
+from accounts.models import User
 from developers.models import DeveloperProfile
 from github.tasks import sync_github_profile
 from jobs.models import SyncJob
@@ -14,7 +15,7 @@ from repositories.models import Repository, RepositoryDependency, UserRepository
 from services.github.sync import GitHubSyncService, initial_steps
 from services.profiling.analysis import ProfileAnalysisError
 
-from .test_github_sync import API, SYNC, mock_github, repo_json
+from .test_github_sync import API, SYNC, mock_github, repo_json, tree_json, tree_url
 
 pytestmark = pytest.mark.django_db
 
@@ -35,10 +36,8 @@ def calls(path: str) -> int:
 
 
 def mock_manifests(router: respx.MockRouter, full_name: str, files: dict[str, str]) -> None:
-    router.get(f"{API}/repos/{full_name}/contents/").respond(
-        200,
-        json=[{"name": n, "type": "file", "size": len(t)} for n, t in files.items()]
-        + [{"name": "src", "type": "dir", "size": 0}],
+    router.get(tree_url(full_name)).respond(
+        200, json=tree_json({path: len(text) for path, text in files.items()})
     )
     for name, text in files.items():
         router.get(f"{API}/repos/{full_name}/contents/{name}").respond(200, text=text)
@@ -72,6 +71,14 @@ def mock_contributions(router: respx.MockRouter, prs: list[str], pushes: tuple[s
         router.get(f"{API}/repos/{name}/languages").respond(200, json={"Go": 100})
 
 
+def links(user: User) -> dict[str, tuple[int | None, int | None]]:
+    """Contributed repositories with their pull request and push counts."""
+    return {
+        link.repository.full_name: (link.merged_pr_count, link.push_count)
+        for link in UserRepository.objects.filter(user=user, relation="contributor")
+    }
+
+
 # --- dependencies ------------------------------------------------------------------------
 
 
@@ -97,7 +104,7 @@ def test_manifests_stored_per_repository(job, user) -> None:
 @respx.mock
 def test_forbidden_repository_skipped(job) -> None:
     mock_github(respx.mock, repos=[repo_json(1), repo_json(2)])
-    respx.mock.get(f"{API}/repos/octocat/r1/contents/").respond(403)
+    respx.mock.get(tree_url("octocat/r1")).respond(403)
     run(job)
     job.refresh_from_db()
     assert job.status == "RUNNING"  # the service does not finish jobs; the step is done
@@ -119,24 +126,29 @@ def test_manifest_cap_and_forks(job) -> None:
     # r1 < r2 < r3 by push date; r3 is a fork, so only r2 is read under a cap of 1.
     mock_github(respx.mock, repos=[repo_json(1), repo_json(2), repo_json(3, fork=True)])
     run(job)
-    assert calls("/repos/octocat/r2/contents/") == 1
-    assert calls("/repos/octocat/r1/contents/") == 0
-    assert calls("/repos/octocat/r3/contents/") == 0
+    assert calls("/repos/octocat/r2/git/trees/HEAD") == 1
+    assert calls("/repos/octocat/r1/git/trees/HEAD") == 0
+    assert calls("/repos/octocat/r3/git/trees/HEAD") == 0
     job.refresh_from_db()
     assert job.metadata["dependencies_capped"] is True
 
 
 @respx.mock
+@override_settings(CELERY_TASK_ALWAYS_EAGER=False)  # with a worker: a failed step is retried
 def test_retry_resumes_dependencies_without_refetching(job) -> None:
     mock_github(respx.mock, repos=[repo_json(1), repo_json(2)])
-    respx.mock.get(f"{API}/repos/octocat/r1/contents/").mock(
-        side_effect=[httpx.Response(502), httpx.Response(200, json=[])]
+    respx.mock.get(tree_url("octocat/r1")).mock(
+        side_effect=[
+            httpx.Response(502),
+            httpx.Response(502),
+            httpx.Response(200, json=tree_json({})),
+        ]
     )
     with pytest.raises(Exception, match="502"):
         run(job)
     run(job)
-    assert calls("/repos/octocat/r2/contents/") == 1  # r2 (pushed later) finished before
-    assert calls("/repos/octocat/r1/contents/") == 2
+    assert calls("/repos/octocat/r2/git/trees/HEAD") == 1  # r2 (pushed later) finished before
+    assert calls("/repos/octocat/r1/git/trees/HEAD") == 3  # failed, repeated, read by the retry
     assert calls("/users/octocat/repos") == 1
 
 
@@ -216,11 +228,13 @@ def test_search_422_skips_step_and_sync_completes(user) -> None:
 
 
 @respx.mock
+@override_settings(CELERY_TASK_ALWAYS_EAGER=False)  # with a worker: a failed step is retried
 def test_retry_resumes_contributions_without_refetching(job, user) -> None:
     mock_github(respx.mock, repos=[repo_json(1)])
     mock_contributions(respx.mock, prs=["a/one", "b/two", "b/two"])
     respx.mock.get(f"{API}/repos/a/one").mock(
         side_effect=[
+            httpx.Response(503),
             httpx.Response(503),
             httpx.Response(200, json=repo_json(9, owner="a", full_name="a/one")),
         ]

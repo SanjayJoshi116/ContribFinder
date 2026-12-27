@@ -117,7 +117,7 @@ class Report:
         }
 
 
-def _issues_from(
+def issues_from(
     issues: Mapping[int, list[IssueFeature]],
 ) -> Callable[[Sequence[int]], dict[int, list[IssueFeature]]]:
     return lambda ids: {i: issues[i] for i in ids if i in issues}
@@ -144,7 +144,7 @@ def evaluate(
             dev.candidates,
             spec.weights,
             params,
-            _issues_from(dev.issues),
+            issues_from(dev.issues),
             min_score=min_score,
             top_n=top_n,
         )

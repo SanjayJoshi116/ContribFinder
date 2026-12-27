@@ -46,9 +46,28 @@ class SyncJobSerializer(serializers.ModelSerializer[SyncJob]):
         return data
 
 
+class SyncCoverageSerializer(serializers.Serializer[dict[str, object]]):
+    """What the last completed sync read. ``repositories_truncated``: GitHub's list was cut off,
+    so the total is a minimum. Null counts: the step ended before it knew them."""
+
+    repositories_total = serializers.IntegerField()
+    repositories_read = serializers.IntegerField()
+    repositories_unreadable = serializers.IntegerField()
+    repositories_truncated = serializers.BooleanField()
+    manifests_total = serializers.IntegerField(allow_null=True)
+    manifests_read = serializers.IntegerField(allow_null=True)
+    contributed_total = serializers.IntegerField(allow_null=True)
+    contributed_read = serializers.IntegerField(allow_null=True)
+    unfinished_steps = serializers.ListField(child=serializers.CharField())
+
+
 class SyncStatusSerializer(serializers.Serializer[dict[str, object]]):
+    """``analysis``: the latest analysis that ran on its own, outside a sync."""
+
     job = SyncJobSerializer(allow_null=True)
+    analysis = SyncJobSerializer(allow_null=True)
     last_synced_at = serializers.DateTimeField(allow_null=True)
+    coverage = SyncCoverageSerializer(allow_null=True)
 
 
 class DataVersionsSerializer(serializers.Serializer[object]):

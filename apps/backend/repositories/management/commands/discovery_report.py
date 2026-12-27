@@ -1,11 +1,9 @@
 from argparse import ArgumentParser
-from datetime import timedelta
 from typing import Any
 
-from django.core.management.base import BaseCommand, CommandError
-from django.utils import timezone
+from django.core.management.base import BaseCommand
 
-from core.reports import write_json
+from core.reports import add_report_arguments, window_start, window_text, write_json
 from services.discovery import yield_report
 from services.discovery.yield_report import YieldReport, YieldRow
 
@@ -19,14 +17,11 @@ class Command(BaseCommand):
     )
 
     def add_arguments(self, parser: ArgumentParser) -> None:
-        parser.add_argument("--since", type=int, metavar="DAYS", help="Default: all time.")
-        parser.add_argument("--json", metavar="OUT", help="Also write the report here.")
+        add_report_arguments(parser)
 
     def handle(self, *args: Any, **options: Any) -> None:
         since_days = options["since"]
-        if since_days is not None and since_days < 1:
-            raise CommandError("--since must be at least 1 day.")
-        since = timezone.now() - timedelta(days=since_days) if since_days else None
+        since = window_start(since_days)
         report = yield_report.build(yield_report.load(since), since_days=since_days)
         self._print(report)
         if options["json"]:
@@ -35,7 +30,7 @@ class Command(BaseCommand):
             self.stdout.write(f"Report written to {out}")
 
     def _print(self, report: YieldReport) -> None:
-        window = f"last {report.since_days} days" if report.since_days else "all time"
+        window = window_text(report.since_days)
         self.stdout.write(
             f"Discovery search yield, {window}: {report.runs} finished runs, "
             f"{report.runs_without_search} without a search, "

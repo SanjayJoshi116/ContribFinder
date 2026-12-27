@@ -1,14 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { LogIn } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router'
 
 import { clearSignedInData } from '@/app/session'
 import { Loading } from '@/components/Loading'
-import { Button } from '@/components/ui/button'
 import { useMe } from '@/features/auth/api'
 import { authErrorMessage } from '@/features/auth/authErrors'
-import { keptPath, signInUrl } from '@/features/auth/returnPath'
+import { keptPath } from '@/features/auth/returnPath'
+import { SignInButton } from '@/features/auth/SignInButton'
 
 export function LandingPage() {
   const [params] = useSearchParams()
@@ -52,13 +51,12 @@ export function LandingPage() {
             {error}
           </p>
         )}
-        <Button asChild size="lg">
-          {/* Full-page navigation: the OAuth flow is a server redirect, not an XHR. */}
-          <a href={signInUrl(next)}>
-            <LogIn aria-hidden="true" />
-            Continue with GitHub
-          </a>
-        </Button>
+        <SignInButton next={next} />
+        <p className="text-sm">
+          <Link to="/sample" className="underline underline-offset-2">
+            See a sample
+          </Link>
+        </p>
         <p className="text-muted-foreground text-xs">
           We only read public GitHub data. You can disconnect and delete your data at any time.{' '}
           <Link to="/privacy" className="underline-offset-2 hover:underline">

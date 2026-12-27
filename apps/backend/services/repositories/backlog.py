@@ -7,6 +7,9 @@ still claim and finish, retries included: ``job_guard.lost_before``, the window 
 requeue uses too. A completed or failed analysis clears the stamp; recovering an
 abandoned claim never waits for it.
 
+Repositories that only idle or deactivated users have in their pool are marked STALE but not
+queued: once such a user signs in, the next run picks them, oldest first.
+
 A repository that gave up its name is queued when the name is released
 (``queue_released``), not an hour later by ``mark_stale`` and ``queue_batch``.
 """
@@ -26,6 +29,7 @@ from repositories.models import Lifecycle, Repository, RepositoryCandidate
 from services.github.oauth import has_app_credentials
 from services.github.retry import AUTH_INVALID
 from services.job_guard import lost_before
+from services.sessions import users_with_session
 
 from .lifecycle import IN_PROGRESS, abandoned_claims
 from .staleness import PART_FIELDS, stale_parts
@@ -69,6 +73,7 @@ def mark_stale(now: datetime) -> int:
 def queue_batch(now: datetime) -> list[tuple[int, Kind]]:
     """Pick and stamp the next batch of pooled repositories that are stale, still unanalyzed
     after the grace period, failed and due for a retry, or left mid-analysis by a dead worker.
+    Only an abandoned analysis is picked for a developer who cannot open the app: it repairs state.
     Returns ``(repository id, kind)``: a refresh of only the README or only the issues when
     that is all that is stale, else of every stale part."""
     grace = now - timedelta(minutes=settings.REPO_DISCOVERED_GRACE_MINUTES)
@@ -79,6 +84,13 @@ def queue_batch(now: datetime) -> list[tuple[int, Kind]]:
     # A failed refresh waits its delay; FAILED retries and dead-worker claims don't.
     refresh &= ~_refresh_failed(now)
     waiting = refresh | Q(lifecycle=Lifecycle.FAILED, lifecycle_changed_at__lt=retry)
+    waiting &= Q(
+        Exists(
+            RepositoryCandidate.objects.filter(
+                repository=OuterRef("pk"), developer__user__in=users_with_session(now)
+            )
+        )
+    )
     batch = _pick(
         (waiting & _not_queued(now)) | abandoned_claims(now),
         now,

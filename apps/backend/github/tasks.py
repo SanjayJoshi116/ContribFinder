@@ -13,7 +13,12 @@ from services.github.errors import GitHubRateLimited
 from services.github.oauth import OAuthError
 from services.github.retry import Retry, attempt_number, decide_retry
 from services.github.sync import GitHubSyncService
-from services.jobs import claim_job, run_tracked_job, start_discovery_after
+from services.jobs import (
+    analyze_waiting_choice,
+    claim_job,
+    run_tracked_job,
+    start_discovery_after,
+)
 
 __all__ = [
     "claim_job",
@@ -34,7 +39,13 @@ def _run(job: SyncJob) -> None:
 def sync_github_profile(self: Any, job_id: int) -> None:
     """Run a GitHub profile sync job. Takes only the job ID; never a credential. A completed
     sync starts repository discovery (Phase 4)."""
-    run_tracked_job(self, job_id, _run, on_completed=start_discovery_after)
+    run_tracked_job(
+        self,
+        job_id,
+        _run,
+        on_completed=start_discovery_after,
+        on_failed=analyze_waiting_choice,
+    )
 
 
 # First try plus retries of a queued revocation.

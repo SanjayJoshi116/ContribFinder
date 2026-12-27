@@ -5,7 +5,7 @@
 Fetches a signed-in user's public GitHub data (profile, profile README, owned repositories, languages, topics) into ContribFinder. Later profiling and matching stages read it locally instead of calling GitHub on every request.
 ## Requirements
 ### Requirement: GitHub profile ingestion
-A sync SHALL fetch the authenticated user's GitHub profile and store it: GitHub ID, username, display name, bio, company, location, blog/website, follower count, following count, public repository count and account creation date. Each sync SHALL overwrite values that changed on GitHub. The username and avatar URL shown for the signed-in user SHALL be updated from the same response, so a rename on GitHub is visible after the next sync without signing in again.
+A sync SHALL fetch the authenticated user's GitHub profile and store it: GitHub ID, username, display name, bio, avatar, public repository count and account creation date. Other profile values GitHub returns (such as company, location, website and follower counts) SHALL NOT be stored or returned by the API. Each sync SHALL overwrite values that changed on GitHub. The username and avatar URL shown for the signed-in user SHALL be updated from the same response, so a rename on GitHub is visible after the next sync without signing in again.
 
 #### Scenario: Profile stored after sync
 - **WHEN** a sync completes for a user whose GitHub profile has name "The Octocat", bio "Builds tools" and 12 public repositories
@@ -18,6 +18,10 @@ A sync SHALL fetch the authenticated user's GitHub profile and store it: GitHub 
 #### Scenario: Username renamed on GitHub
 - **WHEN** the user renamed their GitHub account from `octocat` to `octo-cat` and changed their avatar, and a new sync completes
 - **THEN** `GET /api/v1/auth/me` returns the username `octo-cat` and the new avatar URL
+
+#### Scenario: Unused values not stored
+- **WHEN** a user's GitHub profile has a company, a location and 50 followers, and a sync completes
+- **THEN** none of these values is stored, and `GET /api/v1/profile/github` does not contain them
 
 ### Requirement: Public repository ingestion
 A sync SHALL fetch the user's public repositories that they own. For each it SHALL store: GitHub ID, owner, name, full name, description, URL, default branch, stars, forks, open issue count, primary language, license, fork flag, archived flag, creation date, last update date and last push date. Each repository SHALL be stored once and linked to the user as owner. Repositories that GitHub no longer returns for the user SHALL be unlinked from the user on the next successful sync.
@@ -65,7 +69,7 @@ For each synced repository the system SHALL store the topics GitHub reports, rep
 - **THEN** the topics of the remaining repositories are stored and the sync completes
 
 ### Requirement: Profile README ingestion
-A sync SHALL look for the profile README in the repository named after the user's username, owned by the user. If it exists, the system SHALL store its raw content, unchanged except for the cleaning of "Stored GitHub text", and separately from any derived data. A missing profile README SHALL be recorded as absent and SHALL NOT fail the sync. A profile README that GitHub refuses to return for reasons other than a rate limit (a 403 that is not a rate limit, 451, or another non-retryable client error) SHALL record the README step as skipped, SHALL keep the previously stored README and its presence flag, and SHALL NOT fail the sync.
+A sync SHALL look for the profile README in the repository named after the user's username, owned by the user. If it exists, the system SHALL store its raw content, unchanged except for the cleaning of "Stored GitHub text" and the README size limit ("Response size limit"), and separately from any derived data. A missing profile README SHALL be recorded as absent and SHALL NOT fail the sync. A profile README that GitHub refuses to return for reasons other than a rate limit (a 403 that is not a rate limit, 451, or another non-retryable client error) SHALL record the README step as skipped, SHALL keep the previously stored README and its presence flag, and SHALL NOT fail the sync.
 
 #### Scenario: Profile README present
 - **WHEN** the repository `octocat/octocat` has a README containing "## Skills\nPython"
@@ -82,6 +86,10 @@ A sync SHALL look for the profile README in the repository named after the user'
 #### Scenario: Profile README blocked
 - **WHEN** the README request for `octocat/octocat` is answered with 451, and a README was stored by an earlier sync
 - **THEN** the README step reports "skipped", the earlier README and its presence flag are kept, and the sync completes
+
+#### Scenario: Very large profile README
+- **WHEN** the profile README is 5 MB and the README limit is 200 KB
+- **THEN** its first 200 KB are stored, the profile is marked as having a README, and the sync completes
 
 ### Requirement: Complete paginated results
 The system SHALL retrieve every page of paginated GitHub list responses, up to a configured page limit per request sequence. It SHALL NOT silently truncate results below that limit.
@@ -110,23 +118,31 @@ The system SHALL respect GitHub's primary and secondary rate limits. A 403 or 42
 - **THEN** the job moves to RETRYING and resumes no earlier than the reset time
 
 #### Scenario: Wait exceeds maximum
-- **WHEN** the required wait exceeds the configured maximum retry delay
+- **WHEN** a request of the profile or repositories step needs a wait above the configured maximum retry delay
 - **THEN** the job moves to FAILED with error code `github_rate_limited`
 
 #### Scenario: Forbidden without rate-limit signals
 - **WHEN** GitHub answers with 403, requests remaining, no `Retry-After`, and a message that does not mention a rate limit
 - **THEN** the request counts as forbidden
 
+#### Scenario: Wait exceeds maximum in an optional step
+- **WHEN** a contributions request needs a wait above the configured maximum retry delay
+- **THEN** the step is skipped as described in "Optional sync steps" and the job completes
+
 ### Requirement: Transient failure handling
-The system SHALL retry timeouts, connection errors and GitHub 5xx responses with exponential backoff, up to a configured number of attempts. After the attempts are used up, the job SHALL fail with a safe error code. Completed steps SHALL NOT be re-fetched on retry.
+The system SHALL repeat a request once, after a short pause, when it times out, loses its connection or gets a GitHub 5xx response without a `Retry-After` header. The repeat SHALL NOT use one of the job's attempts and SHALL also happen when no worker is configured. When the repeat fails too, the system SHALL retry the job with exponential backoff, up to a configured number of attempts. A rate-limited request SHALL NOT be repeated this way. After the attempts are used up, the job SHALL fail with a safe error code, unless the failing step is optional ("Optional sync steps"). Completed steps SHALL NOT be re-fetched on retry.
 
 #### Scenario: Temporary GitHub outage
-- **WHEN** the repositories request returns 502 once and then succeeds
+- **WHEN** the repositories request returns 502 twice and succeeds in the job's next attempt
 - **THEN** the job retries after a backoff delay and completes, with the attempt count reflecting the retry
 
 #### Scenario: Persistent failure
-- **WHEN** GitHub keeps returning 503 for every attempt
+- **WHEN** GitHub keeps returning 503 to the repositories request for every attempt
 - **THEN** the job moves to FAILED with error code `github_unavailable` after the configured number of attempts
+
+#### Scenario: Single failed request
+- **WHEN** one languages request times out and its repeat succeeds
+- **THEN** the sync continues without moving to RETRYING, and its attempt count does not change
 
 ### Requirement: Conditional requests
 The system SHALL send conditional requests (ETag) for resources it has fetched before. A `304 Not Modified` response SHALL reuse the previously stored data and SHALL NOT be treated as an error. A `304` SHALL keep the stored response usable for another full cache lifetime, so an unchanged resource keeps getting conditional requests. The stored responses only save requests. When they cannot be read or written (for example the cache server is unreachable), the request SHALL be sent without a condition and its result used. The request and the job SHALL NOT fail because of the cache. After such an error the process SHALL skip the stored responses for a configured backoff, so later requests do not each wait for the cache to time out.
@@ -175,14 +191,14 @@ Sync SHALL authenticate to GitHub with the user's stored token. The token SHALL 
 - **THEN** the link is not followed, no request carrying the token is sent there, and the request fails as a client error
 
 ### Requirement: Dependency manifest ingestion
-A sync SHALL read root-level dependency manifests for the user's most recently pushed owned non-fork repositories, up to a configured number of repositories (default 30). The supported manifests are requirements.txt, pyproject.toml, package.json, go.mod, Cargo.toml, pom.xml, build.gradle and build.gradle.kts. For each repository the system SHALL store the dependency names found per ecosystem and manifest, replacing the previous set on each sync. Raw manifest contents SHALL NOT be stored. Manifests larger than a configured size SHALL be skipped. An empty repository, a repository without supported manifests, or a manifest that cannot be fetched (not found or forbidden) SHALL be skipped without failing the sync. A manifest that cannot be parsed, including one nested too deeply to parse, SHALL contribute no dependencies and SHALL NOT fail the sync or any other job that reads it. Rate limits and transient failures SHALL be handled as for other sync requests, and a retried sync SHALL NOT re-read repositories it already finished.
+A sync SHALL read dependency manifests, at the root and in folders below it, for the user's most recently pushed owned non-fork repositories, up to a configured number of repositories (default 30). The supported manifests are requirements.txt, pyproject.toml, package.json, go.mod, Cargo.toml, pom.xml, build.gradle and build.gradle.kts. For each repository it SHALL read at most a configured number of manifests (default 8), those closest to the root first. Manifests inside configured excluded folders (vendored, generated, example, test, template and documentation folders, and folders whose name starts with a dot) SHALL NOT be read. When GitHub cannot list the whole repository, the sync SHALL read the root manifests only. For each repository the system SHALL store the dependency names found per ecosystem and manifest, replacing the previous set whenever it reads the repository. A repository that was not pushed to since a sync last read it completely SHALL NOT be read again until its dependencies are older than the configured age of dependency data (`REPO_STALE_AFTER`, default 7 days); it SHALL count as read. Dependencies read by anything that reads the root only SHALL NOT count as a complete read. Raw manifest contents SHALL NOT be stored. Manifests larger than a configured size SHALL be skipped. An empty repository, a repository without supported manifests, or a manifest that cannot be fetched (not found or forbidden) SHALL be skipped without failing the sync. A manifest that cannot be parsed, including one nested too deeply to parse, SHALL contribute no dependencies and SHALL NOT fail the sync or any other job that reads it. Rate limits and transient failures SHALL be handled as for other sync requests, and a retried sync SHALL NOT re-read repositories it already finished.
 
 #### Scenario: Manifests stored
 - **WHEN** an owned repository has package.json with dependencies `react` and `vite` at its root
 - **THEN** the repository's stored dependencies are `react` and `vite` for the npm ecosystem from package.json
 
 #### Scenario: Repository without manifests
-- **WHEN** an owned repository has no supported manifest at its root
+- **WHEN** an owned repository has no supported manifest outside excluded folders
 - **THEN** it has no stored dependencies and the sync completes
 
 #### Scenario: Repository cap
@@ -197,12 +213,36 @@ A sync SHALL read root-level dependency manifests for the user's most recently p
 - **WHEN** an owned repository's package.json nests arrays 100000 levels deep and its requirements.txt lists `django`
 - **THEN** the repository's stored dependencies are `django` from requirements.txt only, and the sync completes
 
+#### Scenario: Monorepo
+- **WHEN** an owned repository has `apps/backend/pyproject.toml` listing `django` and `apps/frontend/package.json` listing `react`, and nothing at its root
+- **THEN** its stored dependencies are `django` from `apps/backend/pyproject.toml` and `react` from `apps/frontend/package.json`
+
+#### Scenario: Excluded folders
+- **WHEN** a repository has manifests in `examples/celery/`, `node_modules/left-pad/` and `tests/project/`
+- **THEN** none of them is read
+
+#### Scenario: Many manifests
+- **WHEN** a repository has 1 manifest at its root and 20 in folders below, and the limit is 8
+- **THEN** the root manifest and the 7 closest to the root are read
+
+#### Scenario: Repository too large to list
+- **WHEN** GitHub reports that the file list of a repository is truncated
+- **THEN** the manifests at its root are read and the sync completes
+
+#### Scenario: Nothing pushed since the last sync
+- **WHEN** a sync read a repository yesterday, and the next sync finds no newer push
+- **THEN** no request is made for its files and its stored dependencies stay
+
+#### Scenario: Pushed since the last sync
+- **WHEN** a repository was pushed to after a sync read it
+- **THEN** the next sync reads its manifests again
+
 ### Requirement: External contribution ingestion
 A sync SHALL collect the user's public contributions to repositories they do not own:
 - merged pull requests authored by the user, up to a configured number;
-- public push activity in the recent public events GitHub provides.
+- public push activity in the public events GitHub provides (the past 30 days).
 
-For the contributed repositories with the most contributions, up to a configured number (default 20), the system SHALL store repository metadata, languages and topics as for owned repositories. It SHALL link them to the user as contributor with the number of merged pull requests and pushes observed, and the time of the latest one. Contributor links that are no longer observed SHALL be removed on the next successful sync; a link to a repository that is still observed but cannot be read this time (forbidden, unreadable) SHALL be kept with its previous counts. Contributions observed under two names of one repository (renamed or transferred) SHALL be counted together. Private activity SHALL NOT be requested. If GitHub rejects the contribution search for the user as invalid, the step SHALL be recorded as skipped and the sync SHALL complete. A contributed repository that was renamed or transferred on GitHub SHALL be followed to its current name and stored under it; a repository that cannot be read (not found, forbidden or another non-retryable client error) SHALL be skipped without failing the sync.
+For the contributed repositories with the most contributions, up to a configured number (default 20), the system SHALL store repository metadata, languages and topics as for owned repositories. It SHALL link them to the user as contributor with the number of merged pull requests and pushes observed, and the time of the latest one. A stored contributor link SHALL outlive GitHub's listing: a link with pushes SHALL be kept when the pushes are no longer listed, and a link with only pull requests SHALL be kept when the search or the list of repositories was cut off by a limit. A link with only pull requests that a complete search no longer finds SHALL be removed. A stored push count SHALL NOT decrease, and counts from different syncs SHALL NOT be added up. Each sync SHALL check whether kept repositories whose stored metadata is older than the configured age (`REPO_STALE_AFTER`, default 12 hours) still exist publicly, up to a configured number and longest unchecked first, and SHALL remove the link of a repository that is gone, private or now owned by the user. A link to a repository that is still observed but cannot be read this time (forbidden, unreadable) SHALL be kept with its previous counts. Contributions observed under two names of one repository (renamed or transferred) SHALL be counted together. Private activity SHALL NOT be requested. If GitHub rejects the contribution search for the user as invalid, the step SHALL be recorded as skipped and the sync SHALL complete. A contributed repository that was renamed or transferred on GitHub SHALL be followed to its current name and stored under it; a repository that cannot be read (not found, forbidden or another non-retryable client error) SHALL be skipped without failing the sync.
 
 #### Scenario: Merged pull requests recorded
 - **WHEN** the user has 3 merged pull requests to `pallets/flask` and 1 to `psf/requests`
@@ -232,6 +272,26 @@ For the contributed repositories with the most contributions, up to a configured
 - **WHEN** the user has 3 merged pull requests to `old-org/proj` and 2 pushes to `new-org/proj`, which GitHub resolves to the same repository
 - **THEN** one contributor link is stored with 3 merged pull requests and 2 pushes
 
+#### Scenario: Push no longer listed
+- **WHEN** a sync stored 2 pushes to `org/tool`, and a sync 40 days later finds no event for it
+- **THEN** the link to `org/tool` still has 2 pushes and the time of the latest one
+
+#### Scenario: Overlapping pushes
+- **WHEN** one sync sees 3 pushes to `org/tool` and the next sees the same 3 and 1 new one
+- **THEN** the link has 4 pushes
+
+#### Scenario: Pull requests gone after a complete search
+- **WHEN** a link has only pull requests and a complete search no longer returns any for that repository
+- **THEN** the link is removed
+
+#### Scenario: Kept repository deleted
+- **WHEN** a kept repository answers 404 when it is checked
+- **THEN** its contributor link is removed and it no longer provides evidence
+
+#### Scenario: Kept repository read recently
+- **WHEN** a kept repository was read an hour ago
+- **THEN** the sync makes no request for it and keeps the link
+
 ### Requirement: Stored GitHub text
 Every text value the system receives from GitHub (raw file contents such as READMEs, and every string in a JSON response: names, descriptions, topics, labels, issue titles and bodies, profile fields) SHALL be storable before anything stores it: NUL characters SHALL be removed, and unpaired UTF-16 surrogates (for example from a `\ud800` escape in JSON) SHALL be replaced by U+FFFD. Every other character SHALL be kept unchanged. Text that needed this cleaning SHALL NOT fail the request, the sync, the discovery search or the repository analysis that received it.
 
@@ -250,3 +310,77 @@ Every text value the system receives from GitHub (raw file contents such as READ
 #### Scenario: Ordinary text unchanged
 - **WHEN** a README holds emoji, accented letters and characters outside the Basic Multilingual Plane
 - **THEN** it is stored exactly as received
+
+### Requirement: Response size limit
+The system SHALL stop reading a GitHub response once its decoded body exceeds a configured size (default 10 MB). A README above the configured README size (default 200 KB) SHALL be cut at that size and used. Any other response above the limit SHALL count as unreadable: it SHALL be handled as another non-retryable client error for that resource and SHALL NOT be retried.
+
+#### Scenario: Oversized response for one repository
+- **WHEN** the languages response of one of the user's repositories exceeds the limit
+- **THEN** that repository keeps its previous languages and is recorded as skipped, and the sync completes
+
+#### Scenario: Compressed body
+- **WHEN** a response is small on the wire but unpacks to more than the limit
+- **THEN** reading stops at the limit
+
+### Requirement: Contribution sources fail separately
+A sync SHALL read merged pull requests and public pushes independently. When the public events cannot be read for a lasting reason (not found, forbidden or another non-retryable client error), the sync SHALL still store the contributions found through pull requests, and SHALL keep the push counts and push-only links stored before. When the pull request search is refused for such a reason, the step SHALL be recorded as skipped and the previous links SHALL be kept. Neither SHALL fail the sync. A rejected token and a rate limit SHALL be handled as for other sync requests.
+
+#### Scenario: Events forbidden
+- **WHEN** the public events answer 403 without rate-limit signals, and the user has 2 merged pull requests to `pallets/flask`
+- **THEN** `pallets/flask` is linked with 2 merged pull requests and the sync completes
+
+#### Scenario: Known pushes kept
+- **WHEN** the public events answer 404 and an earlier sync linked `org/tool` with 3 pushes and no pull request
+- **THEN** the link to `org/tool` keeps its 3 pushes
+
+#### Scenario: Search forbidden
+- **WHEN** the pull request search answers 403 without rate-limit signals
+- **THEN** the contributions step is skipped, the previous contributor links are kept, and the sync completes
+
+### Requirement: Optional sync steps
+The languages, dependencies and contributions steps SHALL be optional. When a GitHub failure other than a rejected token would end the job during one of them (the attempts are used up, the required wait exceeds the maximum, or the error is not retryable), the system SHALL record the step as skipped together with the error code, SHALL skip the remaining optional steps without sending further GitHub requests, and SHALL run the analysis on the stored data. Data already stored for those steps, by this sync or an earlier one, SHALL be kept. A failure of the profile or repositories step, a rejected token and an internal error SHALL still fail the job.
+
+#### Scenario: Rate limited during languages
+- **WHEN** a new user's sync stored 40 repositories, read the languages of 25, and then meets a rate limit whose wait exceeds the maximum
+- **THEN** the languages, dependencies and contributions steps are skipped, no further GitHub request is sent, and the user has a profile built from the 40 repositories and the 25 language breakdowns
+
+#### Scenario: Earlier data kept
+- **WHEN** the contributions step cannot finish and an earlier sync linked `pallets/flask` as contributed
+- **THEN** the link is kept and still counts for the profile
+
+#### Scenario: Token rejected in an optional step
+- **WHEN** GitHub answers a manifest request with 401 and no newer token exists
+- **THEN** the job moves to FAILED with error code `github_auth_invalid` and no analysis runs
+
+### Requirement: Unreadable manifests recorded
+A repository whose manifests cannot be read during a sync SHALL keep its previous dependencies and SHALL be recorded in the job metadata as skipped, as for languages.
+
+#### Scenario: Blocked repository contents
+- **WHEN** the file listing of one repository answers 451
+- **THEN** its stored dependencies are kept, the job metadata lists it as skipped for dependencies, and the sync completes
+
+### Requirement: GitHub usage recorded per job
+Each sync, discovery and keyword search job SHALL record how many GitHub requests it sent, how many were conditional and how many were answered as unchanged, how many were repeated, how many were refused by a rate limit, and the lowest remaining quota GitHub reported per kind of limit. Numbers of several attempts SHALL add up, and a failed job SHALL record them too. Recording SHALL send no additional request and SHALL NOT change the outcome of a job. The record SHALL contain no token, user name, repository name or request path, and SHALL NOT be returned by the API.
+
+#### Scenario: Completed sync
+- **WHEN** a sync sends 120 requests, 80 of them conditional, and GitHub answers 60 with 304
+- **THEN** its job records 120 requests, 80 conditional and 60 unchanged
+
+#### Scenario: Two attempts
+- **WHEN** a sync sends 30 requests, is retried after a rate limit, and sends 90 more
+- **THEN** its job records 120 requests and 1 rate-limited request
+
+#### Scenario: Parallel analysis
+- **WHEN** a discovery job analyzes repositories in 4 threads
+- **THEN** the requests of all threads are in the job's numbers
+
+### Requirement: GitHub usage report
+An operator command SHALL report, for all time or the last N days, the recorded GitHub usage per job type: number of jobs, typical and highest request counts, the share of conditional requests answered as unchanged for the user's own and the shared response cache, repeated and rate-limited requests, and the lowest remaining quota. It SHALL print aggregates only, SHALL count jobs without recorded usage separately, and SHALL change no data.
+
+#### Scenario: Report over finished jobs
+- **WHEN** the operator runs the report after 3 syncs with 100, 200 and 300 requests
+- **THEN** it shows 3 syncs with a median of 200 and a maximum of 300 requests
+
+#### Scenario: Nothing recorded
+- **WHEN** no job has recorded usage
+- **THEN** the report says so and ends successfully

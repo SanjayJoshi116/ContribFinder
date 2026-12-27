@@ -56,6 +56,12 @@ def test_open_issues_normalized(client) -> None:
 
 
 @respx.mock
+def test_assignee_of_the_older_api_version_still_counts(client) -> None:
+    respx.get(ISSUES).respond(200, json=[issue_payload(1, assignee={"login": "x"}, assignees=[])])
+    assert client.list_open_issues("encode/httpx").issues[0].has_assignee
+
+
+@respx.mock
 def test_pull_requests_are_dropped(client) -> None:
     respx.get(ISSUES).respond(200, json=[issue_payload(1), pull_request(2), issue_payload(3)])
     assert [i.number for i in client.list_open_issues("encode/httpx").issues] == [1, 3]

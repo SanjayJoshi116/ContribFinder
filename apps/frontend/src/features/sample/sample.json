@@ -1,0 +1,273 @@
+{
+  "developer": {
+    "description": "Intermediate Python web developer: Django and DRF APIs on PostgreSQL, some Celery; wants backend web projects.",
+    "skills": [
+      "Python",
+      "Django",
+      "Django REST Framework",
+      "PostgreSQL",
+      "pytest",
+      "Celery",
+      "JavaScript",
+      "Redis"
+    ]
+  },
+  "matches": [
+    {
+      "name": "django-formkit",
+      "description": "Reusable form widgets and validation helpers for Django projects",
+      "match_label": "strong",
+      "technologies": [
+        {
+          "slug": "django",
+          "name": "Django",
+          "category": "framework",
+          "matched": true
+        },
+        {
+          "slug": "python",
+          "name": "Python",
+          "category": "language",
+          "matched": true
+        },
+        {
+          "slug": "html",
+          "name": "HTML",
+          "category": "language",
+          "matched": false
+        }
+      ],
+      "reasons": [
+        {
+          "type": "skill",
+          "text": "Shares Python and Django with your profile"
+        },
+        {
+          "type": "language",
+          "text": "Written mainly in Python, one of your strongest languages"
+        },
+        {
+          "type": "interest",
+          "text": "Matches your interest in web development (topic \"web\")"
+        },
+        {
+          "type": "activity",
+          "text": "Recently active: last push 3 days ago, 60 commits in 90 days, 20 merged pull requests in 90 days"
+        },
+        {
+          "type": "framework",
+          "text": "Uses Django, which appears in 6 of your repositories"
+        },
+        {
+          "type": "difficulty",
+          "text": "1 issue looks intermediate-level (estimated)"
+        },
+        {
+          "type": "openness",
+          "text": "Has a contributing guide, good first issue labels and issue templates"
+        },
+        {
+          "type": "issue_availability",
+          "text": "2 open issues mention technologies you use, including 1 bug fix issue"
+        }
+      ],
+      "activity_label": "recently_active"
+    },
+    {
+      "name": "drf-filters",
+      "description": "Declarative filtering backends for Django REST framework APIs",
+      "match_label": "strong",
+      "technologies": [
+        {
+          "slug": "django",
+          "name": "Django",
+          "category": "framework",
+          "matched": true
+        },
+        {
+          "slug": "django-rest-framework",
+          "name": "Django REST Framework",
+          "category": "framework",
+          "matched": true
+        },
+        {
+          "slug": "python",
+          "name": "Python",
+          "category": "language",
+          "matched": true
+        }
+      ],
+      "reasons": [
+        {
+          "type": "skill",
+          "text": "Shares Python, Django and Django REST Framework with your profile"
+        },
+        {
+          "type": "language",
+          "text": "Written mainly in Python, one of your strongest languages"
+        },
+        {
+          "type": "interest",
+          "text": "Matches your interest in web development (topic \"api\")"
+        },
+        {
+          "type": "framework",
+          "text": "Uses Django and Django REST Framework; Django appears in 6 of your repositories"
+        },
+        {
+          "type": "activity",
+          "text": "Moderately active: last push 25 days ago, 15 commits in 90 days, 4 merged pull requests in 90 days"
+        },
+        {
+          "type": "difficulty",
+          "text": "1 issue looks intermediate-level (estimated)"
+        },
+        {
+          "type": "openness",
+          "text": "Has a contributing guide"
+        },
+        {
+          "type": "issue_availability",
+          "text": "1 open issue mentions technologies you use, including 1 feature issue"
+        }
+      ],
+      "activity_label": "moderately_active"
+    },
+    {
+      "name": "pyfmt-cli",
+      "description": "Opinionated command-line formatter for Python source files",
+      "match_label": "strong",
+      "technologies": [
+        {
+          "slug": "pytest",
+          "name": "pytest",
+          "category": "library",
+          "matched": true
+        },
+        {
+          "slug": "python",
+          "name": "Python",
+          "category": "language",
+          "matched": true
+        }
+      ],
+      "reasons": [
+        {
+          "type": "skill",
+          "text": "Shares Python and pytest with your profile"
+        },
+        {
+          "type": "language",
+          "text": "Written mainly in Python, one of your strongest languages"
+        },
+        {
+          "type": "activity",
+          "text": "Recently active: last push 3 days ago, 60 commits in 90 days, 20 merged pull requests in 90 days"
+        },
+        {
+          "type": "interest",
+          "text": "Matches your interest in developer tooling (topic \"cli\")"
+        },
+        {
+          "type": "difficulty",
+          "text": "1 issue looks beginner-level (estimated)"
+        },
+        {
+          "type": "openness",
+          "text": "Has a contributing guide and good first issue labels"
+        },
+        {
+          "type": "issue_availability",
+          "text": "1 open issue mentions technologies you use, including 1 documentation issue"
+        }
+      ],
+      "activity_label": "recently_active"
+    },
+    {
+      "name": "airflow-providers-x",
+      "description": "Extra Apache Airflow operators and hooks for data pipelines",
+      "match_label": "good",
+      "technologies": [
+        {
+          "slug": "airflow",
+          "name": "Apache Airflow",
+          "category": "tool",
+          "matched": false
+        },
+        {
+          "slug": "python",
+          "name": "Python",
+          "category": "language",
+          "matched": true
+        }
+      ],
+      "reasons": [
+        {
+          "type": "skill",
+          "text": "Shares Python with your profile"
+        },
+        {
+          "type": "language",
+          "text": "Written mainly in Python, one of your strongest languages"
+        },
+        {
+          "type": "activity",
+          "text": "Recently active: last push 3 days ago, 60 commits in 90 days, 20 merged pull requests in 90 days"
+        },
+        {
+          "type": "difficulty",
+          "text": "1 issue looks intermediate-level (estimated)"
+        },
+        {
+          "type": "openness",
+          "text": "Has a contributing guide and help wanted labels"
+        },
+        {
+          "type": "issue_availability",
+          "text": "1 open issue mentions technologies you use, including 1 feature issue"
+        }
+      ],
+      "activity_label": "recently_active"
+    },
+    {
+      "name": "express-rate-limit-x",
+      "description": "Rate limiting middleware for Express servers",
+      "match_label": "partial",
+      "technologies": [
+        {
+          "slug": "express",
+          "name": "Express",
+          "category": "framework",
+          "matched": false
+        },
+        {
+          "slug": "javascript",
+          "name": "JavaScript",
+          "category": "language",
+          "matched": true
+        },
+        {
+          "slug": "nodejs",
+          "name": "Node.js",
+          "category": "framework",
+          "matched": false
+        }
+      ],
+      "reasons": [
+        {
+          "type": "activity",
+          "text": "Moderately active: last push 25 days ago, 15 commits in 90 days, 4 merged pull requests in 90 days"
+        },
+        {
+          "type": "language",
+          "text": "Written mainly in JavaScript, a language you have touched"
+        },
+        {
+          "type": "skill",
+          "text": "Shares JavaScript with your profile"
+        }
+      ],
+      "activity_label": "moderately_active"
+    }
+  ]
+}

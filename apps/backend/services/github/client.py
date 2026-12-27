@@ -10,9 +10,11 @@ JSON. The ETag cache only saves requests: when it errors, requests go out uncond
 from __future__ import annotations
 
 import base64
+import codecs
 import functools
 import hashlib
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -37,11 +39,14 @@ from .errors import (
     GitHubGone,
     GitHubInvalidResponse,
     GitHubNotFound,
+    GitHubRateLimited,
+    GitHubResponseTooLarge,
     GitHubTransientError,
     error_for_response,
 )
 from .oauth import has_app_credentials
 from .text import parse_json, storable
+from .usage import GitHubUsage
 
 logger = logging.getLogger(__name__)
 _cache_backoff = Backoff("GITHUB_CACHE_BACKOFF_SECONDS", "GitHub response cache", logger)
@@ -49,12 +54,16 @@ _cache_backoff = Backoff("GITHUB_CACHE_BACKOFF_SECONDS", "GitHub response cache"
 JSON = "application/vnd.github+json"
 RAW = "application/vnd.github.raw+json"
 PER_PAGE = 100
-# GitHub serves at most 3 pages (300 events, ~90 days) of a user's public events.
+# GitHub serves at most 3 pages (300 events of the past 30 days) of a user's public events.
 EVENTS_MAX_PAGES = 3
 LABELS_MAX_PAGES = 3
 REDIRECTS = (301, 302, 307, 308)
 # Renames and transfers redirect once; more hops than this is a loop.
 MAX_REDIRECTS = 3
+SYMLINK_MODE = "120000"  # of a git tree entry
+# Read past a README limit, so that what is left after dropping a character cut in half (at most
+# 3 bytes) is still above the limit and callers see that the README was longer.
+CUT_MARGIN = 4
 # ETag cache scope for public repository data, shared by every client (Phase 4).
 PUBLIC_SCOPE = "public"
 
@@ -70,12 +79,7 @@ class GitHubUser:
     login: str
     name: str
     bio: str
-    company: str
-    location: str
-    blog: str
     avatar_url: str
-    followers: int
-    following: int
     public_repos: int
     created_at: datetime | None
 
@@ -86,12 +90,7 @@ class GitHubUser:
             login=str(data["login"]),
             name=data.get("name") or "",
             bio=data.get("bio") or "",
-            company=data.get("company") or "",
-            location=data.get("location") or "",
-            blog=data.get("blog") or "",
             avatar_url=data.get("avatar_url") or "",
-            followers=int(data.get("followers") or 0),
-            following=int(data.get("following") or 0),
             public_repos=int(data.get("public_repos") or 0),
             created_at=parse_dt(data.get("created_at")),
         )
@@ -149,6 +148,14 @@ class ContentEntry:
 
     name: str
     type: str  # "file", "dir", "symlink" or "submodule"
+    size: int
+
+
+@dataclass(frozen=True)
+class RepositoryFile:
+    """A regular file anywhere in a repository."""
+
+    path: str
     size: int
 
 
@@ -289,6 +296,7 @@ class GitHubClient:
         self._token = token
         # Set by ``for_user``: whose token to renew when GitHub refuses it (``_get``).
         self._user_id: int | None = None
+        self._usage = GitHubUsage()  # nobody reads it unless ``for_user`` was given a shared one
         self._scope = cache_scope
         # (user pk, cache generation) for a client writing to its user's own cache scope: set by
         # ``for_user``, checked after every cache write (``_still_current``, SVC-16).
@@ -300,16 +308,21 @@ class GitHubClient:
         )
 
     @classmethod
-    def for_user(cls, user: User, *, cache_scope: str | None = None) -> GitHubClient:
+    def for_user(
+        cls, user: User, *, cache_scope: str | None = None, usage: GitHubUsage | None = None
+    ) -> GitHubClient:
         """Build a client with the user's token, renewed when it is about to expire. Raises
         GitHubAuthError if the user has no connected GitHub account or must sign in again.
 
         ``cache_scope`` defaults to the user; pass ``PUBLIC_SCOPE`` for public repository
-        endpoints so their ETags are shared with other users and the app client."""
+        endpoints so their ETags are shared with other users and the app client. ``usage`` counts
+        the requests of every client it is given to."""
         credential = usable_credential(user.pk)
         own_scope = str(user.pk)
         client = cls(credential.token, cache_scope=cache_scope or own_scope)
         client._user_id = user.pk
+        if usage is not None:
+            client._usage = usage
         if client._scope == own_scope:
             client._owner = (user.pk, credential.cache_generation)
         return client
@@ -355,10 +368,7 @@ class GitHubClient:
 
     @_parses_response
     def get_profile_readme(self, login: str) -> str | None:
-        try:
-            return self._get(f"/repos/{login}/{login}/readme", accept=RAW).content
-        except GitHubNotFound:
-            return None
+        return self.get_readme(f"{login}/{login}")
 
     @_parses_response
     def get_repository(self, full_name: str) -> GitHubRepo:
@@ -386,6 +396,22 @@ class GitHubClient:
         return [
             ContentEntry(str(e.get("name", "")), str(e.get("type", "")), int(e.get("size") or 0))
             for e in data
+        ]
+
+    @_parses_response
+    def list_files(self, full_name: str) -> list[RepositoryFile] | None:
+        """Every regular file of the default branch (no symlinks or submodules), or None when
+        GitHub cut the list off."""
+        try:
+            data = self._get(f"/repos/{full_name}/git/trees/HEAD?recursive=1").json()
+        except GitHubConflict:
+            return []  # an empty repository
+        if data.get("truncated"):
+            return None
+        return [
+            RepositoryFile(str(entry["path"]), int(entry.get("size") or 0))
+            for entry in data["tree"]
+            if entry.get("type") == "blob" and entry.get("mode") != SYMLINK_MODE
         ]
 
     @_parses_response
@@ -438,8 +464,14 @@ class GitHubClient:
 
     @_parses_response
     def get_readme(self, full_name: str) -> str | None:
+        """The raw README, None without one. A README above ``REPO_README_MAX_BYTES`` comes cut
+        a few bytes past that size: callers store only the limit."""
         try:
-            return self._get(f"/repos/{full_name}/readme", accept=RAW).content
+            return self._get(
+                f"/repos/{full_name}/readme",
+                accept=RAW,
+                cut=settings.REPO_README_MAX_BYTES + CUT_MARGIN,
+            ).content
         except GitHubNotFound:
             return None
 
@@ -533,6 +565,11 @@ class GitHubClient:
             return None
         return parse_dt(data.get("published_at") or data.get("created_at"))
 
+    @_parses_response
+    def list_api_versions(self) -> list[str]:
+        """The REST API versions GitHub supports."""
+        return [str(version) for version in self._get("/versions").json()]
+
     # --- transport ------------------------------------------------------------
 
     def _paginate(
@@ -559,25 +596,30 @@ class GitHubClient:
             url = _link(response.link, "next")
         return Page(items=items, truncated=False)
 
-    def _cache_key(self, url: str, accept: str) -> str:
-        digest = hashlib.sha256(f"{accept} {url}".encode()).hexdigest()
+    def _cache_key(self, url: str, accept: str, cut: int | None) -> str:
+        # A body cut at one size is never reused after the limit changes, nor a body of one API
+        # version for another.
+        parts = f"{API_VERSION} {accept} {url}" + ("" if cut is None else f" {cut}")
+        digest = hashlib.sha256(parts.encode()).hexdigest()
         return f"github:etag:{self._scope}:{digest}"
 
-    def _get(self, url: str, *, accept: str = JSON) -> _Response:
-        key = self._cache_key(url, accept)
+    def _get(self, url: str, *, accept: str = JSON, cut: int | None = None) -> _Response:
+        """GET ``url``. With ``cut``, a body above that many bytes is cut there; without, one
+        above ``GITHUB_MAX_RESPONSE_BYTES`` raises ``GitHubResponseTooLarge``."""
+        key = self._cache_key(url, accept, cut)
         cached: dict[str, Any] | None = _cached(cache.get, key)
         headers = {"Accept": accept, "Authorization": self._auth}
         if cached:
             headers["If-None-Match"] = cached["etag"]
 
         path = httpx.URL(url).path
-        response = self._send(url, headers, path)
+        response = self._send(url, headers, path, cut)
         if response.status_code == 401 and self._user_id is not None:
             # Another job may have renewed the token, which ends the old one: ask once more
             # with the current one. Raises GitHubAuthError when there is no other.
             self._token = usable_credential(self._user_id, refused=self._token).token
             self._auth = headers["Authorization"] = f"Bearer {self._token}"
-            response = self._send(url, headers, path)
+            response = self._send(url, headers, path, cut)
 
         if response.status_code == 304 and cached:
             # Confirmed unchanged: keep the entry for another lifetime.
@@ -599,7 +641,10 @@ class GitHubClient:
                 if not self._still_current():
                     _cached(cache.delete, key)
             return result
-        raise error_for_response(response, path)
+        error = error_for_response(response, path)
+        if isinstance(error, GitHubRateLimited):
+            self._usage.count("rate_limited")
+        raise error
 
     def _still_current(self) -> bool:
         """Whether no GitHub data deletion happened since ``for_user`` built this client. Read
@@ -621,18 +666,45 @@ class GitHubClient:
             return False
         return current == generation
 
-    def _send(self, url: str, headers: dict[str, str], path: str) -> httpx.Response:
+    def _send(
+        self, url: str, headers: dict[str, str], path: str, cut: int | None
+    ) -> httpx.Response:
+        """GET ``url``, sent once more after a short pause when it failed in transport or got a
+        5xx: a single hiccup must not cost the job an attempt. Not when GitHub named a wait
+        (``Retry-After``); a rate limit is never repeated."""
+        try:
+            response = self._follow(url, headers, path, cut)
+        except GitHubTransientError:
+            pass
+        else:
+            if response.status_code < 500 or "Retry-After" in response.headers:
+                return response
+        self._usage.count("repeats")
+        time.sleep(settings.GITHUB_RETRY_PAUSE_SECONDS)
+        return self._follow(url, headers, path, cut)
+
+    def _follow(
+        self, url: str, headers: dict[str, str], path: str, cut: int | None
+    ) -> httpx.Response:
         """GET ``url``, following redirects (renamed or transferred repositories) up to
         ``MAX_REDIRECTS`` hops, and only to the API's own origin: the Authorization header
         goes with them."""
         target: httpx.URL | str = url
+        cache_kind = "shared" if self._scope == PUBLIC_SCOPE else "own"
         for _ in range(MAX_REDIRECTS + 1):
+            self._usage.count("requests")
+            if "If-None-Match" in headers:
+                self._usage.count(f"{cache_kind}_conditional")
             try:
-                response = self._http.get(target, headers=headers)
+                with self._http.stream("GET", target, headers=headers) as streamed:
+                    response = _read(streamed, path, cut)
             except httpx.InvalidURL:
                 raise GitHubClientError(f"GET {path}: invalid URL") from None
             except httpx.HTTPError as exc:  # transport and decoding errors
                 raise GitHubTransientError(f"GET {path}: {type(exc).__name__}") from None
+            self._usage.saw_quota(response.headers)
+            if response.status_code == 304:
+                self._usage.count(f"{cache_kind}_unchanged")
             if response.status_code not in REDIRECTS:
                 return response
             location = response.headers.get("Location")
@@ -643,6 +715,29 @@ class GitHubClient:
             if not _api_origin(target):
                 raise GitHubClientError(f"GET {path}: redirect points outside the GitHub API")
         raise GitHubClientError(f"GET {path}: too many redirects")
+
+
+def _read(streamed: httpx.Response, path: str, cut: int | None) -> httpx.Response:
+    """``streamed`` with its body read up to the limit, counted in decoded bytes: a small
+    compressed body cannot unpack without bound. A longer body is cut (a README, an error
+    answer) or raises ``GitHubResponseTooLarge``."""
+    limit = settings.GITHUB_MAX_RESPONSE_BYTES if cut is None else cut
+    body = bytearray()
+    for chunk in streamed.iter_bytes():
+        body += chunk
+        if len(body) > limit:
+            if cut is None and streamed.status_code == 200:
+                raise GitHubResponseTooLarge(f"GET {path}: response above {limit} bytes")
+            # Without final=True the decoder drops a character cut in half at the end.
+            decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+            body = bytearray(decoder.decode(bytes(body[:limit])).encode())
+            break
+    headers = httpx.Headers(streamed.headers)
+    for name in ("Content-Encoding", "Content-Length", "Transfer-Encoding"):
+        headers.pop(name, None)  # of the body on the wire; this one is decoded
+    return httpx.Response(
+        streamed.status_code, headers=headers, content=bytes(body), request=streamed.request
+    )
 
 
 def _cached(call: Callable[..., Any], *args: Any) -> Any:

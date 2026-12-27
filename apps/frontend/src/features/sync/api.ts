@@ -12,8 +12,8 @@ export const repositoriesKey = ['profile', 'repositories'] as const
 
 export const POLL_INTERVAL_MS = 2000
 
-/** Latest sync job and last successful sync. Polls while a job is in progress; a newly
- * finished sync asks for the data versions (which refetch the areas it changed) and the
+/** Latest sync, latest analysis on its own and last successful sync. Polls while one of the jobs
+ * is in progress; a newly finished one asks for the data versions (which refetch the areas it changed) and the
  * discovery and generation statuses (['jobs']), since it starts a new discovery run. */
 export function useSyncStatus() {
   const queryClient = useQueryClient()
@@ -27,7 +27,8 @@ export function useSyncStatus() {
         ]),
       ),
     staleTime: 0,
-    refetchInterval: (query) => (isActive(query.state.data?.job) ? POLL_INTERVAL_MS : false),
+    refetchInterval: ({ state: { data } }) =>
+      isActive(data?.job) || isActive(data?.analysis) ? POLL_INTERVAL_MS : false,
   })
 }
 
@@ -41,7 +42,9 @@ export function useStartSync() {
       await queryClient.cancelQueries({ queryKey: syncStatusKey })
       queryClient.setQueryData<SyncStatus>(syncStatusKey, (previous) => ({
         job,
+        analysis: previous?.analysis ?? null,
         last_synced_at: previous?.last_synced_at ?? null,
+        coverage: previous?.coverage ?? null,
       }))
     },
   })
@@ -82,5 +85,35 @@ export function useRepositories(enabled = true) {
       return { ...first, next: null, results }
     },
     enabled,
+  })
+}
+
+/** Replaces the set of own repositories that do not count for the profile. */
+export function useLeaveOutRepositories() {
+  const queryClient = useQueryClient()
+  return useMutation<unknown, ApiError, number[]>({
+    mutationFn: (ids) =>
+      apiFetch('/profile/repositories/excluded', { method: 'PUT', json: { repository_ids: ids } }),
+    onSuccess: async (_data, ids) => {
+      // A list fetched before the save would bring the old marks back.
+      await queryClient.cancelQueries({ queryKey: repositoriesKey })
+      queryClient.setQueryData<RepositoryPage>(
+        repositoriesKey,
+        (page) =>
+          page && {
+            ...page,
+            results: page.results.map((repo) => ({
+              ...repo,
+              counts_for_profile: !ids.includes(repo.id),
+            })),
+          },
+      )
+      // The save started an analysis: the status follows it to its end.
+      void queryClient.invalidateQueries({ queryKey: syncStatusKey })
+    },
+    onError: (error) => {
+      // Refused: a running sync dropped a repository the list still shows.
+      if (error.status === 400) void queryClient.invalidateQueries({ queryKey: repositoriesKey })
+    },
   })
 }

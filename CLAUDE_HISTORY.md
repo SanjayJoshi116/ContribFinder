@@ -2121,6 +2121,37 @@ Five OpenSpec changes in one release; API additions only, no ranking change.
 - Carry-over: `expiring-github-tokens` stays open (tasks 1.1 and 5.3): token answer, refused
   refresh and revocation are not yet checked with a test app whose tokens expire.
 
+**Steadier GitHub syncs, repository choice, account and sample pages**  v0.12.83
+
+Twelve OpenSpec changes in one release. OpenAPI `2.0.0`, path unchanged. No scoring change; how a
+profile is built changes, which the benchmark cannot judge.
+- `github-request-resilience`: one repeat in `GitHubClient`, streamed bodies with a limit, public
+  events and pull request search fail on their own.
+- `partial-profile-syncs`: optional steps, `coverage` in the sync status, no cooldown after a sync
+  that was cut short (`sync.cut_short`).
+- `lasting-contributions`: links outlive the events; counts take the maximum; kept repositories are
+  re-checked by GitHub ID when their metadata is stale.
+- `nested-manifests`: recursive tree, at most 8 files per repository, own repositories only;
+  `Repository.manifests_read_at` skips unchanged ones (migration `repositories.0012`).
+- `choose-profile-repositories`: `UserRepository.counts_for_profile` (`repositories.0011`),
+  `services/profiling/choice.py`, `analysis` in the sync status.
+- `github-usage-report`: `services/github/usage.py`, `metadata.github_usage`, command.
+- `github-api-version-2026`: `API_VERSION`, part of the ETag cache key; `check_github_api` and its
+  weekly workflow.
+- `trim-github-profile`: five columns dropped (`github.0004`; going back restores empty columns).
+- `account-page`, `session-renewal` (`services/sessions.py`; background work reads a renewed session
+  as a sign-in), `idle-repository-refreshes`, `sample-page` (`services/evaluation/sample.py`).
+- Reviews before commit: `/simplify` (batch 80), `/code-review` (batch 81, all fixed),
+  `/security-review` (no findings).
+- Carry-over: when this entry was written the test suites, the browser tests and the migrations had
+  not been run on this code, by the owner's decision; lint, types and schema checks passed.
+- Update 2026-12-27: ten of the twelve changes are archived. The real sync, discovery and
+  disconnect on the new API version were done. `nested-manifests` was compared on the owner's
+  account: `numpy` and `openapi` correct, `jquery` and `bootstrap` wrong (a copied plugin's
+  `package.json`), accepted as a known limit. `lasting-contributions` was accepted on its tests, the
+  account has no pushes to other repositories. Still open: README screenshots (`account-page` 3.2)
+  and the first workflow run after the merge (`github-api-version-2026` 2.3, 3.3).
+
 
 **Post-MVP**: personalized or feedback-based ranking, notifications, contribution tracking,
 contribution plans, similar repositories, observability dashboards (Sentry, Prometheus, Grafana).
@@ -2138,4 +2169,4 @@ series: bootstrap intervals (0.12.19), feedback report (0.12.20), label calibrat
 (0.12.21), dismiss reasons (0.12.23), setup readiness (0.12.24), discovery yield report (0.12.25), post-analysis pool cleanup (0.12.26),
 data versions (0.12.27), new seeds stored inactive (0.12.28),
 rank constraint (0.12.29, T-12), Content Security Policy (0.12.30), JSON report writer (0.12.33, T-14), dependency audit (0.12.34), labeled-issue fetch
-(0.12.35), released-name refresh (0.12.36), route-level id validation (0.12.37), browser tests on the production build (0.12.38), config review fixes (0.12.39), core review fixes (0.12.40), accounts review fixes (0.12.41), github review fixes (0.12.42), e2e seed review fixes (0.12.43), services review fixes (0.12.44), GitHub services review fixes (0.12.45), API client review fixes (0.12.46), auth review fixes (0.12.47), jobs review fixes (0.12.48), developers review fixes (0.12.49), repositories review fixes (0.12.50), issues review fixes (0.12.51), recommendations review fixes (0.12.52), feedback review fixes (0.12.53), profiling review fixes (0.12.54), app review fixes (0.12.55), routes review fixes (0.12.56), issue detail review fixes (0.12.57), e2e config review fixes (0.12.58), scripts review fixes (0.12.59), CI review fixes (0.12.60), public-release preparation (0.12.61), services/repositories review fixes (0.12.62), services/issues review fixes (0.12.63), services/discovery review fixes (0.12.64), services/matching review fixes (0.12.65), services/ranking review fixes (0.12.66), services/evaluation review fixes (0.12.67), recommendations view review fixes (0.12.68), fix-diff review of 0.12.66–0.12.68 (0.12.69), feedback interface review fixes (0.12.70), profile page review fixes (0.12.71), pipeline progress review fixes (0.12.72), shared components review fixes (0.12.73), root config review fixes (0.12.74; the full review sweep complete), fix-diff review of 0.12.70–0.12.74 (0.12.75), cache generation for data deletion (0.12.76), migration round trip (0.12.78), task dispatch and failure logs (0.12.79), feedback ids and signal enum (0.12.80), keyword search and the `accounts` P1 and P2 ideas (0.12.82).
+(0.12.35), released-name refresh (0.12.36), route-level id validation (0.12.37), browser tests on the production build (0.12.38), config review fixes (0.12.39), core review fixes (0.12.40), accounts review fixes (0.12.41), github review fixes (0.12.42), e2e seed review fixes (0.12.43), services review fixes (0.12.44), GitHub services review fixes (0.12.45), API client review fixes (0.12.46), auth review fixes (0.12.47), jobs review fixes (0.12.48), developers review fixes (0.12.49), repositories review fixes (0.12.50), issues review fixes (0.12.51), recommendations review fixes (0.12.52), feedback review fixes (0.12.53), profiling review fixes (0.12.54), app review fixes (0.12.55), routes review fixes (0.12.56), issue detail review fixes (0.12.57), e2e config review fixes (0.12.58), scripts review fixes (0.12.59), CI review fixes (0.12.60), public-release preparation (0.12.61), services/repositories review fixes (0.12.62), services/issues review fixes (0.12.63), services/discovery review fixes (0.12.64), services/matching review fixes (0.12.65), services/ranking review fixes (0.12.66), services/evaluation review fixes (0.12.67), recommendations view review fixes (0.12.68), fix-diff review of 0.12.66–0.12.68 (0.12.69), feedback interface review fixes (0.12.70), profile page review fixes (0.12.71), pipeline progress review fixes (0.12.72), shared components review fixes (0.12.73), root config review fixes (0.12.74; the full review sweep complete), fix-diff review of 0.12.70–0.12.74 (0.12.75), cache generation for data deletion (0.12.76), migration round trip (0.12.78), task dispatch and failure logs (0.12.79), feedback ids and signal enum (0.12.80), keyword search and the `accounts` P1 and P2 ideas (0.12.82), the `github` P1 and P2 ideas and the rest of `accounts` (0.12.83).

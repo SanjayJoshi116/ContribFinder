@@ -168,7 +168,7 @@ The system SHALL record, per repository, when its metadata, README, community fi
 - **THEN** the periodic task marks it STALE with only issues stale
 
 ### Requirement: Background refresh
-A periodic background task SHALL refresh, in batches of a configured size (default 50), the repositories that are in at least one developer's pool and are STALE, DISCOVERED and not analyzed within the configured grace period (default 10 minutes), or FAILED and due for retry. A refresh SHALL fetch only the data types that are stale when it runs, also when it was queued for particular data types, and SHALL use conditional requests. Repositories in no pool SHALL NOT be refreshed. Refreshing SHALL NOT block any HTTP request.
+A periodic background task SHALL refresh, in batches of a configured size (default 50), the repositories that are in at least one developer's pool and are STALE, DISCOVERED and not analyzed within the configured grace period (default 10 minutes), or FAILED and due for retry. A refresh SHALL fetch only the data types that are stale when it runs, also when it was queued for particular data types, and SHALL use conditional requests. Repositories in no pool SHALL NOT be refreshed. The task SHALL also leave out repositories that are only in pools of developers whose user is deactivated or cannot have a session (the rule of the recommendation freshness run); they SHALL still be marked stale, so the task can refresh them again once such a user signs in. This SHALL NOT hold back the recovery of an analysis abandoned by a dead worker or the refresh of a released name. Refreshing SHALL NOT block any HTTP request.
 
 A repository queued for a refresh SHALL NOT be queued again while that refresh can still run: until the configured stale-job time plus the maximum retry delay has passed since it was queued or since its refresh last scheduled a retry, or until an analysis completes or fails it. A refresh whose task could not be sent SHALL NOT count as queued. Overlapping background runs SHALL NOT queue the same repository twice. The recovery of an analysis abandoned by a dead worker SHALL NOT wait for this. A refresh that finds nothing stale on a repository that is not STALE (another analysis refreshed it after it was queued) SHALL change nothing, not even the time of the last transition.
 
@@ -247,6 +247,22 @@ A refresh that ends without being retried and without marking the repository FAI
 #### Scenario: Refresh task not sent
 - **WHEN** the background run picks three repositories and the broker refuses the second task
 - **THEN** the first and third repositories count as queued, the second does not, and the next background run can queue it
+
+#### Scenario: Only idle developers
+- **WHEN** a STALE repository is only in the pools of developers who last signed in longer ago than the session lifetime or are deactivated
+- **THEN** the background task does not refresh it, and it stays STALE
+
+#### Scenario: Shared with an active developer
+- **WHEN** a STALE repository is in the pool of an idle developer and of one who signed in yesterday
+- **THEN** the background task refreshes it
+
+#### Scenario: Idle developer returns
+- **WHEN** an idle developer signs in again
+- **THEN** the next background runs refresh the stale repositories of their pool
+
+#### Scenario: Abandoned analysis in an idle pool
+- **WHEN** a dead worker left a repository mid-analysis and only idle developers have it in their pool
+- **THEN** the background task still recovers it
 
 ### Requirement: Credentials for shared repository data
 Analysis during a developer's discovery run SHALL use that developer's token. Background refresh SHALL NOT use any user's token: it SHALL authenticate with the application's OAuth client credentials and request public data only. If client credentials are not configured, background refresh SHALL do nothing and log a warning. Neither tokens nor the client secret SHALL appear in repository records, task arguments, error messages or logs.

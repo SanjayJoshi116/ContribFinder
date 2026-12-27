@@ -10,6 +10,7 @@ never log it.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from functools import partial
 from itertools import zip_longest
 
 from django.conf import settings
@@ -35,6 +36,7 @@ from services.errors import JobCancelled, PermanentJobError
 from services.github.client import GitHubClient, GitHubRepo
 from services.github.errors import GitHubValidationError
 from services.github.storage import store_search_results
+from services.github.usage import recorded_usage
 from services.job_guard import heartbeat, job_write, merge_metadata, save_progress
 from services.jobs import KEYWORD_SEARCH_STEPS
 from services.locks import lock_developer
@@ -65,16 +67,17 @@ class KeywordSearchService:
             raise JobCancelled()
         self.search = search
         self.now = timezone.now()
-        for step in KEYWORD_SEARCH_STEPS:
-            if self.job.steps.get(step) == Step.DONE:
-                continue
-            self._set_step(step, Step.RUNNING)
-            try:
-                getattr(self, f"_step_{step}")()
-            except Exception:
-                self._set_step(step, Step.FAILED)
-                raise
-            self._set_step(step, Step.DONE)
+        with recorded_usage(self.job) as self.usage:
+            for step in KEYWORD_SEARCH_STEPS:
+                if self.job.steps.get(step) == Step.DONE:
+                    continue
+                self._set_step(step, Step.RUNNING)
+                try:
+                    getattr(self, f"_step_{step}")()
+                except Exception:
+                    self._set_step(step, Step.FAILED)
+                    raise
+                self._set_step(step, Step.DONE)
 
     # --- steps ------------------------------------------------------------------------
 
@@ -88,7 +91,7 @@ class KeywordSearchService:
             cfg=QueryConfig.from_settings(),
         )
         pages: list[list[GitHubRepo]] = []
-        with GitHubClient.for_user(self.user) as client:
+        with GitHubClient.for_user(self.user, usage=self.usage) as client:
             for query in queries:
                 heartbeat(self.job)
                 try:
@@ -124,7 +127,7 @@ class KeywordSearchService:
         for _ in analyze_batch(
             todo,
             user=self.user,
-            client_factory=GitHubClient.for_user,
+            client_factory=partial(GitHubClient.for_user, usage=self.usage),
             check_cancelled=lambda: heartbeat(self.job),
             now=self.now,
         ):

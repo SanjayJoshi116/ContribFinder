@@ -63,7 +63,11 @@ export function MatchSummary({
   repository,
   technologies,
   reasons,
-}: Pick<Recommendation, 'repository' | 'technologies' | 'reasons'>) {
+}: {
+  repository: Pick<Recommendation['repository'], 'description'>
+  technologies: Recommendation['technologies']
+  reasons: readonly { type: string; text: string }[]
+}) {
   return (
     <>
       {repository.description && <p className="text-sm">{repository.description}</p>}

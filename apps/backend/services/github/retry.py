@@ -4,6 +4,8 @@ import random
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from django.conf import settings
+
 from services.errors import INTERNAL_ERROR, PermanentJobError
 
 from .errors import (
@@ -61,3 +63,16 @@ def decide_retry(
     if isinstance(error, GitHubError):
         return Fail("github_error")
     return Fail(INTERNAL_ERROR)
+
+
+def decide_for_job(error: Exception, attempts: int) -> Retry | Fail:
+    """``decide_retry`` with the configured limits of tracked jobs, for the job runner and for a
+    step that must know whether its error would end the job."""
+    return decide_retry(
+        error,
+        attempt_number(
+            attempts, settings.SYNC_MAX_ATTEMPTS, eager=settings.CELERY_TASK_ALWAYS_EAGER
+        ),
+        max_attempts=settings.SYNC_MAX_ATTEMPTS,
+        max_delay=settings.GITHUB_MAX_RETRY_DELAY,
+    )

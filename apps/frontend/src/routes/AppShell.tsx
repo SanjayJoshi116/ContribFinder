@@ -8,8 +8,6 @@ import { Loaded } from '@/components/Loaded'
 import { Loading } from '@/components/Loading'
 import { Button } from '@/components/ui/button'
 import { useSignedInUser } from '@/features/auth/api'
-import { DataSection } from '@/features/auth/DataSection'
-import { DisconnectSection } from '@/features/auth/DisconnectSection'
 import { SignInAgain } from '@/features/auth/SignInAgain'
 import { DiscoveryCard } from '@/features/discovery/DiscoveryCard'
 import { useDeveloperProfile, useInterests, useSkills } from '@/features/profile/api'
@@ -17,7 +15,7 @@ import { InterestList } from '@/features/profile/InterestList'
 import { SkillGroups } from '@/features/profile/SkillGroups'
 import { RecommendationList } from '@/features/recommendations/RecommendationList'
 import { useGitHubProfile, useRepositories, useStartSync, useSyncStatus } from '@/features/sync/api'
-import { failureMessage, needsSignIn, startErrorText } from '@/features/sync/messages'
+import { coverageText, failureMessage, needsSignIn, startErrorText } from '@/features/sync/messages'
 import { STAGE_TEXT, usePipelineStage } from '@/features/sync/pipeline'
 import { RepositoryList } from '@/features/sync/RepositoryList'
 
@@ -58,6 +56,12 @@ export function AppShell() {
   // A stalled sync does not block a new one: starting replaces it (worker_lost).
   const syncing = isActive(job) && !isStalled(job)
   const lastFailure = job && job.status === 'FAILED' ? failureMessage(job) : null
+  // Until a later sync, which analyzes too.
+  const { analysis } = status.data
+  const analysisFailed =
+    analysis?.status === 'FAILED' &&
+    Date.parse(analysis.created_at) > Date.parse(status.data.last_synced_at!)
+  const gaps = coverageText(status.data.coverage)
   const signIn = lastFailure?.needsSignIn || (start.isError && needsSignIn(start.error.code))
   const name = profile.data?.name || me.display_name || me.github_username || 'there'
 
@@ -84,6 +88,7 @@ export function AppShell() {
             </span>
           )}
         </div>
+        {gaps && <p className="text-muted-foreground text-sm">{gaps}</p>}
         {start.isError && (
           <p role="status" className="text-muted-foreground text-sm">
             {startErrorText(start.error, start.submittedAt)}
@@ -92,6 +97,11 @@ export function AppShell() {
         {lastFailure && (
           <p role="alert" className="text-destructive text-sm">
             Last refresh failed: {lastFailure.text}
+          </p>
+        )}
+        {analysisFailed && (
+          <p role="alert" className="text-destructive text-sm">
+            Your profile could not be updated. Press Refresh to try again.
           </p>
         )}
         {signIn && <SignInAgain />}
@@ -162,10 +172,6 @@ export function AppShell() {
           {(data) => <RepositoryList repositories={data.results} />}
         </Loaded>
       </section>
-
-      <DataSection />
-
-      <DisconnectSection />
     </>
   )
 }

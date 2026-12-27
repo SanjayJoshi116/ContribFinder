@@ -16,10 +16,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, NamedTuple
 
-from django.db.models.functions import Coalesce
-
-from jobs.models import SyncJob
 from services.evaluation.metrics import PLACES
+from services.jobs import DISCOVERY, finished_jobs
 
 from .queries import SOURCE_BY_STRATEGY
 
@@ -139,14 +137,9 @@ class Run(NamedTuple):
 
 
 def load(since: datetime | None) -> list[Run]:
-    """Every finished discovery run in the window (by start, or creation for a run that never
-    started). One query, reading three JSON keys (never the rest of the metadata); active runs
-    are left out."""
-    jobs = SyncJob.objects.filter(
-        job_type=SyncJob.JobType.REPOSITORY_DISCOVERY, status__in=SyncJob.TERMINAL_STATUSES
-    ).order_by()
-    if since is not None:
-        jobs = jobs.alias(window=Coalesce("started_at", "created_at")).filter(window__gte=since)
+    """Every finished discovery run in the window. One query, reading three JSON keys (never the
+    rest of the metadata)."""
+    jobs = finished_jobs([DISCOVERY], since)
     rows = jobs.values_list(
         "metadata__query_yield", "metadata__queries_done__0", "metadata__queries_skipped__0"
     )

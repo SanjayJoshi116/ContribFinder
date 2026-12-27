@@ -7,7 +7,9 @@ from rest_framework.views import APIView
 from core.authentication import current_user
 from core.serializers import error_responses
 from services.data_versions import versions
+from services.github.sync import coverage
 from services.jobs import (
+    ANALYSIS,
     SYNC,
     GitHubNotConnected,
     SyncCooldown,
@@ -59,10 +61,18 @@ class SyncStatusView(APIView):
     def get(self, request: Request) -> Response:
         user = current_user(request)
         job = SyncJob.objects.filter(user=user, job_type=SYNC).order_by("-created_at").first()
+        analysis = (
+            SyncJob.objects.filter(user=user, job_type=ANALYSIS).order_by("-created_at").first()
+        )
         done = last_completed(user)
         return Response(
             SyncStatusSerializer(
-                {"job": job, "last_synced_at": done.completed_at if done else None}
+                {
+                    "job": job,
+                    "analysis": analysis,
+                    "last_synced_at": done.completed_at if done else None,
+                    "coverage": coverage(done) if done else None,
+                }
             ).data
         )
 

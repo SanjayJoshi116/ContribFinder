@@ -27,14 +27,13 @@ from recommendations.models import Recommendation, ScoringConfig
 from repositories.models import Lifecycle, RepositoryCandidate
 from services.jobs import RECOMMENDATIONS, start_recommendations
 from services.repositories.staleness import PART_FIELDS
+from services.sessions import users_with_session
 
 
 def due_profiles(user: User | None = None) -> list[DeveloperProfile]:
-    """Profiles whose recommendations are out of date, of ``user`` or of everyone. Only active
-    users who signed in within the session lifetime: a session ends that long after its sign-in
-    (``GitHubCallbackView``), so nobody else has a valid one or can see the result. The sign-in
+    """Profiles whose recommendations are out of date, of ``user`` or of everyone. Only users
+    who can have a session (``services.sessions``): nobody else can see the result. The sign-in
     checks its user again (``services.accounts``)."""
-    can_have_session = timezone.now() - timedelta(seconds=settings.SESSION_COOKIE_AGE)
     completed = SyncJob.objects.filter(
         user=OuterRef("user"),
         job_type=RECOMMENDATIONS,
@@ -89,8 +88,7 @@ def due_profiles(user: User | None = None) -> list[DeveloperProfile]:
     profiles = (
         DeveloperProfile.objects.filter(
             Exists(candidates) | Exists(recommendations),
-            user__is_active=True,
-            user__last_login__gte=can_have_session,
+            user__in=users_with_session(timezone.now()),
         )
         # Aliases, not annotations: used only here, each correlated subquery runs once per
         # profile. GREATEST ignores NULLs (no pool or data time); analyzed_at is never NULL.
