@@ -2,7 +2,7 @@
 
 Gap analysis from 2026-10-20 (v0.12.4), with later rounds added 2026-10-21 to 2026-10-27
 (v0.12.7–v0.12.35), 2026-11-03 (v0.12.54, v0.12.57)
-and 2026-12-25 (v0.12.81, §19 and the module ideas). Nothing here is planned yet: each idea needs an
+and 2026-12-25 to 2026-12-28 (v0.12.81–v0.12.84, §19 and the module ideas). Nothing here is planned yet: each idea needs an
 OpenSpec change before work starts. Ranking-visible items (marked †) must win on the selection benchmark and not regress on
 a fresh holdout. Since 2026-10-28 they no longer wait for K-1 (judging real developers is
 optional; `Bug_Backlog.md`).
@@ -29,16 +29,16 @@ Open ideas only, in suggested order within each cell. † = changes what users a
 Not ranked yet: acting on the discovery yield report† (§12, needs runs), intervals on the
 feedback-report shares (§4, needs traffic), dismiss reasons against grades (§4, needs real-developer grades),
 label bands† (§4), time decay on skill evidence† (§1), pooling bias (§3), accessibility and
-observability (§5), interface revamp (§18, owner request; design direction first), contribution
-history ("GitHub").
+observability (§5), interface revamp (§18, owner request; design direction first), what is left of
+the `github` module ("GitHub").
 
 ## Modules
 
-Every module of the project, as of 2026-12-26 (v0.12.83).
+Every module of the project, as of 2026-12-28 (v0.12.84).
 The numbered sections (§) are grouped by topic. Ideas found by exploring one module are listed
 after the tables, as P1 to P3: P1 = a gap in what the app does or promises today, P2 = clear value
 for users or operation, P3 = a larger bet or a small extra. ✅ = explored, and its P1 and P2 ideas
-shipped (details at the end of "Shipped"). So far explored: `accounts` ✅ and `github` ✅.
+shipped (details at the end of "Shipped"). So far explored: `accounts` ✅, `github` ✅ and `jobs` ✅.
 
 **Backend apps** (`apps/backend/`)
 
@@ -46,7 +46,7 @@ shipped (details at the end of "Shipped"). So far explored: `accounts` ✅ and `
 |---|---|
 | `accounts` ✅ | users, sign-in and session, audit events, data deletion endpoints |
 | `github` ✅ | GitHub account and profile, sync task |
-| `jobs` | tracked background jobs, sync status, data versions, job recovery |
+| `jobs` ✅ | tracked background jobs, sync status, data versions, job recovery |
 | `developers` | developer profile, skills, interests and their evidence |
 | `repositories` | shared repository data, candidate pool, discovery |
 | `issues` | shared issues and their analysis, recommended issues |
@@ -115,9 +115,11 @@ Round 6 (2026-10-22), from the `performance-cleanup` review and `/simplify` pass
 
 ## GitHub
 
-What is left of the `github` module, whose P1 and P2 ideas shipped in v0.12.83 (see "Shipped"). All
-P3. † = changes what users are recommended. The benchmark cannot judge that one: it starts from
-finished skills, so profiles of a few real accounts are compared before and after by a person.
+What is left of the `github` module, whose first P1 and P2 ideas shipped in v0.12.83 (see
+"Shipped"). Reviewed against the code on 2026-12-28: "Contribution history" was replaced by the two
+smaller ideas, shipped in v0.12.84 (why: "Module `github`"). † = changes what users are recommended. The benchmark
+cannot judge that one: it starts from finished skills, so profiles of a few real accounts are
+compared before and after by a person.
 
 Measured on 2026-12-27 (`github_usage_report`, one real account, nothing cached): a sync of 14
 repositories sent 52 requests in 40 s, the discovery after it 206 in 89 s for 39 repositories. That
@@ -131,21 +133,23 @@ dropped for that reason:
 
 Still open:
 
-- **Look at what a pull request touched†.** A merged pull request counts for the project's main
-  languages and topics: a documentation fix in a Rust project becomes Rust evidence, with one of
-  the highest weights. The changed file names show the real language. One request per pull request,
-  so only the newest few per repository. Needs a map from file extensions to languages, and
-  languages stored per contribution.
-- **Contribution history** (noted 2026-12-27; "contribution tracking" in `features.txt`). The app
-  shows no list of what the user contributed to other projects. The sync finds their merged pull
-  requests but stores only totals per repository (`UserRepository`, relation `contributor`: merged
-  pull requests, pushes, last contribution; at most `GITHUB_CONTRIB_MAX_REPOS` repositories, 20 by
-  default). Two steps, each its own change:
-  - a read-only "Your contributions" list from those rows: no new GitHub request and no new
-    model, one paginated endpoint. It must say when the list was cut off;
-  - a row per pull request (title, number, link, merge date), which the search already returns and
-    the sync drops. Needs a table, deletion with the GitHub data and a line on the privacy page.
-    It could then show which recommended projects led to a merged pull request.
+- **P3: Look at what a pull request touched†.** A merged pull request counts for every language with
+  a share of 10% or more in the project, and for its topics: a documentation fix in a Rust project
+  becomes Rust evidence with a weight of 0.9, and three of them add the highest weight (1.0). In the
+  one real profile stored (2026-12-28) 16 of 111 pieces of evidence come this way, from 9 pull
+  requests in 2 projects.
+  - Feasible: `GET /repos/{owner}/{repo}/pulls/{number}/files` lists the file names. One request per
+    pull request (100 files a page), needed only once, since a merged pull request does not change.
+  - Needs: the pull request number (the search returns it, the sync drops it), a table with a row
+    per pull request, a map from file extensions to languages, deletion with the GitHub data and a
+    line on the privacy page. File names say nothing about topics and frameworks, and pushes keep
+    today's rule.
+  - Measured on 2026-12-28 with `pull_request_language_report` (v0.12.84) on 8 public accounts, 743
+    pull requests: 101 of 249 pairs of project and language (41%) were touched by none of the pull
+    requests read, and 233 pull requests (31%) touched none of the languages they count for. The limit
+    set before was 10%, so the correction is worth its own change. Limits of the number: all 8 are busy
+    maintainers, who send many configuration fixes, and only their latest 100 pull requests were read.
+    The five accounts with 30 pairs or more were all above the limit (18% to 64%).
 
 ## Freshness and client
 
@@ -573,6 +577,14 @@ Newest first.
 
 | Idea | § | Shipped in |
 |---|---|---|
+| Why a job waits and until when; "Waiting to start"; one list of failure hooks | `jobs` | v0.12.84 (checked with a stopped worker) |
+| User jobs before repository refreshes | `jobs` | v0.12.84 (priority; order checked on a real Redis) |
+| Progress inside a step | `jobs` | v0.12.84 (counts only) |
+| New projects marked after a refresh | `jobs` | v0.12.84 (a project that comes back is new again) |
+| State of a refresh in the tab title | `jobs` | v0.12.84 |
+| Scheduler and worker in the health answer | `jobs` | v0.12.84 (information only) |
+| Say where the user has already contributed | `github` | v0.12.84 (yes or no, no count) |
+| Merged contributions in `feedback_report` | `github` | v0.12.84 (a minimum; says little with one user) |
 | One quick repeat of a failed request, response size limit, events fail on their own | `github` | v0.12.83 |
 | Profile built from what arrived, and the page says what is missing | `github` | v0.12.83 (counts only, never raw metadata) |
 | Contributions stay after GitHub stops listing them | `github` | v0.12.83 (tests only, no real account with pushes compared) |
@@ -661,17 +673,61 @@ Considered and left out:
   - recent account activity, a deletion receipt and a notice when the privacy page changes: nobody
     asked, and each adds an endpoint, a stored version or a screen to maintain.
 
+## Module `jobs` ✅ (v0.12.84)
+
+Explored and reviewed 2026-12-28 from the code (backend app, `services/jobs.py`,
+`services/job_guard.py`, `services/github/retry.py`, `features/sync`, `features/discovery`), the
+`sync-jobs` spec, the backlog and Celery's own code. All its ideas shipped (the `jobs` rows above).
+Measured on the local database (one user, 3 jobs, so only an indication): sync 77 s with 2 attempts,
+discovery 124 s, generation 0.5 s, no time in the queue, at most 9.5 KB of metadata per job.
+
+Considered and left out:
+
+- a workflow engine or Celery chains: the follow-up is committed with the job's end, which a chain
+  cannot promise;
+- a time limit per job: Celery's limits do not work in the thread pool, and each request and wait is
+  already bounded;
+- a cooldown after failed syncs: accepted as it is (JOB-9);
+- continuing a failed sync where it stopped: a new one costs no quota for unchanged data;
+- already listed elsewhere: periodic resync (§9), stopping recovery at the first broker refusal (§15);
+- removed in the 2026-12-28 review:
+  - trying a failed discovery again without a new sync: when GitHub does not answer, the job's own
+    retries last about 7 minutes, longer than the sync cooldown (5), so Refresh works again by then and
+    costs seconds. After a long rate limit an early try fails too: the time in the first idea is what
+    helps;
+  - handing jobs back when a worker stops: `npm run stop` ends the worker by force, so no code of it
+    runs (Ctrl+C leaves it a short grace), and there is no hosted deployment. A stalled sync can already
+    be replaced with Refresh after 10 minutes. Reconsider with a deployment;
+  - a job report: with one user there is nothing to add up, the admin lists the jobs, and the columns
+    stay for later ("Observability", §5);
+  - deleting old finished jobs: about 10 KB per refresh is no problem, the privacy page names the job
+    history, and pages, freshness and data versions read old rows. Reconsider if the app is hosted;
+  - one id per refresh: only the job report would have used it;
+  - one status request: each status carries its own card's data (pool, last run), so merging them saves
+    a few local requests and changes the API;
+  - a stop button: a refresh takes minutes at most, and a changed choice of repositories already runs
+    the analysis again;
+  - about how long it takes: already in §18 (onboarding); a fixed sentence does it;
+  - pausing all jobs together when GitHub is down: only with many users at once.
+
 ## Module `github` ✅ (v0.12.83)
 
 Explored and reviewed 2026-12-26 from the code (backend app, `services/github/`), the
 `github-data-sync` spec, the backlog and GitHub's current API documentation. The shipped ideas are
-the `github` rows above; two stay open ("GitHub").
+the `github` rows above; one stays open ("GitHub").
 
 Considered and left out:
 
 - private repositories (needs the broad `repo` scope; the app promises public data only), webhooks
   for the user's repositories (needs write access or a GitHub App), and periodic resync and starred
   repositories (already §9 and §6);
+- removed in the 2026-12-28 review, both parts of "Contribution history":
+  - a "Your contributions" list of projects: the evidence of each skill already names the project,
+    its number of merged pull requests and the last date. The useful part is kept as "Say where the
+    user has already contributed";
+  - a list of every pull request with its title: GitHub shows the same list, complete and current
+    (`is:pr author:@me is:merged`). Its one new use, which recommended projects led to a merged pull
+    request, needs no table and is kept as "Count merged contributions in `feedback_report`";
 - removed in the 2026-12-26 review:
   - syncing through GraphQL: a second API with its own limit, errors inside a 200 answer and no
     ETags, to save at most about 100 of 5,000 requests. Skipping unchanged repositories does it

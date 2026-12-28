@@ -511,6 +511,7 @@ def test_json_report_is_aggregates_only(tmp_path) -> None:
         "labels",
         "calibration",
         "dismiss_reasons",
+        "merged_contributions",
     }
     assert config["dismiss_reasons"] == {"too_big": 2}
     assert config["calibration"] == {"verdict": "not enough data", "higher": None, "lower": None}

@@ -21,7 +21,7 @@ from rest_framework.views import APIView
 from core.authentication import current_user
 from core.serializers import error_responses
 from recommendations.models import Recommendation
-from repositories.queries import latest_snapshot
+from repositories.queries import contributed_by, latest_snapshot
 from services import feedback
 
 from .models import DismissedRepository, SavedRepository
@@ -233,6 +233,7 @@ class SavedListView(ListAPIView[SavedRepository]):
         user = current_user(self.request)
         return (
             SavedRepository.objects.filter(user=user)
+            .annotate(contributed=contributed_by(user))
             .select_related("repository")
             .prefetch_related(
                 "repository__topics",

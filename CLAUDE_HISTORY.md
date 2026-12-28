@@ -2151,6 +2151,43 @@ profile is built changes, which the benchmark cannot judge.
   `package.json`), accepted as a known limit. `lasting-contributions` was accepted on its tests, the
   account has no pushes to other repositories. Still open: README screenshots (`account-page` 3.2)
   and the first workflow run after the merge (`github-api-version-2026` 2.3, 3.3).
+- Update 2026-12-28: the first run of the "GitHub API check" workflow passed on `main` (0.12.83, no
+  database); `github-api-version-2026` is archived.
+
+
+**Refreshes that say what they are doing, past contributions shown**  v0.12.84
+
+Nine OpenSpec changes, all archived. The API only gains fields (OpenAPI stays `2.0.0`). No ranking
+change.
+- `job-waiting-state`: `SyncJob.retry_at` (`jobs.0009`), the error code also while RETRYING, `waiting`
+  after a minute, `ON_FAILED` instead of a hook passed by the task. The time in a text needed a timer
+  (`useRetryTime`): React Query does not render again for an unchanged answer.
+- `user-jobs-first`: `UPKEEP_PRIORITY` on the three refresh tasks.
+- `step-progress-counts`: `services/job_progress.py`, from the metadata a job stores to resume.
+- `refresh-result-cues`: `Recommendation.first_recommended_at` (`recommendations.0007`), `is_new`
+  against the last completed sync, tab title (`features/sync/tabTitle.ts`). "Ready" also waits for a
+  newer analysis and discovery, which the plan had missed.
+- `background-work-health`: the job recovery stores its last run in the cache; `background_work`.
+- `show-past-contributions`: a yes or no, no number, since the stored count can be too low.
+- `report-merged-contributions`: both the link and its latest contribution must be after the feedback.
+- `partial-search-answers`: found by `/code-review` (Bug_Backlog CR11-1, older than this release).
+  `incomplete_results` of both searches; owner's decisions: say it on the dashboard, no second request.
+- `/simplify` before the commit (Bug_Backlog batch 83): `usePipelineJobs`, `isWorking`,
+  `newly_recommended` in `services/ranking/freshness.py`.
+- `measure-pull-request-languages`: measured on 8 public accounts chosen by Claude at the owner's
+  request (names not recorded): 101 of 249 pairs not touched (41%, limit 10%), so the command stays and
+  the correction gets its own change (`ideas.md` "GitHub").
+- README screenshots retaken (`account-page` 3.2, archived): the owner's profile in a temporary copy of
+  the local database, with two saves and one dismissal made only there; copy and session deleted.
+- Tests: `test_rank_constraint` created rows with today's models on an old schema and left that schema
+  behind when it failed; it now creates them first and always migrates forward.
+- `/security-review` before the commit: no findings.
+- Checked: backend 2,517 and frontend 356 tests, script tests, lint, types, build. Browser tests not
+  run (no browser flow or e2e file changed).
+- Checked by hand on 2026-12-28, after archiving, with a real Redis: without a worker a new sync had
+  `waiting: true` after a minute and finished once a worker ran (read from the status API; the page text
+  is covered by its tests). With one thread, the sync, its discovery and its generation ran before 6
+  refreshes queued earlier. The owner saw the tab title and the "New" mark in a browser.
 
 
 **Post-MVP**: personalized or feedback-based ranking, notifications, contribution tracking,
@@ -2169,4 +2206,4 @@ series: bootstrap intervals (0.12.19), feedback report (0.12.20), label calibrat
 (0.12.21), dismiss reasons (0.12.23), setup readiness (0.12.24), discovery yield report (0.12.25), post-analysis pool cleanup (0.12.26),
 data versions (0.12.27), new seeds stored inactive (0.12.28),
 rank constraint (0.12.29, T-12), Content Security Policy (0.12.30), JSON report writer (0.12.33, T-14), dependency audit (0.12.34), labeled-issue fetch
-(0.12.35), released-name refresh (0.12.36), route-level id validation (0.12.37), browser tests on the production build (0.12.38), config review fixes (0.12.39), core review fixes (0.12.40), accounts review fixes (0.12.41), github review fixes (0.12.42), e2e seed review fixes (0.12.43), services review fixes (0.12.44), GitHub services review fixes (0.12.45), API client review fixes (0.12.46), auth review fixes (0.12.47), jobs review fixes (0.12.48), developers review fixes (0.12.49), repositories review fixes (0.12.50), issues review fixes (0.12.51), recommendations review fixes (0.12.52), feedback review fixes (0.12.53), profiling review fixes (0.12.54), app review fixes (0.12.55), routes review fixes (0.12.56), issue detail review fixes (0.12.57), e2e config review fixes (0.12.58), scripts review fixes (0.12.59), CI review fixes (0.12.60), public-release preparation (0.12.61), services/repositories review fixes (0.12.62), services/issues review fixes (0.12.63), services/discovery review fixes (0.12.64), services/matching review fixes (0.12.65), services/ranking review fixes (0.12.66), services/evaluation review fixes (0.12.67), recommendations view review fixes (0.12.68), fix-diff review of 0.12.66–0.12.68 (0.12.69), feedback interface review fixes (0.12.70), profile page review fixes (0.12.71), pipeline progress review fixes (0.12.72), shared components review fixes (0.12.73), root config review fixes (0.12.74; the full review sweep complete), fix-diff review of 0.12.70–0.12.74 (0.12.75), cache generation for data deletion (0.12.76), migration round trip (0.12.78), task dispatch and failure logs (0.12.79), feedback ids and signal enum (0.12.80), keyword search and the `accounts` P1 and P2 ideas (0.12.82), the `github` P1 and P2 ideas and the rest of `accounts` (0.12.83).
+(0.12.35), released-name refresh (0.12.36), route-level id validation (0.12.37), browser tests on the production build (0.12.38), config review fixes (0.12.39), core review fixes (0.12.40), accounts review fixes (0.12.41), github review fixes (0.12.42), e2e seed review fixes (0.12.43), services review fixes (0.12.44), GitHub services review fixes (0.12.45), API client review fixes (0.12.46), auth review fixes (0.12.47), jobs review fixes (0.12.48), developers review fixes (0.12.49), repositories review fixes (0.12.50), issues review fixes (0.12.51), recommendations review fixes (0.12.52), feedback review fixes (0.12.53), profiling review fixes (0.12.54), app review fixes (0.12.55), routes review fixes (0.12.56), issue detail review fixes (0.12.57), e2e config review fixes (0.12.58), scripts review fixes (0.12.59), CI review fixes (0.12.60), public-release preparation (0.12.61), services/repositories review fixes (0.12.62), services/issues review fixes (0.12.63), services/discovery review fixes (0.12.64), services/matching review fixes (0.12.65), services/ranking review fixes (0.12.66), services/evaluation review fixes (0.12.67), recommendations view review fixes (0.12.68), fix-diff review of 0.12.66–0.12.68 (0.12.69), feedback interface review fixes (0.12.70), profile page review fixes (0.12.71), pipeline progress review fixes (0.12.72), shared components review fixes (0.12.73), root config review fixes (0.12.74; the full review sweep complete), fix-diff review of 0.12.70–0.12.74 (0.12.75), cache generation for data deletion (0.12.76), migration round trip (0.12.78), task dispatch and failure logs (0.12.79), feedback ids and signal enum (0.12.80), keyword search and the `accounts` P1 and P2 ideas (0.12.82), the `github` P1 and P2 ideas and the rest of `accounts` (0.12.83), the `jobs` ideas and what was left of `github` (0.12.84).

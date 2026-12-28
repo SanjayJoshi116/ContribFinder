@@ -122,6 +122,9 @@ class Recommendation(models.Model):
     issue_difficulties = models.JSONField(default=list, blank=True)  # distinct values
     issue_contribution_types = models.JSONField(default=list, blank=True)  # distinct values
     generated_at = models.DateTimeField()
+    # The generation that put the repository into the list; later ones keep it. Null for rows
+    # from before it was recorded: they are never shown as new.
+    first_recommended_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["developer", "rank"]

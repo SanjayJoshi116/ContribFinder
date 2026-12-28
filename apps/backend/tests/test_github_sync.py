@@ -293,12 +293,12 @@ def test_cancelled_job_stops_before_next_request(job, respx_mock: respx.MockRout
     ("error", "attempts", "expected"),
     [
         (GitHubAuthError("x"), 1, Fail("github_auth_invalid")),
-        (GitHubRateLimited("x", 60), 1, Retry(61)),
-        (GitHubRateLimited("x", 901), 1, Fail("github_rate_limited")),
-        (GitHubRateLimited("x", 60), 5, Fail("github_rate_limited")),
-        (GitHubTransientError("x"), 1, Retry(30)),
-        (GitHubTransientError("x"), 3, Retry(120)),
-        (GitHubTransientError("x"), 4, Retry(240)),
+        (GitHubRateLimited("x", 60), 1, Retry(61, "github_rate_limited")),
+        (GitHubRateLimited("x", 901), 1, Fail("github_rate_limited", 901)),
+        (GitHubRateLimited("x", 60), 5, Fail("github_rate_limited", 60)),
+        (GitHubTransientError("x"), 1, Retry(30, "github_unavailable")),
+        (GitHubTransientError("x"), 3, Retry(120, "github_unavailable")),
+        (GitHubTransientError("x"), 4, Retry(240, "github_unavailable")),
         (GitHubTransientError("x"), 5, Fail("github_unavailable")),
         (GitHubForbidden("x"), 1, Fail("github_error")),
         (ValueError("boom"), 1, Fail("internal_error")),
@@ -311,7 +311,7 @@ def test_decide_retry(error, attempts, expected) -> None:
 def test_backoff_is_capped() -> None:
     assert decide_retry(
         GitHubTransientError("x"), 10, max_attempts=99, max_delay=900, rng=lambda: 0.0
-    ) == Retry(600)
+    ) == Retry(600, "github_unavailable")
 
 
 # --- task wrapper -------------------------------------------------------------------------

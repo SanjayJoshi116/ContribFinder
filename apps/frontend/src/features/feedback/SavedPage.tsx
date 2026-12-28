@@ -5,7 +5,7 @@ import { ExternalLink } from '@/components/ExternalLink'
 import { Loaded } from '@/components/Loaded'
 import { Button } from '@/components/ui/button'
 import { ACTIVITY_TEXT } from '@/features/recommendations/messages'
-import { MatchBadge } from '@/features/recommendations/RecommendationCard'
+import { MatchBadge, PastContribution } from '@/features/recommendations/RecommendationCard'
 import { formatDate } from '@/lib/format'
 
 import { useDismissed, useRestore, useSaved, useUnsaveRepository } from './api'
@@ -30,6 +30,7 @@ function SavedEntry({ entry }: { entry: SavedRepository }) {
             )}
           </h3>
           <p className="text-muted-foreground text-xs">Saved {formatDate(entry.saved_at)}</p>
+          {entry.contributed && <PastContribution />}
         </div>
         {recommendation && <MatchBadge label={recommendation.match_label} />}
       </header>

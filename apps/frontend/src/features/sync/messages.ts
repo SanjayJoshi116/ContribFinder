@@ -83,20 +83,9 @@ const SYNC_RETRY: Record<string, string> = {
   github_unavailable: 'Please try again shortly.',
 }
 
-const FAILURES: Record<string, FailureMessage> = {
-  ...Object.fromEntries(
-    Object.entries(GITHUB_FAILURES).map(([code, failure]) => [
-      code,
-      {
-        text: gitHubFailureText(failure, 'to continue', SYNC_RETRY[code] ?? 'Please try again.'),
-        needsSignIn: !!failure.signIn,
-      },
-    ]),
-  ),
-  analysis_failed: {
-    text: 'Your GitHub data was synced, but your profile could not be built from it. Please try again.',
-    needsSignIn: false,
-  },
+const ANALYSIS_FAILURE: FailureMessage = {
+  text: 'Your GitHub data was synced, but your profile could not be built from it. Please try again.',
+  needsSignIn: false,
 }
 
 const GENERIC_FAILURE: FailureMessage = {
@@ -106,7 +95,34 @@ const GENERIC_FAILURE: FailureMessage = {
 
 export function failureMessage(job: SyncJob): FailureMessage {
   if (job.status === 'CANCELLED') return { text: 'The sync was cancelled.', needsSignIn: false }
-  return FAILURES[job.error_code] ?? GENERIC_FAILURE
+  const failure = GITHUB_FAILURES[job.error_code]
+  if (!failure) return job.error_code === 'analysis_failed' ? ANALYSIS_FAILURE : GENERIC_FAILURE
+  const time = retryTime(job)
+  const retry = time
+    ? `Please try again after ${time}.`
+    : (SYNC_RETRY[job.error_code] ?? 'Please try again.')
+  return {
+    text: gitHubFailureText(failure, 'to continue', retry),
+    needsSignIn: !!failure.signIn,
+  }
+}
+
+/** The clock time of the job's `retry_at`, or null without one or once it has passed. A component
+ * that shows it calls `useRetryTime`, so the text changes when the time passes. */
+export function retryTime(job: SyncJob, now: number = Date.now()): string | null {
+  return job.retry_at && Date.parse(job.retry_at) > now
+    ? clockTime(new Date(job.retry_at), now)
+    : null
+}
+
+/** What to say about an active job that is waiting, not working; null for one that works. A
+ * stalled job has its own notice (`STALLED_NOTICE`), which comes first. */
+export function waitingText(job: SyncJob, now?: number): string | null {
+  if (job.waiting) return 'Waiting to start. It begins as soon as background work has room.'
+  if (job.status !== 'RETRYING') return null
+  const reason = GITHUB_FAILURES[job.error_code]?.reason ?? 'The work was interrupted.'
+  const time = retryTime(job, now)
+  return `${reason} ${time ? `Trying again at ${time}.` : 'Trying again automatically.'}`
 }
 
 const listOf = new Intl.ListFormat('en')
@@ -119,6 +135,7 @@ export function coverageText(coverage: SyncCoverage | null | undefined): string 
     repositories_total: total,
     repositories_unreadable: unreadable,
     repositories_truncated: truncated,
+    contributions_incomplete: partial,
     unfinished_steps: unfinished,
   } = coverage
   const parts: string[] = []
@@ -128,6 +145,8 @@ export function coverageText(coverage: SyncCoverage | null | undefined): string 
     parts.push(
       `${unreadable} ${unreadable === 1 ? 'repository' : 'repositories'} could not be read completely.`,
     )
+  if (partial && !unfinished.includes('contributions'))
+    parts.push('GitHub returned only part of your contributions. Refresh to try again.')
   if (unfinished.length) {
     const steps = listOf.format(unfinished.map((step) => STEP_LABELS[step] ?? step))
     parts.push(
@@ -137,11 +156,15 @@ export function coverageText(coverage: SyncCoverage | null | undefined): string 
   return parts.join(' ') || null
 }
 
+/** The clock time of `when`, with the date when it is another day than `now`. */
+function clockTime(when: Date, now: number): string {
+  const sameDay = when.toDateString() === new Date(now).toDateString()
+  return sameDay ? formatTime(when) : formatDateTime(when)
+}
+
 /** The clock time `seconds` after `at`, with the date when it is another day. */
 export function readyTime(seconds: number, at: number): string {
-  const when = new Date(at + seconds * 1000)
-  const sameDay = when.toDateString() === new Date(at).toDateString()
-  return sameDay ? formatTime(when) : formatDateTime(when)
+  return clockTime(new Date(at + seconds * 1000), at)
 }
 
 /** The message for a failed sync start, the same on the dashboard and onboarding (ROUTE-5).

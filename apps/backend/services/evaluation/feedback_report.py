@@ -18,8 +18,11 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, NamedTuple
 
+from django.db.models import Exists, OuterRef
+
 from feedback.models import DismissReason, FeedbackAction, RecommendationFeedback
 from recommendations.models import MatchLabel
+from repositories.models import UserRepository
 
 from .metrics import PLACES
 
@@ -51,6 +54,8 @@ class Event(NamedTuple):
     match_label: str = ""  # "" when there was no recommendation
     dismiss_reason: str = ""  # dismissed only; "" when none was given
     repository: str = ""  # the repository's full name; groups events into outcomes
+    # The user's first stored contribution there came after the event, with a merged pull request.
+    merged_after: bool = False
 
 
 def bucket_label(bucket: tuple[int, int | None]) -> str:
@@ -171,6 +176,8 @@ class ConfigRows:
     dismiss_reasons: dict[str, int] = field(default_factory=dict)
     # The part of the report's bucket weight carried by the buckets of the adjusted share.
     coverage: float | None = None
+    # Projects (per user) with a merged pull request after positive feedback; in no share.
+    merged_contributions: int = 0
 
 
 @dataclass(frozen=True)
@@ -202,6 +209,7 @@ class FeedbackReport:
                         "lower": c.calibration.lower,
                     },
                     "dismiss_reasons": c.dismiss_reasons,
+                    "merged_contributions": c.merged_contributions,
                 }
                 for c in self.configs
             ],
@@ -230,7 +238,19 @@ def load(since: datetime | None) -> Iterator[Event]:
     reads undo events in order). One query, streamed in chunks. Never filtered by version: an
     undo carries no version or a later one, so ``build(versions=)`` narrows the report after
     settling outcomes."""
-    rows = RecommendationFeedback.objects.order_by("created_at", "id")
+    # Both times after the event: ``linked_at`` alone would count an old merge stored late, the
+    # contribution's time alone a user who contributed there all along.
+    first_contribution = UserRepository.objects.filter(
+        user=OuterRef("user"),
+        repository=OuterRef("repository"),
+        relation=UserRepository.Relation.CONTRIBUTOR,
+        merged_pr_count__gt=0,
+        linked_at__gt=OuterRef("created_at"),
+        last_contributed_at__gt=OuterRef("created_at"),
+    )
+    rows = RecommendationFeedback.objects.annotate(
+        merged_after=Exists(first_contribution)
+    ).order_by("created_at", "id")
     if since is not None:
         rows = rows.filter(created_at__gte=since)
     fields = (
@@ -241,6 +261,7 @@ def load(since: datetime | None) -> Iterator[Event]:
         "match_label",
         "dismiss_reason",
         "repository_full_name",
+        "merged_after",
     )
     return (Event(*row) for row in rows.values_list(*fields).iterator(chunk_size=2000))
 
@@ -252,6 +273,7 @@ class Decision(NamedTuple):
     version: str
     bucket: tuple[int, int | None]
     match_label: str
+    merged_after: bool
 
 
 # Per (user, repository): the decisive events not undone, oldest first. Not keyed by version:
@@ -278,7 +300,13 @@ def _settle(stacks: Stacks, event: Event, rank: int | None) -> None:
                 del stack[index]
                 break
     elif rank is not None and event.action in DECISIVE:
-        decision = Decision(event.action, event.config_version, _bucket(rank), event.match_label)
+        decision = Decision(
+            event.action,
+            event.config_version,
+            _bucket(rank),
+            event.match_label,
+            event.merged_after,
+        )
         stacks.setdefault(key, []).append(decision)
 
 
@@ -321,8 +349,11 @@ def build(
 
     bucket_outcomes: Outcomes = {}
     label_outcomes: Outcomes = {}
+    merged: Counter[str] = Counter()
     for stack in stacks.values():
         latest = {decision.version: decision for decision in stack}  # per version, its last
+        # Any positive event, not the last one: that can be after the contribution.
+        merged.update({d.version for d in stack if d.merged_after and d.action in POSITIVE})
         for version, last in latest.items():
             if wanted and version not in wanted:
                 continue
@@ -364,6 +395,7 @@ def build(
                 calibration(label_rows),
                 _reasons(reasons.get(version, Counter())),
                 coverage,
+                merged[version],
             )
         )
     return FeedbackReport(

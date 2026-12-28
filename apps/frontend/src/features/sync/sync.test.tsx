@@ -15,6 +15,7 @@ import {
   callsTo,
   changingVersions,
   json,
+  minutesAhead,
   mockFetch,
   page,
   renderRoute,
@@ -35,6 +36,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 describe('app redirect', () => {
@@ -188,6 +190,34 @@ describe('onboarding', () => {
     expect(step.querySelector('.animate-spin')).toBeNull()
   })
 
+  it.each([false, true])('shows how far the running step is (stalled: %s)', async (stalled) => {
+    mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/sync/status': () =>
+        json({
+          job: job({
+            status: 'RUNNING',
+            steps: { repositories: 'done', languages: 'running' },
+            progress: { done: 12, total: 40 },
+            stalled,
+          }),
+          last_synced_at: null,
+        }),
+    })
+    renderRoute('/onboarding')
+
+    const steps = await screen.findByRole('list', { name: 'Sync progress' })
+    const counted = within(steps)
+      .getAllByRole('listitem')
+      .filter((item) => item.textContent?.includes('12 of 40'))
+    if (stalled) {
+      expect(counted).toEqual([])
+    } else {
+      expect(counted).toHaveLength(1)
+      expect(counted[0]).toHaveTextContent('LanguagesIn progress · 12 of 40')
+    }
+  })
+
   it('shows an unknown step state as waiting', async () => {
     mockFetch({
       ...ME_ROUTE,
@@ -299,6 +329,17 @@ describe('onboarding', () => {
     expect(screen.queryByText(/could not load sync status/i)).not.toBeInTheDocument()
   })
 
+  it('says that a sync nobody picked up waits to start', async () => {
+    mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/sync/status': () =>
+        json({ job: job({ status: 'PENDING', steps: {}, waiting: true }), last_synced_at: null }),
+    })
+    renderRoute('/onboarding')
+    expect(await screen.findByText(/^Waiting to start/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument()
+  })
+
   it('explains automatic retries while RETRYING', async () => {
     mockFetch({
       ...ME_ROUTE,
@@ -309,11 +350,64 @@ describe('onboarding', () => {
         }),
     })
     renderRoute('/onboarding')
-    expect(await screen.findByText(/retrying automatically/i)).toBeInTheDocument()
+    expect(await screen.findByText(/trying again automatically/i)).toBeInTheDocument()
   })
 })
 
 describe('dashboard', () => {
+  const syncIs = (fields: Record<string, unknown>) => ({
+    ...ME_ROUTE,
+    ...SYNCED_USER,
+    'GET /api/v1/sync/status': () =>
+      json({ job: job(fields), last_synced_at: COMPLETED_JOB.completed_at }),
+  })
+
+  it('says why a sync waits and until when, then drops the time once it has passed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { retry_at, time } = minutesAhead(5)
+    mockFetch(syncIs({ status: 'RETRYING', error_code: 'github_rate_limited', retry_at }))
+    renderRoute('/app')
+
+    const status = await screen.findByText(/GitHub is limiting requests right now/)
+    expect(status).toHaveTextContent(`Trying again at ${time}.`)
+    expect(screen.queryByText('Syncing GitHub data…')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled()
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000 + 1000)
+    expect(await screen.findByText(/Trying again automatically\./)).toBeInTheDocument()
+  })
+
+  it('says that a sync nobody picked up waits to start, and continues once it runs', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let picked = false
+    mockFetch({
+      ...syncIs({}),
+      'GET /api/v1/sync/status': () =>
+        json({
+          job: job(
+            picked
+              ? { status: 'RUNNING', steps: { analysis: 'running' } }
+              : { status: 'PENDING', waiting: true },
+          ),
+          last_synced_at: COMPLETED_JOB.completed_at,
+        }),
+    })
+    renderRoute('/app')
+    expect(await screen.findByText(/^Waiting to start/)).toBeInTheDocument()
+    picked = true
+    await vi.advanceTimersByTimeAsync(2100)
+    expect(await screen.findByText('Analyzing your profile…')).toBeInTheDocument()
+  })
+
+  it('advises to try again after the end of a long rate limit', async () => {
+    const { retry_at, time } = minutesAhead(40)
+    mockFetch(syncIs({ status: 'FAILED', error_code: 'github_rate_limited', retry_at }))
+    renderRoute('/app')
+    expect(await screen.findByText(/Last refresh failed/)).toHaveTextContent(
+      `Please try again after ${time}.`,
+    )
+  })
+
   it('shows profile, repositories and last-synced time', async () => {
     mockFetch({ ...ME_ROUTE, ...SYNCED_USER })
     renderRoute('/app')

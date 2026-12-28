@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from django.conf import settings
-from django.db.models import Exists, F, OuterRef, Q, Subquery
+from django.db.models import Exists, F, OuterRef, Q, Subquery, Value
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Greatest
 from django.utils import timezone
@@ -25,9 +25,26 @@ from developers.models import DeveloperProfile
 from jobs.models import SyncJob
 from recommendations.models import Recommendation, ScoringConfig
 from repositories.models import Lifecycle, RepositoryCandidate
-from services.jobs import RECOMMENDATIONS, start_recommendations
+from services.jobs import RECOMMENDATIONS, last_completed, start_recommendations
 from services.repositories.staleness import PART_FIELDS
 from services.sessions import users_with_session
+
+
+def newly_recommended(user: User) -> Q | Value:
+    """Whether a recommendation entered the user's list since the start of their last completed
+    sync, to annotate. False for all while they have only their first results."""
+    sync = last_completed(user)
+    if sync is None or sync.started_at is None:
+        return Value(False)
+    earlier_results = SyncJob.objects.filter(
+        user=user,
+        job_type=RECOMMENDATIONS,
+        status=SyncJob.Status.COMPLETED,
+        completed_at__lt=sync.started_at,
+    )
+    if not earlier_results.exists():
+        return Value(False)
+    return Q(first_recommended_at__isnull=False, first_recommended_at__gte=sync.started_at)
 
 
 def due_profiles(user: User | None = None) -> list[DeveloperProfile]:

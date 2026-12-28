@@ -2,15 +2,17 @@ import { useEffect, useState } from 'react'
 
 import { Loaded } from '@/components/Loaded'
 import { SignInAgain } from '@/features/auth/SignInAgain'
+import { useRetryTime } from '@/features/sync/useRetryTime'
 
 import { useDiscoveryStatus } from './api'
-import { type DiscoveryMessage, describeDiscovery } from './messages'
+import { type DiscoveryMessage, describeDiscovery, discoveryProgress } from './messages'
 
 /** Discovery state only: no scores, percentages or ranked lists (recommendations: Phase 5). */
 export function DiscoveryCard() {
   const status = useDiscoveryStatus()
   // "updated 5 minutes ago" advances while shown, without a new status.
   const now = useMinute(!!status.data?.last_completed_at)
+  useRetryTime(status.data?.job)
   // A failed poll keeps the card (CR-1); only a failed first load shows the error.
   return (
     <Loaded
@@ -22,7 +24,9 @@ export function DiscoveryCard() {
         </p>
       }
     >
-      {(data) => <DiscoveryState {...describeDiscovery(data, now)} />}
+      {(data) => (
+        <DiscoveryState {...describeDiscovery(data, now)} progress={discoveryProgress(data.job)} />
+      )}
     </Loaded>
   )
 }
@@ -38,7 +42,12 @@ function useMinute(ticking: boolean): number {
   return now
 }
 
-function DiscoveryState({ text, alert, signIn }: DiscoveryMessage) {
+function DiscoveryState({
+  text,
+  alert,
+  signIn,
+  progress,
+}: DiscoveryMessage & { progress: string | null }) {
   return (
     <section className="space-y-1 rounded-md border p-4" aria-labelledby="discovery-heading">
       <h2 id="discovery-heading" className="font-medium">
@@ -53,6 +62,8 @@ function DiscoveryState({ text, alert, signIn }: DiscoveryMessage) {
           {text}
         </p>
       )}
+      {/* Outside the live region: a count that changes every few seconds is not announced. */}
+      {progress && <p className="text-muted-foreground text-xs tabular-nums">{progress}</p>}
       {signIn && <SignInAgain />}
     </section>
   )

@@ -3,7 +3,7 @@
 Finds open-source repositories and issues that match a developer's demonstrated skills and
 interests. It builds an evidence-backed profile from GitHub and explains every recommendation.
 
-**Version 0.12.83** (steadier GitHub syncs, choosing which repositories count, account and sample pages; MVP+). After signing in with
+**Version 0.12.84** (refresh progress and waiting times, new projects marked, past contributions shown; MVP+). After signing in with
 GitHub, your public profile, README, repositories, dependencies and contributions are synced in
 the background and turned into an evidence-backed profile: skills (with the evidence behind each),
 interests and languages. You choose which of your repositories count. From that profile ContribFinder finds and analyzes candidate projects,
@@ -32,7 +32,7 @@ are measured offline on a hand-judged benchmark before they count as improvement
 
 ## Screenshots
 
-Taken from v0.12.76; the interface is being redesigned, so newer versions may look different.
+Taken from v0.12.84; the interface is being redesigned, so newer versions may look different.
 
 **Dashboard:** the evidence-backed profile summary, then recommended projects with filters,
 match labels and reasons.
@@ -233,6 +233,11 @@ the activity signal, "not my stack" at the technology signals, for a later ranki
 check on the benchmark. Dismissals without a recommendation snapshot get their own reasons line
 under "Without a recommendation snapshot" (JSON `unattributed_dismiss_reasons`).
 
+`merged contributions` (JSON `merged_contributions`) counts projects where the user's first stored
+contribution, with a merged pull request, came after they saved or opened the project. It followed the
+feedback; that does not show the feedback caused it. The number is a minimum: contributions after the
+user's last sync, or without a click in the app, are not known.
+
 Holdout datasets (`evaluation/holdout-v1.json`, `holdout-v2.json`, four other personas each)
 guard against tuning to the benchmark: pass one with `--dataset`. A new configuration replaces the
 active one only when it is an improvement over every stored configuration on `benchmark-v1` and
@@ -307,6 +312,17 @@ user's own response cache and the shared one), repeated and rate-limited request
 remaining quota GitHub reported. Other tools of the same user share that quota. Jobs from before
 usage was recorded are only counted, and the background refresh is not included. `--json OUT` writes
 it (`--json ../../reports/github-usage.json`). Aggregates only; it changes nothing.
+
+### Pull request language report
+
+```bash
+npm run manage -- pull_request_language_report --login <account> --login <account>
+```
+
+Measures whether the languages a merged pull request counts for are the ones it touched. It reads the
+public merged pull requests of the accounts you name (`--limit`, 100 each) with the token in
+`GITHUB_TOKEN`, about one request per pull request, and prints totals only: no account, repository or
+file name. It changes no profile. `--json OUT` writes the totals.
 
 ### Discovery yield report
 
@@ -406,7 +422,9 @@ Set `NUM_PROXIES` to the number of proxies you control in front of Django (usual
 TLS-terminating load balancer). With `0`, forwarded headers are ignored: every client behind the
 proxy shares one throttle bucket and HTTPS detection fails, so the SSL redirect loops (system
 check `core.W002` warns about this). `/api/v1/health/` is never throttled or redirected, so
-probes can use plain HTTP.
+probes can use plain HTTP. Its `background_work` field says whether the scheduler and a worker ran
+lately (`ok`, `late` after three missed runs, `unknown`, or `not_configured` without Redis). It is
+information for monitoring only: a stopped worker never causes a 503.
 
 ### Content Security Policy
 

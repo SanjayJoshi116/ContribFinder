@@ -66,10 +66,20 @@ class SavedRepositorySerializer(serializers.ModelSerializer[SavedRepository]):
     recommendation = serializers.SerializerMethodField(
         help_text="The current recommendation, or null when it is no longer recommended."
     )
+    contributed = serializers.BooleanField(
+        read_only=True, help_text="A merged pull request or push of the user there is stored."
+    )
 
     class Meta:
         model = SavedRepository
-        fields = ["repository_id", "repository", "saved_at", "activity_label", "recommendation"]
+        fields = [
+            "repository_id",
+            "repository",
+            "saved_at",
+            "activity_label",
+            "recommendation",
+            "contributed",
+        ]
         read_only_fields = fields
 
     @extend_schema_field(serializers.ChoiceField(choices=ActivityLabel.choices, allow_blank=True))

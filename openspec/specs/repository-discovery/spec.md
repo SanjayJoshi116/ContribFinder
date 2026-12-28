@@ -133,7 +133,7 @@ Repositories the developer is linked to as a contributor SHALL be added to their
 - **THEN** it is not added to the developer's pool
 
 ### Requirement: Discovery provenance
-For every candidate the system SHALL record each way it was discovered: the source (`language_search`, `topic_search`, `skill_search`, `interest_search`, `similar_repo` or `previously_interacted`), the query text for search sources, the result's rank within that query, and when that source first and last found it. The recorded query text SHALL NOT include the star band or the other request qualifiers: a query run in several bands is one query. A repository found by several sources or queries SHALL be one candidate with several discovery records. The candidate SHALL record when it was first discovered and when a discovery run last found it. Once a run has searched and collected interactions, discovery records of the developer that this run did not find again SHALL be removed, so a rank from a query that no longer finds the repository never orders the pool; the candidate itself stays until its retention period ends. A run that made no search (no query qualified) SHALL remove no records, and the records of a query GitHub rejected in this run SHALL be kept. When one query finds a repository in two bands in the same run, its record SHALL keep the better rank, also when the run was retried between the two requests: a record counts as found by this run when it was last found at or after the run's search started.
+For every candidate the system SHALL record each way it was discovered: the source (`language_search`, `topic_search`, `skill_search`, `interest_search`, `similar_repo` or `previously_interacted`), the query text for search sources, the result's rank within that query, and when that source first and last found it. The recorded query text SHALL NOT include the star band or the other request qualifiers: a query run in several bands is one query. A repository found by several sources or queries SHALL be one candidate with several discovery records. The candidate SHALL record when it was first discovered and when a discovery run last found it. Once a run has searched and collected interactions, discovery records of the developer that this run did not find again SHALL be removed, so a rank from a query that no longer finds the repository never orders the pool; the candidate itself stays until its retention period ends. A run that made no search (no query qualified) SHALL remove no records, and the records of a query that GitHub rejected in this run, or answered with results marked as incomplete, SHALL be kept. When one query finds a repository in two bands in the same run, its record SHALL keep the better rank, also when the run was retried between the two requests: a record counts as found by this run when it was last found at or after the run's search started.
 
 #### Scenario: Found by two strategies
 - **WHEN** `encode/httpx` is returned by the Python language search at rank 4 and by the developer-tooling interest search at rank 12
@@ -158,6 +158,10 @@ For every candidate the system SHALL record each way it was discovered: the sour
 #### Scenario: Query no longer finds the repository
 - **WHEN** a candidate was found at rank 1 by an interest search, and the next run's interest search no longer returns it while a language search finds it at rank 20
 - **THEN** after that run the candidate has only the language search record, ranked 20
+
+#### Scenario: Partly answered query keeps its records
+- **WHEN** a candidate was found at rank 3 by the Python language search, and in the next run GitHub marks that query's results as incomplete and the repository is not among them
+- **THEN** the results are used, and the candidate keeps that record and rank
 
 ### Requirement: Candidate pre-filtering
 Before a search result becomes a candidate, the system SHALL reject it if it is archived, a fork, not pushed within the configured window, without a detected license, below the minimum stars (except previously interacted repositories), owned by the developer, or not a code project (`not_code`). At this stage `not_code` SHALL mean: without a detected primary language, or a suspected list (see below) whose stored repository a completed analysis already found to be `not_code`. A suspected list is a repository named `awesome` or starting with `awesome-`, or one with a configured list or documentation topic (default including `awesome`, `awesome-list`, `curated-list`, `list`, `lists`, `books`, `interview-questions`). A suspected list not yet decided by an analysis SHALL become a candidate, and its analysis decides (see "Candidate eligibility"). Filtering SHALL be a separate stage from search and ranking. The number of rejections per reason SHALL be recorded on the discovery job. Rejected results SHALL NOT be stored as candidates.
@@ -324,11 +328,15 @@ The system SHALL provide `GET /api/v1/discovery/candidates`: a paginated list of
 - **THEN** the more recently found one is listed first, as the pool cap would keep it first
 
 ### Requirement: Discovery status on the profile page
-The profile page SHALL show a project discovery card with the discovery state: finding projects while a job is active, the number of eligible candidate projects and when discovery last completed, or a readable message when the last job failed. It SHALL update without a page reload while a job is active. It SHALL NOT show scores, match percentages or a ranked list.
+The profile page SHALL show a project discovery card with the discovery state: finding projects while a job is active and not waiting, why it waits and until when while it waits (`web-client` "Waiting jobs explained"), the number of eligible candidate projects and when discovery last completed, or a readable message when the last job failed. It SHALL update without a page reload while a job is active. It SHALL NOT show scores, match percentages or a ranked list.
 
 #### Scenario: Discovery running
 - **WHEN** the user's discovery job is RUNNING
 - **THEN** the card says that projects are being found, and it changes to the completed state when the job completes, without a reload
+
+#### Scenario: Discovery waiting
+- **WHEN** the user's discovery job is RETRYING because GitHub limits requests until 14:05
+- **THEN** the card says so with the time, and does not say that projects are being found
 
 #### Scenario: Discovery completed
 - **WHEN** the user's last discovery completed with 95 eligible candidates
@@ -340,4 +348,3 @@ A state change made by the pool step's eligibility re-check (see "Candidate pool
 #### Scenario: Another developer's generation started during the run
 - **WHEN** developer A's discovery run starts at 10:00, developer B's generation starts at 10:10, and A's pool step at 10:20 makes a repository in both pools INDEXED and ineligible
 - **THEN** the repository's last transition time is 10:20, and the next freshness run starts a generation for B
-

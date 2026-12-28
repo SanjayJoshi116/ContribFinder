@@ -1,7 +1,8 @@
 import { useIsMutating } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 
+import { isWorking } from '@/app/jobTransitions'
 import { Loading } from '@/components/Loading'
 import { Button } from '@/components/ui/button'
 import { dismissMutationKey } from '@/features/feedback/api'
@@ -55,7 +56,8 @@ function readFilters(params: URLSearchParams): RecommendationFilters {
 }
 
 /** Recommended projects with URL-backed filters: a reload or shared link keeps them. */
-export function RecommendationList() {
+// memo: a refresh renders the dashboard again at every step of its progress.
+export const RecommendationList = memo(function RecommendationList() {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -72,6 +74,8 @@ export function RecommendationList() {
   const status = useRecommendationStatus()
   const list = useRecommendations(filters)
   const generating = isGenerating(status.data)
+  // The header says why a waiting generation waits (or a stalled one stopped).
+  const working = isWorking(status.data?.job)
   // Filters earn their place only when there is more than one page to narrow down; an active
   // filter (e.g. from a shared link) always stays visible so it can be cleared.
   const showFilters = filtered || (status.data?.count ?? 0) > FILTERS_MIN_COUNT
@@ -212,7 +216,7 @@ export function RecommendationList() {
         <DismissUndo key={dismissed.repositoryId} project={dismissed} onClose={closeUndo} />
       )}
 
-      {generating && (
+      {working && (
         <p role="status" className="text-muted-foreground text-sm">
           Preparing your recommendations…
         </p>
@@ -278,4 +282,4 @@ export function RecommendationList() {
       )}
     </section>
   )
-}
+})

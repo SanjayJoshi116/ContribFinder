@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '@/api/client'
-import { COVERAGE } from '@/test/render'
+import type { SyncJob } from '@/api/types'
+import { COMPLETED_JOB, COVERAGE } from '@/test/render'
 
-import { coverageText, startErrorText } from './messages'
+import { coverageText, startErrorText, waitingText } from './messages'
 
 const AT = new Date(2026, 10, 3, 14, 1, 0).getTime()
 const clock = (date: Date, options: Intl.DateTimeFormatOptions) =>
@@ -35,10 +36,59 @@ describe('coverageText', () => {
     )
   })
 
+  it('says that contributions are incomplete, once', () => {
+    const partial = { ...COVERAGE, contributions_incomplete: true }
+    expect(coverageText(partial)).toBe(
+      'GitHub returned only part of your contributions. Refresh to try again.',
+    )
+    expect(coverageText({ ...partial, unfinished_steps: ['contributions'] })).toBe(
+      'Not finished because GitHub stopped answering: contributions. Refresh to add what is missing.',
+    )
+  })
+
   it('names unfinished steps and the way to complete them', () => {
     expect(coverageText({ ...COVERAGE, unfinished_steps: ['dependencies', 'contributions'] })).toBe(
       'Not finished because GitHub stopped answering: dependencies and contributions. Refresh to add what is missing.',
     )
+  })
+})
+
+describe('waitingText', () => {
+  const job = (fields: Partial<SyncJob>) => ({ ...COMPLETED_JOB, ...fields }) as SyncJob
+  const due = (when: Date, error_code = 'github_rate_limited') =>
+    waitingText(job({ status: 'RETRYING', error_code, retry_at: when.toISOString() }), AT)
+
+  it('gives the reason and the clock time of the next attempt', () => {
+    const when = new Date(2026, 10, 3, 14, 5, 0)
+    const time = clock(when, { timeStyle: 'short' })
+    expect(due(when)).toBe(`GitHub is limiting requests right now. Trying again at ${time}.`)
+    expect(due(when, 'github_unavailable')).toBe(
+      `GitHub is not responding right now. Trying again at ${time}.`,
+    )
+  })
+
+  it('adds the date on another day', () => {
+    const when = new Date(2026, 10, 4, 0, 3, 0)
+    const time = clock(when, { dateStyle: 'medium', timeStyle: 'short' })
+    expect(due(when)).toContain(`Trying again at ${time}.`)
+  })
+
+  it('names no time once it has passed, nor without one', () => {
+    expect(due(new Date(2026, 10, 3, 14, 0, 0))).toBe(
+      'GitHub is limiting requests right now. Trying again automatically.',
+    )
+    expect(waitingText(job({ status: 'RETRYING' }), AT)).toBe(
+      'The work was interrupted. Trying again automatically.',
+    )
+  })
+
+  it('says that a job nobody took waits to start', () => {
+    expect(waitingText(job({ status: 'PENDING', waiting: true }), AT)).toMatch(/^Waiting to start/)
+  })
+
+  it('has nothing to say about a job that works or was just started', () => {
+    expect(waitingText(job({ status: 'RUNNING' }), AT)).toBeNull()
+    expect(waitingText(job({ status: 'PENDING' }), AT)).toBeNull()
   })
 })
 

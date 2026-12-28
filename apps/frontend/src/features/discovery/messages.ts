@@ -5,6 +5,8 @@ import {
   STALLED_NOTICE,
   gitHubFailureText,
   needsSignIn,
+  retryTime,
+  waitingText,
 } from '@/features/sync/messages'
 import { formatRelative } from '@/lib/format'
 
@@ -14,11 +16,26 @@ const GENERIC_FAILURE = 'Finding projects stopped unexpectedly. Refresh your pro
 export function discoveryFailure(job: SyncJob): string {
   const failure = GITHUB_FAILURES[job.error_code]
   if (!failure) return GENERIC_FAILURE
+  const time = retryTime(job)
   return gitHubFailureText(
     failure,
     'to find projects',
-    'We will look for projects again on your next refresh.',
+    time
+      ? `Refresh after ${time} to look for projects again.`
+      : 'We will look for projects again on your next refresh.',
   )
+}
+
+const STEP_UNITS: Record<string, string> = {
+  search: 'searches done',
+  analysis: 'projects checked',
+}
+
+/** "12 of 40 projects checked" for the running step of a run, or null when it counts nothing. */
+export function discoveryProgress(job: SyncJob | null): string | null {
+  if (!job?.progress || job.stalled) return null
+  const step = Object.keys(STEP_UNITS).find((name) => job.steps[name] === 'running')
+  return step ? `${job.progress.done} of ${job.progress.total} ${STEP_UNITS[step]}` : null
 }
 
 export interface DiscoveryMessage {
@@ -33,7 +50,10 @@ export function describeDiscovery(status: DiscoveryStatus, now?: number): Discov
   const { job, pool, last_completed_at } = status
   // Stalled before active: a stopped worker is not progressing (matches the header).
   if (isStalled(job)) return { text: `${STALLED_NOTICE}, or press Refresh.`, alert: false }
-  if (isActive(job)) return { text: 'Finding projects that match your profile…', alert: false }
+  if (job && isActive(job)) {
+    const text = waitingText(job) ?? 'Finding projects that match your profile…'
+    return { text, alert: false }
+  }
   if (job?.status === 'FAILED') {
     return { text: discoveryFailure(job), alert: true, signIn: needsSignIn(job.error_code) }
   }

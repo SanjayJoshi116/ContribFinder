@@ -95,11 +95,12 @@ class KeywordSearchService:
             for query in queries:
                 heartbeat(self.job)
                 try:
-                    pages.append(
-                        client.search_repositories(query, settings.DISCOVERY_RESULTS_PER_QUERY)
+                    page, _incomplete = client.search_repositories(
+                        query, settings.DISCOVERY_RESULTS_PER_QUERY
                     )
                 except GitHubValidationError:
                     continue
+                pages.append(page)
         if not pages:
             raise SearchRefused("GitHub refused every search")
         chosen = self._choose(pages, login)

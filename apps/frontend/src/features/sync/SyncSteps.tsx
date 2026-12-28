@@ -47,6 +47,14 @@ export function SyncSteps({ job }: { job: SyncJob }) {
             <span className="flex-1">{STEP_LABELS[step]}</span>
             <span className="text-muted-foreground text-sm">
               {stopped ? 'Stopped' : STEP_STATE_LABELS[state]}
+              {state === 'running' && !stopped && job.progress && (
+                <>
+                  {' · '}
+                  <span className="tabular-nums">
+                    {job.progress.done} of {job.progress.total}
+                  </span>
+                </>
+              )}
             </span>
           </li>
         )

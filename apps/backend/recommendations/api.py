@@ -18,9 +18,10 @@ from feedback.models import SavedRepository
 from issues.models import ContributionType, Difficulty, RecommendedIssue
 from jobs.models import SyncJob
 from repositories.models import ActivityLabel, RepositoryLanguage, RepositoryTopic
-from repositories.queries import latest_snapshot
+from repositories.queries import contributed_by, latest_snapshot
 from services.jobs import RECOMMENDATIONS
 from services.profiling.taxonomy import LINGUIST_INDEX, SKILLS_BY_SLUG
+from services.ranking.freshness import newly_recommended
 
 from .models import MatchLabel, Recommendation, RepositorySize
 from .serializers import (
@@ -112,7 +113,9 @@ class RecommendationFilter(filters.FilterSet):  # type: ignore[misc]
 def _user_recommendations(request: Request) -> QuerySet[Recommendation]:
     user = current_user(request)
     saved = SavedRepository.objects.filter(user=user, repository=OuterRef("repository"))
-    return Recommendation.objects.filter(developer__user=user).annotate(saved=Exists(saved))
+    return Recommendation.objects.filter(developer__user=user).annotate(
+        saved=Exists(saved), is_new=newly_recommended(user), contributed=contributed_by(user)
+    )
 
 
 class RecommendationListView(ListAPIView[Recommendation]):

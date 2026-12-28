@@ -1,7 +1,7 @@
 # Bug Backlog
 
 Findings from the codebase sweep on 2026-10-19 (v0.12.0, `main` @ 50acbb8) and the reviews of
-each fix release since; current through 0.12.83. Order: the full review sweep (top priority),
+each fix release since; current through 0.12.84. Order: the full review sweep (top priority),
 open items and known gaps, the release index, the fix-batch plan
 (nearly all shipped), the totals, then the review history (oldest first) with every row as
 verified.
@@ -121,6 +121,7 @@ a fresh holdout; they no longer wait for K-1 (since 2026-10-28).
 | K-4 | Docs-style repositories with a code language and no list topic (`system-design-primer`, `developer-roadmap`) pass `not_code`. Since 0.12.7 a suspected list (`awesome-*`, list topic) that declares manifest dependencies (lint or site tooling) passes too. | CHANGELOG 0.12.0, 0.12.7 | open (known limit; `ideas.md` §11) |
 | K-5 | Active config v2 is not an improvement over v1 on `benchmark-v1` (NDCG@10 +0.0195, P@5 −0.0333). | CLAUDE.md Phase 8b | open (a later config must win on `benchmark-v1`) |
 | K-6 | Expiring GitHub tokens are only partly checked with a real app. Seen 2026-12-27: the owner's app gives expiring tokens (access 8 hours, refresh token 182 days), stored at sign-in. Not checked: refused refresh, revocation with an expired token (mocked answers only). | OpenSpec `expiring-github-tokens` tasks 1.1, 5.3; CLAUDE_HISTORY 0.12.82 | open (before an app registered from 2027-01-05 is used) |
+| K-7 | A merged pull request counts as evidence for every main language of the project, also for those it did not touch. Measured 2026-12-28 on 8 public accounts: 101 of 249 pairs of project and language (41%). | `ideas.md` "GitHub" (P3); OpenSpec `measure-pull-request-languages` | open (the fix changes what is recommended: own OpenSpec change) |
 
 ## Fixed by release
 
@@ -247,6 +248,9 @@ later reviews). Every verified row is in exactly one batch (A-10 dropped). All s
 | 79 | **Failed weekly dependency audit** | DEP-4…DEP-10 | `audit.yml` runs of 2026-12-07 to 2026-12-21, and a local `audit:deps` on 2026-12-23 (DEP-8…DEP-10); versions checked with `npm ls` and `pip-audit`. all fixed in 0.12.81. |
 | 80 | **`/simplify` of 0.12.83** | SIM7-1…SIM7-21 | Four cleanup agents over the uncommitted 0.12.83 code, 2026-12-26. SIM7-1…SIM7-15, SIM7-20 and SIM7-21 fixed; SIM7-16…SIM7-19 skipped. |
 | 81 | **Review of 0.12.83** | CR10-1…CR10-5 | `/code-review` (high, older bugs included) and `/security-review` (no findings) of the uncommitted 0.12.83 code after batch 80, 2026-12-26; each row checked by reading. All fixed in 0.12.83. |
+| 82 | **Test runs of 0.12.84** | TST-1 | Found by the full backend run, 2026-12-28. Fixed in 0.12.84. |
+| 83 | **`/simplify` of 0.12.84** | SIM8-1…SIM8-14 | Four cleanup agents over the uncommitted 0.12.84 code, 2026-12-28. SIM8-1…SIM8-13 fixed; SIM8-14 skipped. |
+| 84 | **Review of 0.12.84** | CR11-1 | `/code-review` (high, older bugs included) of the uncommitted 0.12.84 code after batch 83, 2026-12-28; checked by reading. Fixed in 0.12.84 (`partial-search-answers`). `/security-review` found nothing. |
 
 Shipped: batch 1 in 0.12.1, 2 in 0.12.2, 3 in 0.12.3, 4 in 0.12.4, 5 and 12 in 0.12.5, 6 (with
 W-1…W-10) in 0.12.6, 7 and 13 in 0.12.7, 9 and 14 in 0.12.8, 10 and 15 in 0.12.9, 11 and 17 in
@@ -2172,3 +2176,42 @@ Batch 81. Source: `/code-review --include-pre-existing` (high) of the uncommitte
 | CR10-3 | correctness | `RepositoryList.tsx` | A running sync dropped a repository that was left out: every save got a 400 until the sync ended. | fixed: the list reloads and the draft stays; test |
 | CR10-4 | correctness | `features/sync/api.ts` | After two quick saves the page stopped at the first analysis and kept showing its profile. | fixed: `analysis` in the sync status, polled to its end; test |
 | CR10-5 | older bug | `services/github/sync.py` | `replace(year=1970)` raises on 29 February for a repository without a push time. | fixed: constant date; ordering test |
+
+## Test runs of 0.12.84 (2026-12-28)
+
+Batch 82. Source: the full backend `pytest` run of the uncommitted 0.12.84 code.
+
+| ID | Type | Where | Finding → failure | Status |
+|---|---|---|---|---|
+| TST-1 | test | `tests/test_rank_constraint.py` | Created rows with today's models after migrating back: any new column breaks it, and the older schema stayed behind for the tests after it. | fixed: rows created first, schema restored in `finally` |
+
+## `/simplify` of 0.12.84 (2026-12-28)
+
+Batch 83. Source: four review agents (reuse, simplification, efficiency, altitude) over the
+uncommitted 0.12.84 code. No behaviour change.
+
+| ID | Type | Where | Finding | Status |
+|---|---|---|---|---|
+| SIM8-1 | altitude | `features/sync/pipeline.ts`, `tabTitle.ts` | The order of the refresh jobs was written twice. | fixed: `usePipelineJobs` |
+| SIM8-2 | altitude | `RecommendationList.tsx`, `tabTitle.ts` | "Really working" read from a text function, twice. | fixed: `isWorking` in `jobTransitions.ts` |
+| SIM8-3 | reuse | `features/sync/messages.ts` | The failure text with a time was built by hand beside a prebuilt table. | fixed: `gitHubFailureText` for both |
+| SIM8-4 | simplification | `features/sync/pipeline.ts` | Stage type and text table used once. | fixed: texts returned directly |
+| SIM8-5 | simplification | `PastContribution` | A flag only to render nothing. | fixed: shown by the caller, as `NewBadge` |
+| SIM8-6 | efficiency | `RecommendationList`, `RepositoryList`, `LanguageChart` | Rendered again at every progress step of a refresh (read from the code, not measured). | fixed: `memo` |
+| SIM8-7 | altitude | `recommendations/api.py` | The rule for "new" sat in the view module. | fixed: `newly_recommended` in `services/ranking/freshness.py` |
+| SIM8-8 | reuse | `pull_request_languages.py` | Copy of the sync's list of skippable errors. | fixed: `SKIPPABLE` |
+| SIM8-9 | simplification | `pull_request_languages.py` | Figures counted under one name and copied to another. | fixed: `FIGURES` |
+| SIM8-10 | reuse | `services/job_progress.py` | Job type constants defined again. | fixed: from `services.jobs` |
+| SIM8-11 | simplification | `services/jobs.run_tracked_job` | Arguments that repeat the defaults of `_end_jobs`. | fixed |
+| SIM8-12 | simplification | `client.list_pull_request_files` | `int()` of an `int`. | fixed |
+| SIM8-13 | reuse | tests | Copied pull request item and retry time. | fixed: `pr_item`, `minutesAhead` |
+| SIM8-14 | efficiency | `newly_recommended` | Loads the whole last sync for one time. | skipped: one definition of "last completed" is worth more |
+
+## Review of 0.12.84 (2026-12-28)
+
+Batch 84. Source: `/code-review --include-pre-existing` (high) of the uncommitted code after batch 83.
+Then `/security-review` of the same code, with the fix of CR11-1: no HIGH or MEDIUM findings.
+
+| ID | Type | Where | Finding → failure | Status |
+|---|---|---|---|---|
+| CR11-1 | older bug | `client.search_merged_pull_requests`, `client.search_repositories` | `incomplete_results` ignored: after a search timeout a sync deleted contributions missing from the answer, and discovery pruned search records. | fixed: links and records kept, said on the dashboard, no cooldown; tests |

@@ -2155,6 +2155,11 @@
           "prs_merged_90d"
         ]
       },
+      "BackgroundWorkEnum": {
+        "enum": ["ok", "late", "unknown", "not_configured"],
+        "type": "string",
+        "description": "* `ok` - ok\n* `late` - late\n* `unknown` - unknown\n* `not_configured` - not_configured"
+      },
       "BlankEnum": {
         "enum": [""]
       },
@@ -2738,9 +2743,17 @@
               "type": "string",
               "description": "* `ok` - ok\n* `unavailable` - unavailable\n* `not_configured` - not_configured"
             }
+          },
+          "background_work": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BackgroundWorkEnum"
+              }
+            ],
+            "description": "Whether the scheduler and a worker ran lately. Never changes the status.\n\n* `ok` - ok\n* `late` - late\n* `unknown` - unknown\n* `not_configured` - not_configured"
           }
         },
-        "required": ["checks", "status"]
+        "required": ["background_work", "checks", "status"]
       },
       "HealthStatusEnum": {
         "enum": ["ok", "degraded"],
@@ -2986,6 +2999,18 @@
         "enum": ["title", "label", "body"],
         "type": "string",
         "description": "* `title` - title\n* `label` - label\n* `body` - body"
+      },
+      "JobProgress": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": ["done", "total"]
       },
       "JobTypeEnum": {
         "enum": [
@@ -3587,6 +3612,16 @@
             "readOnly": true,
             "description": "Whether the user saved it."
           },
+          "is_new": {
+            "type": "boolean",
+            "readOnly": true,
+            "description": "Entered the list since the last completed sync started."
+          },
+          "contributed": {
+            "type": "boolean",
+            "readOnly": true,
+            "description": "A merged pull request or push of the user there is stored."
+          },
           "relevant_issue_count": {
             "type": "integer",
             "readOnly": true
@@ -3599,8 +3634,10 @@
         },
         "required": [
           "activity_label",
+          "contributed",
           "generated_at",
           "id",
+          "is_new",
           "match_label",
           "openness",
           "reasons",
@@ -3696,6 +3733,16 @@
             "readOnly": true,
             "description": "Whether the user saved it."
           },
+          "is_new": {
+            "type": "boolean",
+            "readOnly": true,
+            "description": "Entered the list since the last completed sync started."
+          },
+          "contributed": {
+            "type": "boolean",
+            "readOnly": true,
+            "description": "A merged pull request or push of the user there is stored."
+          },
           "relevant_issue_count": {
             "type": "integer",
             "readOnly": true
@@ -3737,8 +3784,10 @@
         "required": [
           "activity_label",
           "activity_signals",
+          "contributed",
           "generated_at",
           "id",
+          "is_new",
           "issues",
           "languages",
           "match_label",
@@ -4135,9 +4184,21 @@
             "nullable": true,
             "readOnly": true,
             "description": "The current recommendation, or null when it is no longer recommended."
+          },
+          "contributed": {
+            "type": "boolean",
+            "readOnly": true,
+            "description": "A merged pull request or push of the user there is stored."
           }
         },
-        "required": ["activity_label", "recommendation", "repository", "repository_id", "saved_at"]
+        "required": [
+          "activity_label",
+          "contributed",
+          "recommendation",
+          "repository",
+          "repository_id",
+          "saved_at"
+        ]
       },
       "Setup": {
         "type": "object",
@@ -4238,7 +4299,7 @@
       },
       "SyncCoverage": {
         "type": "object",
-        "description": "What the last completed sync read. ``repositories_truncated``: GitHub's list was cut off,\nso the total is a minimum. Null counts: the step ended before it knew them.",
+        "description": "What the last completed sync read. ``repositories_truncated``: GitHub's list was cut off,\nso the total is a minimum. ``contributions_incomplete``: GitHub's search for them timed out.\nNull counts: the step ended before it knew them.",
         "properties": {
           "repositories_total": {
             "type": "integer"
@@ -4268,6 +4329,9 @@
             "type": "integer",
             "nullable": true
           },
+          "contributions_incomplete": {
+            "type": "boolean"
+          },
           "unfinished_steps": {
             "type": "array",
             "items": {
@@ -4278,6 +4342,7 @@
         "required": [
           "contributed_read",
           "contributed_total",
+          "contributions_incomplete",
           "manifests_read",
           "manifests_total",
           "repositories_read",
@@ -4289,7 +4354,7 @@
       },
       "SyncJob": {
         "type": "object",
-        "description": "Public view of a job. ``metadata`` and ``error_detail`` stay internal. ``stalled``: RUNNING\nwith no heartbeat for ``SYNC_STALE_AFTER_SECONDS`` (its worker died); reading changes\nnothing, recovery still resumes it.",
+        "description": "Public view of a job. ``metadata`` and ``error_detail`` stay internal. ``stalled``: RUNNING\nwith no heartbeat for ``SYNC_STALE_AFTER_SECONDS`` (its worker died); reading changes\nnothing, recovery still resumes it. ``waiting``: due for over a minute and not picked up.\n``retry_at``: when a RETRYING job runs again, or from when a job that failed on a rate limit is\nworth starting again. ``progress``: units done of the running step, the only part of\n``metadata`` shown; null for a step without units.",
         "properties": {
           "id": {
             "type": "integer",
@@ -4344,8 +4409,27 @@
             "readOnly": true,
             "nullable": true
           },
+          "retry_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "nullable": true
+          },
           "stalled": {
             "type": "boolean",
+            "readOnly": true
+          },
+          "waiting": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "progress": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JobProgress"
+              }
+            ],
+            "nullable": true,
             "readOnly": true
           }
         },
@@ -4356,10 +4440,13 @@
           "error_code",
           "id",
           "job_type",
+          "progress",
+          "retry_at",
           "stalled",
           "started_at",
           "status",
-          "steps"
+          "steps",
+          "waiting"
         ]
       },
       "SyncJobStatusEnum": {

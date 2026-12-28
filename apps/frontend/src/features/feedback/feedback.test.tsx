@@ -54,6 +54,8 @@ const RECOMMENDATION = {
   },
   setup: { ci: null, tests: null, dev_environment: null, docker_compose: null },
   saved: false,
+  is_new: false,
+  contributed: false,
   relevant_issue_count: 0,
   generated_at: '2026-09-29T10:00:00Z',
 }
@@ -508,6 +510,7 @@ describe('failed refresh', () => {
       repository_id: 70,
       repository: REPOSITORY,
       saved_at: '2026-09-29T10:00:00Z',
+      contributed: false,
       activity_label: '',
       recommendation: null,
     }
@@ -552,6 +555,7 @@ describe('saved projects page', () => {
             repository_id: 70,
             repository: REPOSITORY,
             saved_at: '2026-09-29T10:00:00Z',
+            contributed: false,
             activity_label: 'recently_active',
             recommendation: { id: 7, match_label: 'strong', reasons: RECOMMENDATION.reasons },
           },
@@ -559,6 +563,7 @@ describe('saved projects page', () => {
             repository_id: 71,
             repository: { ...REPOSITORY, full_name: 'old/project', name: 'project' },
             saved_at: '2026-09-20T10:00:00Z',
+            contributed: true,
             activity_label: '',
             recommendation: null,
           },
@@ -598,6 +603,8 @@ describe('saved projects page', () => {
     const old = screen.getByRole('article', { name: 'old/project' })
     expect(within(old).getByText(/no longer recommended/i)).toBeInTheDocument()
     expect(within(old).queryByText(/match/i)).not.toBeInTheDocument()
+    expect(within(old).getByText('You contributed here before')).toBeInTheDocument()
+    expect(within(current).queryByText(/contributed/)).not.toBeInTheDocument()
 
     const hiddenList = await screen.findByRole('list', { name: 'Hidden projects' })
     const [plain, withReason] = within(hiddenList).getAllByRole('listitem')
@@ -613,6 +620,7 @@ describe('saved projects page', () => {
       repository_id: 100 + n,
       repository: { ...REPOSITORY, full_name: `org/repo-${n}`, name: `repo-${n}` },
       saved_at: '2026-09-29T10:00:00Z',
+      contributed: false,
       activity_label: '',
       recommendation: null,
     })
@@ -644,6 +652,7 @@ describe('saved projects page', () => {
       repository_id: 100 + n,
       repository: { ...REPOSITORY, full_name: `org/repo-${n}`, name: `repo-${n}` },
       saved_at: '2026-09-29T10:00:00Z',
+      contributed: false,
       activity_label: '',
       recommendation: null,
     })
@@ -769,6 +778,17 @@ describe('pipeline stage line', () => {
     })
     renderRoute('/app')
     expect(await screen.findByText('Preparing recommendations…')).toBeInTheDocument()
+  })
+
+  it('does not say that recommendations are prepared while the generation waits', async () => {
+    mockFetch({
+      ...WITH_RECOMMENDATION,
+      'GET /api/v1/recommendations/status': () =>
+        json({ ...GENERATED, job: { ...GENERATED.job, status: 'PENDING', waiting: true } }),
+    })
+    renderRoute('/app')
+    expect(await screen.findByText(/^Waiting to start/)).toBeInTheDocument()
+    expect(screen.queryByText(/Preparing/)).not.toBeInTheDocument()
   })
 
   it('says a stalled sync stopped and lets the user start a new one', async () => {
@@ -1154,6 +1174,7 @@ describe('failed feedback actions', () => {
     repository_id: 70,
     repository: REPOSITORY,
     saved_at: '2026-09-29T10:00:00Z',
+    contributed: false,
     activity_label: '',
     recommendation: null,
   }

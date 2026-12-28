@@ -458,7 +458,7 @@ When the session ends or a signed-out visitor opens a signed-in page, the sign-i
 - **THEN** they land on the dashboard
 
 ### Requirement: Control to sign out other devices
-The dashboard SHALL offer "Sign out other devices" with a text saying that nothing is deleted. It SHALL say when it worked and when it failed. It SHALL NOT run together with logging out, disconnecting or a deletion.
+The account page SHALL offer "Sign out other devices" with a text saying that nothing is deleted. It SHALL say when it worked and when it failed. It SHALL NOT run together with logging out, disconnecting or a deletion.
 
 #### Scenario: Success
 - **WHEN** the user uses the control and the request succeeds
@@ -468,3 +468,118 @@ The dashboard SHALL offer "Sign out other devices" with a text saying that nothi
 - **WHEN** the request fails
 - **THEN** a message next to the control says so, and the control can be used again
 
+### Requirement: Waiting jobs explained
+While a job waits, the interface SHALL NOT describe it as progressing. For a RETRYING job it SHALL give
+the reason, in the same words as for a failed job with that code, and the clock time of the next attempt
+(with the date when it is another day). Without a known time, or once that time has passed, it SHALL say
+that it tries again automatically. For a job with `waiting: true` it SHALL say that the job waits to
+start. This SHALL hold on the dashboard, on onboarding, on the discovery card and on the search page.
+
+A job that failed on a rate limit SHALL be shown with the clock time from which trying again makes sense
+instead of "in a few minutes"; without a known time, or once it has passed, the general advice SHALL be
+shown. A waiting job SHALL still count as unfinished: its status is polled, and Refresh stays disabled
+while the sync waits.
+
+#### Scenario: Rate limited on the dashboard
+- **WHEN** the sync status returns a RETRYING job with `github_rate_limited` and `retry_at` 14:05
+- **THEN** the dashboard says that GitHub is limiting requests and that it tries again at 14:05, not "Syncing GitHub data…"
+
+#### Scenario: Rate limited during onboarding
+- **WHEN** onboarding shows the same job
+- **THEN** it gives the same reason and time
+
+#### Scenario: Discovery retried
+- **WHEN** the discovery status returns a RETRYING job with `github_unavailable` and a `retry_at`
+- **THEN** the header and the discovery card say that GitHub is not responding and when it is tried again
+
+#### Scenario: Time passed
+- **WHEN** a RETRYING job's `retry_at` has passed and `waiting` is still false
+- **THEN** the page says that it tries again automatically, without a time
+
+#### Scenario: Not picked up
+- **WHEN** the sync status returns a PENDING job with `waiting: true`
+- **THEN** the dashboard and onboarding say that the job waits to start, and the page continues as usual once it runs
+
+#### Scenario: Failed on a long limit
+- **WHEN** the last sync failed with `github_rate_limited` and `retry_at` 14:40
+- **THEN** the page advises to try again after 14:40
+
+### Requirement: Progress counts shown
+When a running job has a progress, onboarding SHALL show it with the running step and the discovery card SHALL
+show it with what is counted ("12 of 40 projects checked"). It SHALL be text, never a percentage. Without a
+progress the pages SHALL look as before. A changed count SHALL NOT be announced by screen readers on every
+poll. A stalled job SHALL NOT show a count as if it were moving.
+
+#### Scenario: Onboarding
+- **WHEN** onboarding shows a sync whose languages step runs with a progress of 12 out of 40
+- **THEN** that step shows "In progress" and "12 of 40", and the other steps show no count
+
+#### Scenario: Discovery card
+- **WHEN** the discovery status returns a RUNNING job in its analysis step with a progress of 25 out of 60
+- **THEN** the card says that projects are being found and that 25 of 60 projects are checked
+
+#### Scenario: No progress known
+- **WHEN** the running step has no progress
+- **THEN** the page shows no count and no placeholder
+
+#### Scenario: Screen reader
+- **WHEN** the count changes from 25 to 26
+- **THEN** the change is not announced, because the count is outside the live region
+
+#### Scenario: Stalled sync
+- **WHEN** a sync is stalled in its languages step
+- **THEN** the step shows as stopped, without a count
+
+### Requirement: Tab title during a refresh
+On the dashboard and onboarding, while the tab is hidden, the tab title SHALL say that work is going on while a
+job of the pipeline (sync, analysis, discovery, recommendations) is active and neither waiting nor stalled, and
+that the results are ready once the pipeline has ended with a completed recommendation generation that started
+after the last sync, analysis and discovery. Otherwise, and when the tab is visible, the title SHALL be the
+application's usual one. It SHALL also return to that when the user leaves these pages.
+
+To follow the pipeline, the status of an active job SHALL also be polled while the tab is hidden, at least 15
+seconds apart. A status without an active job SHALL NOT be polled in a hidden tab. On returning to the tab the
+statuses SHALL be read at once, as before.
+
+#### Scenario: Ready in the background
+- **WHEN** the user starts a refresh, switches to another tab, and sync, discovery and recommendations complete
+- **THEN** the title says that work is going on and then that the results are ready, without a visit to the tab
+
+#### Scenario: Back in the tab
+- **WHEN** the title says that the results are ready and the user opens the tab
+- **THEN** the title is the usual one again and the page shows the new results
+
+#### Scenario: First run
+- **WHEN** a new user leaves the tab on the onboarding page and the first run completes
+- **THEN** the page moves on to the dashboard and the title says that the results are ready
+
+#### Scenario: Refresh fails in the background
+- **WHEN** the discovery fails while the tab is hidden
+- **THEN** the title is the usual one and does not say that results are ready
+
+#### Scenario: Tab stays visible
+- **WHEN** the user watches the refresh
+- **THEN** the title does not change
+
+#### Scenario: Idle hidden tab
+- **WHEN** the tab is hidden and no job is active
+- **THEN** no status request is sent
+
+### Requirement: Account page
+The SPA SHALL provide an account page at `/app/account` with the GitHub connection (the connected username and "Disconnect GitHub"), the control to sign out other devices, and the data controls. Every signed-in page SHALL link to it from the header with the accessible name "Account", also at phone width. The page SHALL work without a completed sync and SHALL NOT redirect to onboarding. Only one account action SHALL run at a time. The dashboard SHALL NOT repeat these controls.
+
+#### Scenario: Opened from the dashboard
+- **WHEN** a signed-in user follows "Account" in the header
+- **THEN** the account page shows the GitHub connection, the control for other devices and the data controls
+
+#### Scenario: First sync failed
+- **WHEN** a user whose first sync failed is on the onboarding page and follows "Account"
+- **THEN** the account page opens, and they can disconnect GitHub or delete their account
+
+#### Scenario: After deleting GitHub data
+- **WHEN** a user deletes their GitHub data on the account page
+- **THEN** they are taken to onboarding, and can still open the account page from there
+
+#### Scenario: Signed out
+- **WHEN** a signed-out visitor opens `/app/account`
+- **THEN** the sign-in page is shown

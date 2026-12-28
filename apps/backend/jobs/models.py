@@ -21,7 +21,8 @@ _ACTIVE = [status.value for status in ACTIVE_STATUSES]
 class SyncJob(models.Model):
     """A tracked background job (SRS-2 §46). Generic: later phases add job types.
 
-    ``steps`` maps step name → StepState. ``error_code`` is machine-readable and safe to expose;
+    ``steps`` maps step name → StepState. ``error_code`` is machine-readable and safe to expose
+    (also set while RETRYING: why the last attempt failed);
     ``error_detail`` and ``metadata`` are internal and never contain credentials.
     """
 
@@ -59,6 +60,9 @@ class SyncJob(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     started_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
+    # RETRYING: when the next attempt is due. FAILED on a rate limit: when GitHub accepts requests
+    # again. Information only; cleared by each claim.
+    retry_at = models.DateTimeField(null=True, blank=True)
     # Set by each claim; only the worker holding the current token may write (job-claim-fencing
     # D1). Internal: never serialized.
     claim_token = models.UUIDField(null=True, blank=True, editable=False)

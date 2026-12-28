@@ -438,6 +438,18 @@ def test_rejected_query_keeps_its_records(user, developer, respx_mock) -> None:
     ]
 
 
+@override_settings(DISCOVERY_MAX_ANALYSES_PER_RUN=0)
+@pytest.mark.parametrize("timed_out", [True, False])
+def test_query_answered_in_part_keeps_its_records(user, developer, respx_mock, timed_out) -> None:
+    add_candidate(developer, fresh_repo(954, "o/kept"), rank=3)  # by the Python language search
+    respx_mock.get(f"{API}/search/repositories").respond(
+        200, json={"incomplete_results": timed_out, "items": []}
+    )
+    job = run(user)
+    assert ("language:python" in job.metadata["queries_incomplete"]) is timed_out
+    assert CandidateDiscovery.objects.exists() is timed_out
+
+
 def test_cancelled_run_writes_nothing_in_the_pool_step(user, developer) -> None:
     stale = make_candidate_repo(952, "o/expired")
     add_candidate(developer, stale, seen=timezone.now() - timedelta(days=60))

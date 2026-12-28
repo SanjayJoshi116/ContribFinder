@@ -60,7 +60,7 @@ def test_completion_is_not_visible_before_its_follow_up(other) -> None:
     assert committed(other, user) == {SYNC: "COMPLETED", DISCOVERY: "PENDING"}
 
 
-def test_failure_and_its_follow_up_commit_together(other) -> None:
+def test_failure_and_its_follow_up_commit_together(other, monkeypatch) -> None:
     user = cast(User, UserFactory())
     job = new_job(user)
     seen: list[dict[str, str]] = []
@@ -72,7 +72,8 @@ def test_failure_and_its_follow_up_commit_together(other) -> None:
         seen.append(committed(other, user))
         jobs.new_job(user, DISCOVERY)
 
-    jobs.run_tracked_job(MagicMock(), job.pk, runner, on_failed=rerun)
+    monkeypatch.setitem(jobs.ON_FAILED, SYNC, rerun)
+    jobs.run_tracked_job(MagicMock(), job.pk, runner)
 
     assert seen == [{SYNC: "RUNNING"}]
     assert committed(other, user) == {SYNC: "FAILED", DISCOVERY: "PENDING"}

@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import type { ApiError } from '@/api/client'
 import type { DiscoveryStatus } from '@/api/types'
-import { fetchStatusAndRefresh, isActive } from '@/app/jobTransitions'
+import { fetchStatusAndRefresh, isActive, pollInterval } from '@/app/jobTransitions'
 import { recommendationStatusKey } from '@/features/recommendations/api'
 
 // Under ['jobs'], so a completed sync (useSyncStatus) invalidates it: a completed sync
@@ -28,6 +28,7 @@ export function useDiscoveryStatus(enabled = true) {
     staleTime: 0,
     enabled,
     refetchInterval: (query) =>
-      isActive(query.state.data?.job) ? DISCOVERY_POLL_INTERVAL_MS : false,
+      pollInterval(isActive(query.state.data?.job), DISCOVERY_POLL_INTERVAL_MS),
+    refetchIntervalInBackground: true,
   })
 }

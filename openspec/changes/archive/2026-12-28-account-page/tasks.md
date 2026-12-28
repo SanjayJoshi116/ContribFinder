@@ -12,5 +12,5 @@
 ## 3. Checks and release
 
 - [x] 3.1 In parallel: frontend test, lint, format, typecheck, build; backend `test_privacy_coverage.py`
-- [ ] 3.2 Retake the README screenshots that show the header or the end of the dashboard
+- [x] 3.2 Retake the README screenshots that show the header or the end of the dashboard
 - [x] 3.3 Release housekeeping (CLAUDE.md §8); move the idea to "Shipped" in `ideas.md`

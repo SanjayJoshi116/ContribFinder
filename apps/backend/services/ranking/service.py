@@ -226,7 +226,12 @@ class RecommendationService:
                     to_update.append(rec)
                 else:
                     to_create.append(
-                        Recommendation(developer=profile, repository_id=s.repo.id, **fields)
+                        Recommendation(
+                            developer=profile,
+                            repository_id=s.repo.id,
+                            first_recommended_at=now,
+                            **fields,
+                        )
                     )
             Recommendation.objects.filter(pk__in=[r.pk for r in existing.values()]).delete()
             if to_update:

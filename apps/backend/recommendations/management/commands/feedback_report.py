@@ -85,6 +85,7 @@ class Command(BaseCommand):
             self.stdout.write(f"  calibration: {verdict}")
             if config.dismiss_reasons:
                 self.stdout.write(f"  dismiss reasons: {_counts(config.dismiss_reasons)}")
+            self.stdout.write(f"  merged contributions: {config.merged_contributions}")
         if report.unattributed:
             self.stdout.write(
                 f"\nWithout a recommendation snapshot (in no share): {_counts(report.unattributed)}"
@@ -98,7 +99,11 @@ class Command(BaseCommand):
             "undone): a share of decisive outcomes, not of recommendations shown. Action counts "
             "are every event. '-' = below the minimum. Coverage = the part of the bucket weight "
             "behind the adjusted share; compare adjusted shares at similar coverage. Label "
-            "shares are not adjusted for rank; read the calibration with the user counts."
+            "shares are not adjusted for rank; read the calibration with the user counts. "
+            "Merged contributions = projects where the user's first stored contribution, with a "
+            "merged pull request, came after they saved or opened the project. It followed the "
+            "feedback; this does not show that the feedback caused it. The number is a minimum: "
+            "contributions after the user's last sync, or without a click here, are not known."
         )
 
     def _table(self, title: str, rows: list[tuple[str, BucketRow | LabelRow]]) -> None:

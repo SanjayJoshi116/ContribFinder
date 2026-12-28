@@ -591,6 +591,14 @@ export interface components {
       readonly latest_release_at: string | null
       readonly open_issues: number
     }
+    /**
+     * @description * `ok` - ok
+     *     * `late` - late
+     *     * `unknown` - unknown
+     *     * `not_configured` - not_configured
+     * @enum {string}
+     */
+    BackgroundWorkEnum: 'ok' | 'late' | 'unknown' | 'not_configured'
     /** @enum {unknown} */
     BlankEnum: ''
     CandidateDiscovery: {
@@ -845,6 +853,15 @@ export interface components {
       checks: {
         [key: string]: 'ok' | 'unavailable' | 'not_configured'
       }
+      /**
+       * @description Whether the scheduler and a worker ran lately. Never changes the status.
+       *
+       *     * `ok` - ok
+       *     * `late` - late
+       *     * `unknown` - unknown
+       *     * `not_configured` - not_configured
+       */
+      background_work: components['schemas']['BackgroundWorkEnum']
     }
     /**
      * @description * `ok` - ok
@@ -946,6 +963,10 @@ export interface components {
      * @enum {string}
      */
     IssueTechnologySourceEnum: 'title' | 'label' | 'body'
+    JobProgress: {
+      done: number
+      total: number
+    }
     /**
      * @description * `github_profile_sync` - Github Profile Sync
      *     * `profile_analysis` - Profile Analysis
@@ -1223,6 +1244,10 @@ export interface components {
       readonly setup: components['schemas']['Setup']
       /** @description Whether the user saved it. */
       readonly saved: boolean
+      /** @description Entered the list since the last completed sync started. */
+      readonly is_new: boolean
+      /** @description A merged pull request or push of the user there is stored. */
+      readonly contributed: boolean
       readonly relevant_issue_count: number
       /** Format: date-time */
       readonly generated_at: string
@@ -1249,6 +1274,10 @@ export interface components {
       readonly setup: components['schemas']['Setup']
       /** @description Whether the user saved it. */
       readonly saved: boolean
+      /** @description Entered the list since the last completed sync started. */
+      readonly is_new: boolean
+      /** @description A merged pull request or push of the user there is stored. */
+      readonly contributed: boolean
       readonly relevant_issue_count: number
       /** Format: date-time */
       readonly generated_at: string
@@ -1361,6 +1390,8 @@ export interface components {
         components['schemas']['ActivityLabelEnum'] | components['schemas']['BlankEnum']
       /** @description The current recommendation, or null when it is no longer recommended. */
       readonly recommendation: components['schemas']['SavedRecommendation'] | null
+      /** @description A merged pull request or push of the user there is stored. */
+      readonly contributed: boolean
     }
     /**
      * @description Setup facts seen at the repository root: true found, false not found there, null not
@@ -1412,7 +1443,8 @@ export interface components {
       | 'repeated_contribution'
     /**
      * @description What the last completed sync read. ``repositories_truncated``: GitHub's list was cut off,
-     *     so the total is a minimum. Null counts: the step ended before it knew them.
+     *     so the total is a minimum. ``contributions_incomplete``: GitHub's search for them timed out.
+     *     Null counts: the step ended before it knew them.
      */
     SyncCoverage: {
       repositories_total: number
@@ -1423,12 +1455,16 @@ export interface components {
       manifests_read: number | null
       contributed_total: number | null
       contributed_read: number | null
+      contributions_incomplete: boolean
       unfinished_steps: string[]
     }
     /**
      * @description Public view of a job. ``metadata`` and ``error_detail`` stay internal. ``stalled``: RUNNING
      *     with no heartbeat for ``SYNC_STALE_AFTER_SECONDS`` (its worker died); reading changes
-     *     nothing, recovery still resumes it.
+     *     nothing, recovery still resumes it. ``waiting``: due for over a minute and not picked up.
+     *     ``retry_at``: when a RETRYING job runs again, or from when a job that failed on a rate limit is
+     *     worth starting again. ``progress``: units done of the running step, the only part of
+     *     ``metadata`` shown; null for a step without units.
      */
     SyncJob: {
       readonly id: number
@@ -1445,7 +1481,11 @@ export interface components {
       readonly started_at: string | null
       /** Format: date-time */
       readonly completed_at: string | null
+      /** Format: date-time */
+      readonly retry_at: string | null
       readonly stalled: boolean
+      readonly waiting: boolean
+      readonly progress: components['schemas']['JobProgress'] | null
     }
     /**
      * @description * `PENDING` - Pending

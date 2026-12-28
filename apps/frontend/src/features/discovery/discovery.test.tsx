@@ -9,13 +9,14 @@ import {
   SYNCED_USER,
   discoveryJob,
   json,
+  minutesAhead,
   mockFetch,
   renderRoute,
 } from '@/test/render'
 
 import { formatRelative } from '@/lib/format'
 
-import { describeDiscovery, discoveryFailure } from './messages'
+import { describeDiscovery, discoveryFailure, discoveryProgress } from './messages'
 
 const NOW = new Date('2026-09-28T12:00:00Z').getTime()
 const POOL = { ...EMPTY_POOL, total: 120, eligible: 95, awaiting_analysis: 15, ineligible: 10 }
@@ -87,6 +88,22 @@ describe('describeDiscovery', () => {
     expect(text).not.toMatch(/finding projects/i)
   })
 
+  it('says why a run waits and until when, not that it finds projects', () => {
+    const { retry_at } = minutesAhead(5)
+    const job = { ...discoveryJob('RETRYING', 'github_unavailable'), retry_at } as SyncJob
+    const { text, alert } = describeDiscovery(status(job))
+    expect(text).toMatch(/^GitHub is not responding right now\. Trying again at .+\.$/)
+    expect(alert).toBe(false)
+    const waiting = { ...discoveryJob('PENDING'), waiting: true } as SyncJob
+    expect(describeDiscovery(status(waiting)).text).toMatch(/^Waiting to start/)
+  })
+
+  it('names the time a failed run is worth repeating', () => {
+    const { retry_at } = minutesAhead(40)
+    const job = { ...discoveryJob('FAILED', 'github_rate_limited'), retry_at } as SyncJob
+    expect(discoveryFailure(job)).toMatch(/Refresh after .+ to look for projects again\.$/)
+  })
+
   it('uses the shared GitHub reason, with its own next step', () => {
     expect(discoveryFailure(discoveryJob('FAILED', 'github_not_connected') as SyncJob)).toBe(
       'Your GitHub account is not connected. Sign in with GitHub to find projects.',
@@ -94,8 +111,46 @@ describe('describeDiscovery', () => {
   })
 })
 
+describe('discoveryProgress', () => {
+  const at = (step: string, extra: object = {}) =>
+    ({
+      ...discoveryJob('RUNNING'),
+      steps: { [step]: 'running' },
+      progress: { done: 25, total: 60 },
+      ...extra,
+    }) as unknown as SyncJob
+
+  it('says what is counted', () => {
+    expect(discoveryProgress(at('search'))).toBe('25 of 60 searches done')
+    expect(discoveryProgress(at('analysis'))).toBe('25 of 60 projects checked')
+  })
+
+  it('counts nothing without a progress, nor for a stalled run', () => {
+    expect(discoveryProgress(at('analysis', { progress: null }))).toBeNull()
+    expect(discoveryProgress(at('analysis', { stalled: true }))).toBeNull()
+    expect(discoveryProgress(null)).toBeNull()
+  })
+})
+
 describe('discovery card', () => {
   const ME_ROUTE = { 'GET /api/v1/auth/me': () => json(ME) }
+
+  it('shows the count outside the live region', async () => {
+    const job = {
+      ...discoveryJob('RUNNING'),
+      steps: { analysis: 'running' },
+      progress: { done: 25, total: 60 },
+    }
+    mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      'GET /api/v1/discovery/status': () => json(status(job as unknown as SyncJob)),
+    })
+    renderRoute('/app')
+    const count = await screen.findByText('25 of 60 projects checked')
+    expect(count.closest('[aria-live], [role="status"]')).toBeNull()
+    expect(screen.getByText(/^Finding projects that match/)).toBeInTheDocument()
+  })
 
   it('moves from finding to completed without a reload', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -157,6 +212,20 @@ describe('discovery card', () => {
     await vi.advanceTimersByTimeAsync(3100)
     await waitFor(() => expect(screen.queryByText('Finding projects…')).not.toBeInTheDocument())
     expect(calls).toBeGreaterThanOrEqual(2)
+  })
+
+  it('gives the same reason in the header and on the card while a run waits', async () => {
+    const { retry_at } = minutesAhead(5)
+    mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      'GET /api/v1/discovery/status': () =>
+        json(status({ ...discoveryJob('RETRYING', 'github_unavailable'), retry_at } as SyncJob)),
+    })
+    renderRoute('/app')
+    await screen.findByRole('region', { name: 'Project discovery' })
+    expect(await screen.findAllByText(/not responding right now\. Trying again at/)).toHaveLength(2)
+    expect(screen.queryByText(/finding projects/i)).not.toBeInTheDocument()
   })
 
   it('shows a failure as an alert', async () => {

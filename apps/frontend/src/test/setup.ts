@@ -3,6 +3,7 @@ import { cleanup, configure } from '@testing-library/react'
 import { afterEach } from 'vitest'
 
 import { preloadLazyComponents } from '@/app/lazyLoaders'
+import { forgetFollowedRefresh } from '@/features/sync/tabTitle'
 import { forgetScrolledEntries } from '@/lib/useScrollToHash'
 
 // Test files run in parallel workers; under load (Windows, CI) a first render with mocked
@@ -12,6 +13,7 @@ configure({ asyncUtilTimeout: 5000 })
 afterEach(() => {
   cleanup()
   forgetScrolledEntries()
+  forgetFollowedRefresh()
 })
 
 // Lazy components load on first render. Recharts (LanguageChart) evaluates for about a second

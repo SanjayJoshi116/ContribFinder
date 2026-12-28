@@ -14,8 +14,10 @@ from e2e.builders import make_candidate_repo
 from jobs.models import SyncJob
 from repositories.models import Repository, UserRepository
 from services.github.errors import GitHubTransientError
+from services.github.sync import coverage, cut_short
 
 from .factories import UserFactory
+from .test_github_client_profile import pr_item
 from .test_github_sync import API, mock_github, repo_json, run, running_sync_job
 from .test_github_sync_profile import calls, links, mock_contributions
 
@@ -86,6 +88,25 @@ def test_pull_requests_outside_a_cut_off_search_stay(user: User) -> None:
     answer(7, "org/prs")
     sync(user, prs=["a/seen", "a/seen"])  # one of them is over the limit
     assert links(user) == {"org/prs": (3, 0), "a/seen": (5, 0)}
+
+
+@respx.mock
+def test_pull_requests_missing_from_a_search_that_timed_out_stay(user: User) -> None:
+    linked(user, 7, "org/prs", prs=3)
+    linked(user, 150, "a/seen", prs=5)
+    answer(7, "org/prs")
+    mock_github(respx.mock, repos=[repo_json(1)])
+    mock_contributions(respx.mock, prs=["a/seen"])
+    respx.get(f"{API}/search/issues").respond(
+        200, json={"incomplete_results": True, "items": [pr_item("a/seen")]}
+    )
+    job = running_sync_job(user)
+    run(job)
+    job.refresh_from_db()
+    assert links(user) == {"org/prs": (3, 0), "a/seen": (5, 0)}
+    summary = coverage(job)
+    assert summary is not None and summary["contributions_incomplete"] is True
+    assert cut_short(job)  # no cooldown: a refresh can add what is missing
 
 
 @respx.mock

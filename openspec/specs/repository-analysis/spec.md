@@ -311,3 +311,22 @@ When the refresh of a repository that released its name cannot be sent because t
 #### Scenario: Broker down after a search
 - **WHEN** a discovery search stores `org/tool` (GitHub ID 3) while pooled repositories `Org/Tool` (GitHub ID 1) and `ORG/TOOL` (GitHub ID 2) hold that name, and the broker refuses the first of their two refresh tasks
 - **THEN** the search's results stay stored and its step does not fail, the second task is sent, and the first repository is not stamped as queued
+
+### Requirement: Background refreshes give way
+A queued repository refresh SHALL start only when no user job (profile sync, profile analysis, discovery,
+recommendation generation, keyword search) and no other background task is waiting in the queue, whatever
+was queued first. This SHALL also hold for a refresh that is retried and for the refresh of a released
+name. A refresh that already runs SHALL be left to finish. Refreshes SHALL still run in the order they were
+queued among themselves, and which repositories are refreshed and when they are queued SHALL NOT change.
+
+#### Scenario: Sync started behind a batch
+- **WHEN** 50 refreshes are queued, all worker slots are busy with some of them, and a user starts a sync
+- **THEN** the sync takes the next free slot, before the refreshes still waiting
+
+#### Scenario: Retried refresh
+- **WHEN** a refresh hits a rate limit and is queued again for a later time
+- **THEN** it still gives way to user jobs then
+
+#### Scenario: Nothing else waiting
+- **WHEN** only refreshes are queued
+- **THEN** they run at once, as many at a time as the worker has slots

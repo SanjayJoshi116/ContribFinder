@@ -21,6 +21,7 @@ def client():
 
 def pr_item(repo: str, merged: str | None = "2026-08-01T10:00:00Z") -> dict[str, object]:
     return {
+        "number": 12,
         "repository_url": f"{API}/repos/{repo}",
         "pull_request": {"merged_at": merged},
     }
@@ -111,11 +112,56 @@ def test_search_merged_pull_requests_paginates(client) -> None:
         ),
         respx.MockResponse(200, json={"total_count": 3, "items": [pr_item("pallets/flask")]}),
     ]
-    refs, truncated = client.search_merged_pull_requests("octocat")
+    refs, truncated, _ = client.search_merged_pull_requests("octocat")
     assert [r.repo_full_name for r in refs] == ["pallets/flask", "psf/requests", "pallets/flask"]
     assert truncated is False
     query = route.calls[0].request.url.params["q"]
     assert query == "type:pr author:octocat is:merged is:public -user:octocat"
+
+
+@respx.mock
+def test_search_that_timed_out_on_one_page(client) -> None:
+    respx.get(f"{API}/search/issues").side_effect = [
+        respx.MockResponse(
+            200,
+            json={"incomplete_results": True, "items": [pr_item("pallets/flask")]},
+            headers={"Link": f'<{API}/search/issues?page=2>; rel="next"'},
+        ),
+        respx.MockResponse(200, json={"incomplete_results": False, "items": []}),
+    ]
+    refs, cut_off, incomplete = client.search_merged_pull_requests("octocat")
+    assert ([r.repo_full_name for r in refs], cut_off, incomplete) == (
+        ["pallets/flask"],
+        True,
+        True,
+    )
+
+
+@respx.mock
+def test_search_with_its_own_limit(client) -> None:
+    items = [pr_item(f"o/r{n}") for n in range(3)]
+    respx.get(f"{API}/search/issues").respond(200, json={"items": items})
+    refs, truncated, _ = client.search_merged_pull_requests("octocat", 2)
+    assert [(r.repo_full_name, r.number) for r in refs] == [("o/r0", 12), ("o/r1", 12)]
+    assert truncated is True
+
+
+@respx.mock
+@pytest.mark.parametrize("pages", [1, 3, 4])
+def test_pull_request_files(client, pages: int) -> None:
+    url = f"{API}/repos/o/r/pulls/7/files"
+    route = respx.get(url)
+    route.side_effect = [
+        respx.MockResponse(
+            200,
+            json=[{"filename": f"src/{n}.py", "status": "modified"}],
+            headers={"Link": f'<{url}?page={n + 1}>; rel="next"'} if n < pages else {},
+        )
+        for n in range(1, pages + 1)
+    ]
+    files, incomplete = client.list_pull_request_files("o/r", 7)
+    assert files == [f"src/{n}.py" for n in range(1, min(pages, 3) + 1)]
+    assert incomplete is (pages > 3)
 
 
 @respx.mock
@@ -126,7 +172,7 @@ def test_search_is_capped(client) -> None:
         json={"items": [pr_item(f"o/r{i}") for i in range(100)]},
         headers={"Link": f'<{API}/search/issues?page=2>; rel="next"'},
     )
-    refs, truncated = client.search_merged_pull_requests("octocat")
+    refs, truncated, _ = client.search_merged_pull_requests("octocat")
     assert len(refs) == 100
     assert truncated is True
     assert len(respx.calls) == 1

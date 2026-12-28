@@ -9,11 +9,13 @@ from django.db.models import (
     Case,
     CharField,
     DurationField,
+    Exists,
     ExpressionWrapper,
     F,
     FloatField,
     Func,
     IntegerField,
+    OuterRef,
     Prefetch,
     Q,
     QuerySet,
@@ -45,6 +47,19 @@ def counted_for_profile(user: User) -> QuerySet[Repository]:
         user_links__user=user,
         user_links__relation=UserRepository.Relation.OWNER,
         user_links__counts_for_profile=True,
+    )
+
+
+def contributed_by(user: User) -> Exists:
+    """Annotation for rows with a ``repository``: the user has a stored merged pull request or
+    public push there. A link that counts neither does not say so."""
+    return Exists(
+        UserRepository.objects.filter(
+            Q(merged_pr_count__gt=0) | Q(push_count__gt=0),
+            user=user,
+            repository=OuterRef("repository"),
+            relation=UserRepository.Relation.CONTRIBUTOR,
+        )
     )
 
 

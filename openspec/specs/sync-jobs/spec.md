@@ -35,7 +35,7 @@ The system SHALL allow at most one active (PENDING, RUNNING or RETRYING) job per
 - **THEN** one creates a job and the other is refused with HTTP 409 and error code `search_running`
 
 ### Requirement: Sync cooldown
-A new sync SHALL NOT start within the configured cooldown after the user's last completed sync. The cooldown SHALL NOT apply when that sync skipped an optional step because of a GitHub failure. The rejection SHALL tell the client when a sync becomes possible.
+A new sync SHALL NOT start within the configured cooldown after the user's last completed sync. The cooldown SHALL NOT apply when that sync skipped an optional step because of a GitHub failure, or when GitHub marked its contribution search as incomplete. The rejection SHALL tell the client when a sync becomes possible.
 
 #### Scenario: Refresh too soon
 - **WHEN** the user's last sync completed 1 minute ago, the cooldown is 5 minutes, and the user requests a sync
@@ -43,6 +43,10 @@ A new sync SHALL NOT start within the configured cooldown after the user's last 
 
 #### Scenario: Refresh after an unfinished sync
 - **WHEN** the user's last sync completed 1 minute ago but skipped its contributions step because GitHub was unavailable, and the user requests a sync
+- **THEN** a new sync starts
+
+#### Scenario: Refresh after an incomplete contribution search
+- **WHEN** the user's last sync completed 1 minute ago with a contribution search that GitHub marked as incomplete, and the user requests a sync
 - **THEN** a new sync starts
 
 ### Requirement: Job lifecycle and progress
@@ -383,3 +387,102 @@ A job that ends as FAILED `worker_lost` SHALL start what it owes: the same job a
 #### Scenario: Sync lost with a waiting choice
 - **WHEN** a choice was saved during a sync, and the sync ends as `worker_lost` before its analysis
 - **THEN** an analysis of the stored data starts
+
+### Requirement: Time and reason of a wait
+Every job the API returns SHALL carry `retry_at`, a time or null. For a job that is RETRYING after a
+failure it SHALL be the time the next attempt is due, and the job's error code SHALL name that failure.
+For a job that ended as FAILED because of a GitHub rate limit it SHALL be the time from which GitHub
+accepts requests again, as GitHub reported it. For every other job, a job requeued after its worker died
+included, it SHALL be null. When an attempt starts, the time and the error code of the earlier attempt
+SHALL be cleared. The time SHALL be information only: it SHALL NOT refuse or delay a start the user asks
+for.
+
+#### Scenario: Short rate limit
+- **WHEN** a sync hits a rate limit that ends in 5 minutes, at 14:05
+- **THEN** the job is RETRYING with error code `github_rate_limited` and a `retry_at` of 14:05 or a few seconds later
+
+#### Scenario: GitHub does not answer
+- **WHEN** a discovery gets 503 from GitHub and is retried after a backoff
+- **THEN** the job is RETRYING with error code `github_unavailable` and `retry_at` is the end of the backoff
+
+#### Scenario: Long rate limit
+- **WHEN** a sync hits a rate limit that ends in 40 minutes, longer than the maximum retry delay
+- **THEN** the job ends as FAILED with `github_rate_limited` and `retry_at` is 40 minutes later
+
+#### Scenario: Next attempt starts
+- **WHEN** the retried job is running again
+- **THEN** its `retry_at` is null and its error code is empty
+
+#### Scenario: Worker died
+- **WHEN** recovery requeues a job whose worker died
+- **THEN** the job is RETRYING with a null `retry_at` and an empty error code
+
+#### Scenario: Cancelled while waiting
+- **WHEN** the user disconnects GitHub while a job is RETRYING
+- **THEN** the job is CANCELLED with a null `retry_at` and an empty error code
+
+### Requirement: Jobs nobody picks up are reported
+Every job the API returns SHALL carry `waiting`: true when the job was due to run more than one minute
+ago and no worker has taken it, false otherwise. A PENDING job is due when it is created; a RETRYING job
+is due at its `retry_at`, or when it was requeued if it has none. Reading a status SHALL NOT change the
+job, and a start request SHALL still return the waiting job instead of creating another one.
+
+#### Scenario: No worker running
+- **WHEN** a sync was started two minutes ago and no worker is running
+- **THEN** the job is returned as PENDING with `waiting: true`
+
+#### Scenario: Just started
+- **WHEN** a sync was started 10 seconds ago and is still PENDING
+- **THEN** it is returned with `waiting: false`
+
+#### Scenario: Waiting for its next attempt
+- **WHEN** a RETRYING job is due in 5 minutes
+- **THEN** it is returned with `waiting: false`
+
+#### Scenario: Next attempt not picked up
+- **WHEN** a RETRYING job was due two minutes ago and no worker has taken it
+- **THEN** it is returned with `waiting: true`
+
+#### Scenario: Running or finished
+- **WHEN** a job is RUNNING, COMPLETED, FAILED or CANCELLED
+- **THEN** it is returned with `waiting: false`
+
+### Requirement: Progress of the running step
+Every job the API returns SHALL carry `progress`: the number of units done and the total of the step that is
+running, or null. It SHALL be given for these steps of a RUNNING job, once the step knows its total and the
+total is not zero:
+- of a sync: languages and dependencies (repositories) and contributions (repositories contributed to);
+- of a discovery: search (searches; a search that GitHub refused counts as done) and analysis (projects
+  chosen for this run).
+
+For every other step, status and job type it SHALL be null. The number done SHALL never exceed the total, and
+a resumed step SHALL continue its count. Only the two numbers SHALL be exposed, never names, IDs or other
+internal metadata.
+
+#### Scenario: Languages being read
+- **WHEN** a sync of 40 repositories has read the languages of 12
+- **THEN** its job is returned with a progress of 12 done out of 40
+
+#### Scenario: Discovery analyzing
+- **WHEN** a discovery chose 60 projects to analyze and has finished 25
+- **THEN** its job is returned with a progress of 25 done out of 60
+
+#### Scenario: Refused search
+- **WHEN** a discovery planned 20 searches, ran 7 and GitHub refused 1
+- **THEN** the progress is 8 done out of 20
+
+#### Scenario: Step without units
+- **WHEN** a sync is reading the profile README
+- **THEN** the progress is null
+
+#### Scenario: Total not known yet
+- **WHEN** the contributions step has started but has not yet found the repositories
+- **THEN** the progress is null
+
+#### Scenario: Resumed step
+- **WHEN** a discovery is retried after analyzing 25 of 60 projects
+- **THEN** its progress continues from 25 out of 60
+
+#### Scenario: Finished job
+- **WHEN** a job is COMPLETED or FAILED
+- **THEN** its progress is null

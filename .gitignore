@@ -59,7 +59,7 @@ Thumbs.db
 /apps/backend/judging/
 
 # Local report outputs (evaluate_ranking, feedback_report, discovery_report,
-# github_usage_report --json): feedback reports hold real-use aggregates, so they stay out of the
+# github_usage_report, pull_request_language_report --json): feedback reports hold real-use aggregates, so they stay out of the
 # repository like judging exports
 /reports/
 /apps/backend/reports/

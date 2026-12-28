@@ -56,6 +56,7 @@ RAW = "application/vnd.github.raw+json"
 PER_PAGE = 100
 # GitHub serves at most 3 pages (300 events of the past 30 days) of a user's public events.
 EVENTS_MAX_PAGES = 3
+PULL_FILES_MAX_PAGES = 3
 LABELS_MAX_PAGES = 3
 REDIRECTS = (301, 302, 307, 308)
 # Renames and transfers redirect once; more hops than this is a loop.
@@ -165,6 +166,7 @@ class PullRequestRef:
 
     repo_full_name: str
     merged_at: datetime | None
+    number: int
 
 
 @dataclass(frozen=True)
@@ -246,10 +248,12 @@ def _repo_from_api_url(url: str) -> str:
 
 @dataclass(frozen=True)
 class Page:
-    """Result of a paginated listing; ``truncated`` is True when the page cap stopped it."""
+    """Result of a paginated listing; ``truncated`` is True when the page cap stopped it,
+    ``incomplete`` when GitHub's search timed out and answered with what it had."""
 
     items: list[dict[str, Any]]
     truncated: bool
+    incomplete: bool = False
 
 
 @dataclass(frozen=True)
@@ -419,12 +423,15 @@ class GitHubClient:
         return self._get(f"/repos/{full_name}/contents/{quote(path)}", accept=RAW).content
 
     @_parses_response
-    def search_merged_pull_requests(self, login: str) -> tuple[list[PullRequestRef], bool]:
+    def search_merged_pull_requests(
+        self, login: str, limit: int | None = None
+    ) -> tuple[list[PullRequestRef], bool, bool]:
         """Public merged PRs authored by ``login`` in repositories it does not own, most
-        recently updated first. Raises GitHubValidationError (422) when GitHub refuses to
-        search the user."""
+        recently updated first, at most ``limit`` (default ``GITHUB_CONTRIB_MAX_PRS``); whether
+        any are missing; and whether that is because GitHub's search timed out. Raises
+        GitHubValidationError (422) when GitHub refuses to search the user."""
         query = f"type:pr author:{login} is:merged is:public -user:{login}"
-        limit = settings.GITHUB_CONTRIB_MAX_PRS
+        limit = limit or settings.GITHUB_CONTRIB_MAX_PRS
         page = self._paginate(
             "/search/issues",
             {"q": query, "sort": "updated", "order": "desc"},
@@ -435,10 +442,20 @@ class GitHubClient:
             PullRequestRef(
                 repo_full_name=_repo_from_api_url(str(item["repository_url"])),
                 merged_at=parse_dt((item.get("pull_request") or {}).get("merged_at")),
+                number=int(item.get("number") or 0),
             )
             for item in page.items[:limit]
         ]
-        return refs, page.truncated or len(page.items) > limit
+        cut_off = page.truncated or page.incomplete or len(page.items) > limit
+        return refs, cut_off, page.incomplete
+
+    @_parses_response
+    def list_pull_request_files(self, full_name: str, number: int) -> tuple[list[str], bool]:
+        """Paths of the files a pull request changed, and whether the list was cut off."""
+        page = self._paginate(
+            f"/repos/{full_name}/pulls/{number}/files", {}, max_pages=PULL_FILES_MAX_PAGES
+        )
+        return [str(item["filename"]) for item in page.items], page.truncated
 
     @_parses_response
     def list_public_pushes(self, login: str) -> list[PushRef]:
@@ -455,12 +472,14 @@ class GitHubClient:
     # --- candidate repositories (Phase 4) -------------------------------------------
 
     @_parses_response
-    def search_repositories(self, query: str, limit: int) -> list[GitHubRepo]:
-        """First page (best match) of a repository search, at most ``limit`` (≤ 100) results.
+    def search_repositories(self, query: str, limit: int) -> tuple[list[GitHubRepo], bool]:
+        """First page (best match) of a repository search, at most ``limit`` (≤ 100) results,
+        and whether GitHub's search timed out, so that some may be missing.
         Raises GitHubValidationError (422) for a query GitHub rejects."""
         params = urlencode({"q": query, "per_page": min(limit, PER_PAGE)})
         data = self._get(f"/search/repositories?{params}").json()
-        return [GitHubRepo.from_api(item) for item in data.get("items", [])[:limit]]
+        found = [GitHubRepo.from_api(item) for item in data.get("items", [])[:limit]]
+        return found, bool(data.get("incomplete_results"))
 
     @_parses_response
     def get_readme(self, full_name: str) -> str | None:
@@ -585,16 +604,18 @@ class GitHubClient:
         limit = min(max_pages or settings.GITHUB_MAX_PAGES, settings.GITHUB_MAX_PAGES)
         url: str | None = f"{path}?{urlencode({**params, 'per_page': PER_PAGE})}"
         items: list[dict[str, Any]] = []
+        incomplete = False
         pages = 0
         while url is not None:
             if pages >= limit:
-                return Page(items=items, truncated=True)
+                return Page(items=items, truncated=True, incomplete=incomplete)
             response = self._get(url)
             data = response.json()
             items.extend(data[items_key] if items_key else data)
+            incomplete |= bool(items_key and data.get("incomplete_results"))
             pages += 1
             url = _link(response.link, "next")
-        return Page(items=items, truncated=False)
+        return Page(items=items, truncated=False, incomplete=incomplete)
 
     def _cache_key(self, url: str, accept: str, cut: int | None) -> str:
         # A body cut at one size is never reused after the limit changes, nor a body of one API

@@ -21,6 +21,7 @@ from .errors import (
 
 # Long-lived public repositories; replace one that no longer has a checked value.
 FLASK = "pallets/flask"
+FLASK_PULL = 5917  # merged; its files never change
 HELLO = "octocat/Hello-World"  # always has open issues
 AUTHOR = "dependabot[bot]"  # always has merged pull requests and events
 LONG_AGO = datetime(2012, 1, 1, tzinfo=UTC)
@@ -108,6 +109,10 @@ def _activity(c: GitHubClient) -> dict[str, Any]:
     }
 
 
+def _pull_request_files(c: GitHubClient) -> dict[str, Any]:
+    return {"changed files": c.list_pull_request_files(FLASK, FLASK_PULL)[0]}
+
+
 def _issues(c: GitHubClient) -> dict[str, Any]:
     issues = c.list_open_issues(HELLO).issues
     return {
@@ -121,10 +126,11 @@ def _issues(c: GitHubClient) -> dict[str, Any]:
 
 
 def _contributions(c: GitHubClient) -> dict[str, Any]:
-    merged, _truncated = c.search_merged_pull_requests(AUTHOR)
+    merged, _cut_off, _incomplete = c.search_merged_pull_requests(AUTHOR)
     return {
         "merged pull requests": merged,
         "merge dates": any(pr.merged_at for pr in merged),
+        "pull request numbers": all(pr.number for pr in merged),
         # Which events exist changes by the minute: only their shape is checked.
         "push dates": all(push.created_at for push in c.list_public_pushes(AUTHOR)),
     }
@@ -136,11 +142,12 @@ CHECKS: tuple[tuple[str, Callable[[GitHubClient], dict[str, Any]]], ...] = (
     (FLASK, _files),
     (FLASK, _community),
     (FLASK, _activity),
+    (FLASK, _pull_request_files),
     (HELLO, _issues),
     (
         "repository list of pallets",
         lambda c: {"repositories": c.list_owned_repositories("pallets")[0]},
     ),
-    ("repository search", lambda c: {"results": c.search_repositories("topic:flask", 5)}),
+    ("repository search", lambda c: {"results": c.search_repositories("topic:flask", 5)[0]}),
     (AUTHOR, _contributions),
 )

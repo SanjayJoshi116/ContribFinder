@@ -30,6 +30,20 @@ export function MatchBadge({ label }: { label: Recommendation['match_label'] }) 
   )
 }
 
+/** The project entered the list with the last refresh or since. */
+export function NewBadge() {
+  return (
+    <span className="bg-secondary rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap">
+      New
+    </span>
+  )
+}
+
+/** Shown only when it is stored: contributions can be missing from the data. */
+export function PastContribution() {
+  return <p className="text-muted-foreground text-xs">You contributed here before</p>
+}
+
 export function TechnologyChips({
   technologies,
   limit,
@@ -111,8 +125,12 @@ export function RecommendationCard({
             </Link>
           </h3>
           <p className="text-muted-foreground text-xs">{repository.owner}</p>
+          {recommendation.contributed && <PastContribution />}
         </div>
-        <MatchBadge label={recommendation.match_label} />
+        <div className="flex flex-wrap gap-2">
+          {recommendation.is_new && <NewBadge />}
+          <MatchBadge label={recommendation.match_label} />
+        </div>
       </header>
       <MatchSummary {...recommendation} />
       <footer className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">

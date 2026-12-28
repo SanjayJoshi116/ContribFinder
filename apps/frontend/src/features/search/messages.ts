@@ -5,6 +5,8 @@ import {
   STALLED_NOTICE,
   gitHubFailureText,
   readyTime,
+  retryTime,
+  waitingText,
 } from '@/features/sync/messages'
 import { countOf } from '@/lib/format'
 
@@ -17,7 +19,8 @@ const STEP_TEXT: [step: string, text: string][] = [
 /** What an active search is doing now. */
 export function progressText(job: SyncJob): string {
   if (job.stalled) return `${STALLED_NOTICE}, or start a new search.`
-  if (job.status === 'RETRYING') return 'GitHub is busy. The search continues in a moment…'
+  const waiting = waitingText(job)
+  if (waiting) return waiting
   return STEP_TEXT.find(([step]) => job.steps[step] === 'running')?.[1] ?? 'Starting the search…'
 }
 
@@ -29,7 +32,12 @@ export function searchFailure(job: SyncJob): string {
   }
   const failure = GITHUB_FAILURES[job.error_code]
   if (!failure) return 'The search stopped unexpectedly. Please try again later.'
-  return gitHubFailureText(failure, 'to search', 'Please try again later.')
+  const time = retryTime(job)
+  return gitHubFailureText(
+    failure,
+    'to search',
+    `Please try again ${time ? `after ${time}` : 'later'}.`,
+  )
 }
 
 /** Why a search did not start. A cooldown names the clock time, counted from `at` (when the

@@ -18,7 +18,7 @@ import { useRecommendation } from './api'
 import { RelevantIssues } from './RelevantIssues'
 import { ACTIVITY_TEXT, SETUP_LABELS, SIZE_TEXT, shareText } from './messages'
 import { listPath } from './navigation'
-import { MatchBadge, TechnologyChips } from './RecommendationCard'
+import { MatchBadge, NewBadge, PastContribution, TechnologyChips } from './RecommendationCard'
 
 const UNAVAILABLE = 'Not available'
 
@@ -162,7 +162,9 @@ function RecommendationView({
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold break-words">{repository.full_name}</h1>
           <MatchBadge label={rec.match_label} />
+          {rec.is_new && <NewBadge />}
         </div>
+        {rec.contributed && <PastContribution />}
         {repository.description && (
           <p className="text-muted-foreground">{repository.description}</p>
         )}

@@ -17,6 +17,7 @@ from e2e.builders import make_candidate_repo
 from feedback.models import DismissedRepository
 from github.tasks import revoke_later, revoke_replaced_token
 from jobs.models import SyncJob
+from repositories.tasks import REFRESH_TASKS
 from services import dispatch, feedback, jobs
 from services.crypto import encrypt_token
 from services.errors import PermanentJobError, log_failure
@@ -41,6 +42,15 @@ def task(**methods: Any) -> MagicMock:
     mock = MagicMock(**methods)
     mock.name = "app.example"
     return mock
+
+
+# --- priority (user-jobs-first) ----------------------------------------------------------
+
+
+def test_refreshes_give_way_to_user_jobs() -> None:
+    refreshes = [task.priority or 0 for task in REFRESH_TASKS.values()]
+    user_jobs = [jobs._task_for(job_type).priority or 0 for job_type in SyncJob.JobType.values]
+    assert min(refreshes) > max(user_jobs)  # with Redis, the lower number is read first
 
 
 # --- services.dispatch ------------------------------------------------------------------

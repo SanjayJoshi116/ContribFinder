@@ -267,7 +267,7 @@ class GitHubSyncService:
         plan: list[dict[str, Any]] | None = self.job.metadata.get("contrib_plan")
         if plan is None:
             try:
-                prs, prs_truncated = client.search_merged_pull_requests(login)
+                prs, prs_truncated, prs_incomplete = client.search_merged_pull_requests(login)
             except SKIPPABLE:
                 return Step.SKIPPED  # GitHub won't search this user; keep previous links
             try:
@@ -283,6 +283,7 @@ class GitHubSyncService:
                     "contrib_repos_total": total,
                     "contrib_capped": total > settings.GITHUB_CONTRIB_MAX_REPOS,
                     "contrib_prs_truncated": prs_truncated,
+                    "contrib_prs_incomplete": prs_incomplete,
                 },
             )
 
@@ -309,7 +310,8 @@ class GitHubSyncService:
             user=self.user, relation=UserRepository.Relation.CONTRIBUTOR
         )
         known = {link.repository_id: link for link in links.select_related("repository")}
-        # Pull requests outside the plan are unknown, not gone, when a limit cut the list off.
+        # Pull requests outside the plan are unknown, not gone, when a limit or a search
+        # that timed out cut the list off.
         cut_off = self.job.metadata["contrib_prs_truncated"] or self.job.metadata["contrib_capped"]
         outside = [link for pk, link in known.items() if pk not in by_pk]
         kept, removed = _keep_or_remove(outside, done, skipped, cut_off=cut_off)
@@ -449,8 +451,9 @@ class GitHubSyncService:
 
 
 def cut_short(job: SyncJob) -> bool:
-    """GitHub ended an optional step of this sync early, so another sync can add data."""
-    return bool(job.metadata.get("unfinished"))
+    """GitHub ended an optional step of this sync early, or its contribution search timed out, so
+    another sync can add data."""
+    return bool(job.metadata.get("unfinished") or job.metadata.get("contrib_prs_incomplete"))
 
 
 def coverage(job: SyncJob) -> dict[str, Any] | None:
@@ -475,6 +478,7 @@ def coverage(job: SyncJob) -> dict[str, Any] | None:
         "manifests_read": manifests_read,
         "contributed_total": data.get("contrib_repos_total"),
         "contributed_read": contributed_read,
+        "contributions_incomplete": bool(data.get("contrib_prs_incomplete")),
         "unfinished_steps": [step for step in OPTIONAL_STEPS if step in data["unfinished"]],
     }
 

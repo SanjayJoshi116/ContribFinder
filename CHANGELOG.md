@@ -7,6 +7,43 @@ the minor version (`0.x.0`).
 
 ## [Unreleased]
 
+## [0.12.84] - 2026-12-28
+
+Refreshes that say what they are doing, and past contributions shown (OpenSpec `job-waiting-state`,
+`user-jobs-first`, `step-progress-counts`, `refresh-result-cues`, `background-work-health`,
+`show-past-contributions`, `report-merged-contributions`, `measure-pull-request-languages`,
+`partial-search-answers`; ideas.md modules `jobs` and `github`). The API only gains fields.
+Migrations: `jobs.0009` and `recommendations.0007`. No ranking change.
+
+### Added
+
+- The pages say why a sync, discovery or search waits and when it runs again, and "Waiting to start"
+  when no worker has taken it for a minute (`retry_at` and `waiting` on every job).
+- Progress inside the long steps: "12 of 40" for a sync, "25 of 60 projects checked" for a discovery
+  (`progress`).
+- Projects that entered the list with the last refresh or since are marked "New" (`is_new`).
+- "You contributed here before" on recommendations and saved projects (`contributed`).
+- In another tab, the tab title says when a refresh is working and when the results are ready.
+- `background_work` in `GET /api/v1/health/`: whether the scheduler and a worker ran lately. It never
+  changes the status code.
+- `feedback_report` counts projects where a merged pull request followed a save or a click.
+- `pull_request_language_report`: measures on public accounts how often merged pull requests touch the
+  languages they count for. Changes no profile.
+- README screenshots retaken with the new header.
+
+### Changed
+
+- Background repository refreshes wait behind users' own jobs in the queue (Redis broker).
+- The status of an active job is also polled in a hidden tab, every 15 seconds.
+- After a long GitHub rate limit the page names the time from which a new try makes sense.
+
+### Fixed
+
+- When a GitHub search timed out and returned only part of the results, a sync deleted the stored
+  contributions that were missing, with their skill evidence, and a discovery deleted search records.
+  Both are kept now; the dashboard says that contributions are incomplete, and Refresh works at once
+  (`coverage.contributions_incomplete` in `GET /api/v1/sync/status`).
+
 ## [0.12.83] - 2026-12-27
 
 Steadier and cheaper GitHub syncs, a choice of which repositories count, an account page, session

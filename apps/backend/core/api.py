@@ -4,7 +4,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .health import HEALTHY, run_checks
+from .health import HEALTHY, check_background_work, run_checks
 from .serializers import HealthSerializer
 
 
@@ -23,6 +23,10 @@ class HealthView(APIView):
         checks = run_checks()
         healthy = all(value in HEALTHY for value in checks.values())
         return Response(
-            {"status": "ok" if healthy else "degraded", "checks": checks},
+            {
+                "status": "ok" if healthy else "degraded",
+                "checks": checks,
+                "background_work": check_background_work(checks["redis"]),
+            },
             status=200 if healthy else 503,
         )

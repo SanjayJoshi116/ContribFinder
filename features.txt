@@ -1,5 +1,5 @@
 ContribFinder - Feature list
-Version: 0.12.83 (2026-12-27)
+Version: 0.12.84 (2026-12-28)
 Legend: [x] shipped   [~] partial / carried over   [ ] planned
 FR IDs refer to "Software Requirements Specification - 2.txt" section 83.
 Phase details: CLAUDE.md section 7. Release notes: CHANGELOG.md. Unplanned ideas: ideas.md.
@@ -439,6 +439,32 @@ Browser tests
       its page, browser tests ignore the local .env except DATABASE_URL
 
 ============================================================================
+SHIPPED - v0.12.84 - Refreshes that say what they are doing, past contributions shown
+============================================================================
+
+Jobs (OpenSpec job-waiting-state, user-jobs-first, step-progress-counts, background-work-health;
+ideas.md module jobs)
+  [x] Why a job waits and when it runs again; "Waiting to start" when no worker takes it
+  [x] Checked with a stopped worker on a real Redis (status API, job-waiting-state 3.2)
+  [x] Background repository refreshes queue behind users' jobs
+  [x] Queue order checked on a real Redis (user-jobs-first 2.1)
+  [x] Progress of the running step ("12 of 40"), counts only
+  [x] Scheduler and worker in the health answer, never a 503
+
+Recommendations (OpenSpec refresh-result-cues, show-past-contributions)
+  [x] New projects marked after a refresh
+  [x] Tab title says working and ready while the user is in another tab
+  [x] Tab title checked in a real browser (refresh-result-cues 4.2)
+  [x] "You contributed here before" on cards, detail page and saved projects
+
+GitHub sync (OpenSpec partial-search-answers)
+  [x] Contributions and search records kept when a GitHub search timed out; the dashboard says so
+
+Measurements (OpenSpec report-merged-contributions, measure-pull-request-languages)
+  [x] Merged contributions after feedback in feedback_report
+  [x] pull_request_language_report; 8 accounts measured, 41% not touched: the correction stays an idea
+
+============================================================================
 SHIPPED - v0.12.83 - Steadier GitHub syncs, repository choice, account and sample pages
 ============================================================================
 
@@ -459,12 +485,12 @@ GitHub operations (OpenSpec github-usage-report, github-api-version-2026)
   [x] Request usage per job and github_usage_report
   [x] API version 2026-03-10; check_github_api, weekly in CI
   [x] Real sign-in, sync, discovery and disconnect on the new version
-  [~] First run of the weekly check in CI (github-api-version-2026 2.3, 3.3; after the merge)
+  [x] First run of the weekly check in CI (2026-12-28)
 
 Accounts and first visit (OpenSpec account-page, session-renewal, idle-repository-refreshes,
 sample-page)
   [x] Account page, reachable without a completed sync
-  [~] README screenshots with the new header (account-page 3.2)
+  [x] README screenshots with the new header (account-page 3.2)
   [x] Sessions renewed by use, at most 90 days after the sign-in
   [x] No repository refresh for pools of idle or deactivated users only
   [x] Public sample page and export_sample
@@ -1378,8 +1404,7 @@ PLANNED - MVP+ / FUTURE
   [ ] Judge real-a-v2 (K-1, optional since 2026-10-28), build benchmark-v2, evaluate v1/v2, write its baseline
   [ ] Phase 6  Semantic matching (embeddings, pgvector; AI provider not chosen)
   [ ]          Issue-level evaluation
-  [ ]          Personalized ranking, notifications, contribution tracking (contribution history:
-               ideas.md "GitHub")
+  [ ]          Personalized ranking, notifications, contribution tracking
   [ ] ideas.md  Unplanned, ordered by when they can ship. Now (no ranking change):
                 interface revamp (§18). Ranking-visible (win on the benchmark): IDF weighting, diversity, preferences,
                 contribution-success signals, retrieval sources,

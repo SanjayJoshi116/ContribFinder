@@ -257,6 +257,7 @@ def test_summary_of_a_complete_sync(signed_in_client: APIClient, user: User) -> 
         "manifests_read": 1,
         "contributed_total": 1,
         "contributed_read": 1,
+        "contributions_incomplete": False,
         "unfinished_steps": [],
     }
     assert "metadata" not in body["job"]

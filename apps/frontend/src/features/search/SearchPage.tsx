@@ -10,6 +10,7 @@ import { SignInAgain } from '@/features/auth/SignInAgain'
 import { ACTIVITY_TEXT } from '@/features/recommendations/messages'
 import { MatchBadge, MatchSummary } from '@/features/recommendations/RecommendationCard'
 import { needsSignIn } from '@/features/sync/messages'
+import { useRetryTime } from '@/features/sync/useRetryTime'
 import { countOf, formatDateTime } from '@/lib/format'
 
 import { useKeywordSearch, useStartKeywordSearch } from './api'
@@ -43,6 +44,7 @@ function ResultCard({ result }: { result: KeywordSearchResult }) {
 
 function LatestSearch({ search }: { search: KeywordSearch }) {
   const { job, keyword, started_at, results } = search
+  useRetryTime(job)
   if (!job) {
     return <p className="text-muted-foreground text-sm">You have not searched yet.</p>
   }

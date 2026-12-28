@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, apiFetch } from '@/api/client'
 import type { RecommendationDetail, RecommendationPage, RecommendationStatus } from '@/api/types'
 import { refreshDataVersions } from '@/app/dataVersions'
-import { fetchStatusAndRefresh, isActive } from '@/app/jobTransitions'
+import { fetchStatusAndRefresh, isActive, pollInterval } from '@/app/jobTransitions'
 
 // Under ['profile'], so delete-data removes them; the `recommendations` data version
 // refetches them (src/app/dataVersions.ts).
@@ -61,7 +61,8 @@ export function useRecommendationStatus(enabled = true) {
     staleTime: 0,
     enabled,
     refetchInterval: (query) =>
-      isActive(query.state.data?.job) ? RECOMMENDATION_POLL_INTERVAL_MS : false,
+      pollInterval(isActive(query.state.data?.job), RECOMMENDATION_POLL_INTERVAL_MS),
+    refetchIntervalInBackground: true,
   })
 }
 

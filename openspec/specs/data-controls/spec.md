@@ -94,7 +94,7 @@ The system SHALL provide a public privacy page that lists what ContribFinder sto
 - sign-in sessions;
 - audit entries, kept after account deletion without any link to the person.
 
-The signed-in dashboard SHALL offer "Delete GitHub data" and "Delete account", each behind a confirmation that says what will be deleted, and SHALL link to the privacy page.
+The account page SHALL offer "Delete GitHub data" and "Delete account", each behind a confirmation that says what will be deleted, and SHALL link to the privacy page. Both SHALL be available to every signed-in user, with or without a completed sync. The privacy page SHALL say where to find them.
 
 #### Scenario: Privacy page without signing in
 - **WHEN** a visitor opens `/privacy`
@@ -107,6 +107,10 @@ The signed-in dashboard SHALL offer "Delete GitHub data" and "Delete account", e
 #### Scenario: Confirmation required
 - **WHEN** the user clicks "Delete account"
 - **THEN** nothing is deleted until they confirm in a dialog that describes what will be deleted
+
+#### Scenario: Deleting the account without a sync
+- **WHEN** a user who has never completed a sync confirms "Delete account"
+- **THEN** the account is deleted and they are signed out
 
 ### Requirement: Audit entry retention
 The system SHALL remove the client address hash from audit entries older than a configured period (default 90 days) and SHALL delete failed sign-in entries older than a configured period (default 90 days), at least once a day. Other audit entries SHALL be kept. The privacy page SHALL state both periods.
@@ -126,4 +130,3 @@ The system SHALL remove the client address hash from audit entries older than a 
 #### Scenario: Privacy page
 - **WHEN** a visitor reads the audit entries category on the privacy page
 - **THEN** it says how long address hashes and failed sign-ins are kept
-

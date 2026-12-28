@@ -18,6 +18,10 @@ class HealthSerializer(serializers.Serializer[dict[str, object]]):
     checks = serializers.DictField(
         child=serializers.ChoiceField(choices=["ok", "unavailable", "not_configured"])
     )
+    background_work = serializers.ChoiceField(
+        choices=["ok", "late", "unknown", "not_configured"],
+        help_text="Whether the scheduler and a worker ran lately. Never changes the status.",
+    )
 
 
 def error_responses(*statuses: int) -> dict[int, type[ErrorSerializer]]:

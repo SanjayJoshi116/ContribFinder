@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 
 import type { Repository } from '@/api/types'
 import { ExternalLink } from '@/components/ExternalLink'
@@ -6,7 +6,12 @@ import { Button } from '@/components/ui/button'
 
 import { useLeaveOutRepositories } from './api'
 
-export function RepositoryList({ repositories }: { repositories: readonly Repository[] }) {
+// memo: a refresh renders the dashboard again at every step of its progress.
+export const RepositoryList = memo(function RepositoryList({
+  repositories,
+}: {
+  repositories: readonly Repository[]
+}) {
   // While choosing: the ids left out in the draft.
   const [draft, setDraft] = useState<ReadonlySet<number> | null>(null)
   const [hasChosen, setHasChosen] = useState(false)
@@ -116,7 +121,7 @@ export function RepositoryList({ repositories }: { repositories: readonly Reposi
       </ul>
     </div>
   )
-}
+})
 
 function Badge({ children }: { children: string }) {
   return (

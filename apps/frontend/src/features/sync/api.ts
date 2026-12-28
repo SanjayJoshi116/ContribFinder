@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, apiFetch } from '@/api/client'
 import type { GitHubProfile, RepositoryPage, SyncJob, SyncStatus } from '@/api/types'
 import { refreshDataVersions } from '@/app/dataVersions'
-import { fetchStatusAndRefresh, isActive } from '@/app/jobTransitions'
+import { fetchStatusAndRefresh, isActive, pollInterval } from '@/app/jobTransitions'
 
 // Not under ['jobs']: a finished sync invalidates that prefix and must not invalidate itself.
 export const syncStatusKey = ['sync', 'status'] as const
@@ -28,7 +28,8 @@ export function useSyncStatus() {
       ),
     staleTime: 0,
     refetchInterval: ({ state: { data } }) =>
-      isActive(data?.job) || isActive(data?.analysis) ? POLL_INTERVAL_MS : false,
+      pollInterval(isActive(data?.job) || isActive(data?.analysis), POLL_INTERVAL_MS),
+    refetchIntervalInBackground: true,
   })
 }
 

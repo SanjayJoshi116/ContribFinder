@@ -38,7 +38,8 @@ def test_search_repositories(client) -> None:
     route = respx.get(f"{API}/search/repositories").respond(
         200, json={"total_count": 3, "items": [repo_json(1), repo_json(2), repo_json(3)]}
     )
-    repos = client.search_repositories("language:Python stars:>=20", limit=2)
+    repos, incomplete = client.search_repositories("language:Python stars:>=20", limit=2)
+    assert incomplete is False
     assert [r.full_name for r in repos] == ["octocat/r1", "octocat/r2"]
     assert repos[0].topics == ("django",)
     assert repos[0].license_spdx == "MIT"

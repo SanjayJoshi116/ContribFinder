@@ -4,6 +4,7 @@ import { createMemoryRouter, type InitialEntry, RouterProvider } from 'react-rou
 import { vi } from 'vitest'
 
 import { createQueryClient } from '@/app/queryClient'
+import { readyTime } from '@/features/sync/messages'
 import { routes } from '@/routes/routes'
 
 /** Renders the app at `path` (a URL, or a location with navigation state) with the production
@@ -21,6 +22,15 @@ export function renderRoute(path: InitialEntry) {
     </QueryClientProvider>,
   )
   return { ...utils, router, queryClient }
+}
+
+/** Now plus `minutes`, as the API gives it and as the page shows it (with the date after midnight). */
+export function minutesAhead(minutes: number) {
+  const now = Date.now()
+  return {
+    retry_at: new Date(now + minutes * 60_000).toISOString(),
+    time: readyTime(minutes * 60, now),
+  }
 }
 
 type Handler = (init: RequestInit | undefined) => Response | Promise<Response>
@@ -147,7 +157,10 @@ export const COMPLETED_JOB = {
   created_at: '2026-09-28T10:00:00Z',
   started_at: '2026-09-28T10:00:00Z',
   completed_at: '2026-09-28T10:00:05Z',
+  retry_at: null,
   stalled: false,
+  waiting: false,
+  progress: null,
 }
 
 /** A last sync that read everything. */
@@ -160,6 +173,7 @@ export const COVERAGE = {
   manifests_read: 30,
   contributed_total: 2,
   contributed_read: 2,
+  contributions_incomplete: false,
   unfinished_steps: [],
 }
 
@@ -272,7 +286,10 @@ export function discoveryJob(status: string, error_code = '') {
     created_at: '2026-09-28T10:00:06Z',
     started_at: '2026-09-28T10:00:06Z',
     completed_at: done || status === 'FAILED' ? '2026-09-28T10:01:00Z' : null,
+    retry_at: null,
     stalled: false,
+    waiting: false,
+    progress: null,
   }
 }
 

@@ -74,6 +74,8 @@ def claim_job(job_id: int) -> SyncJob | None:
         attempts=F("attempts") + 1,
         started_at=Coalesce("started_at", now),
         updated_at=now,
+        error_code="",
+        retry_at=None,
     )
     if not claimed:
         if _fail_lost(claimable):
@@ -88,9 +90,10 @@ def claim_job(job_id: int) -> SyncJob | None:
 
 def _end_jobs(jobs: QuerySet[SyncJob], status: str, **fields: Any) -> int:
     """End matching jobs as ``status`` (a terminal state): revoke the claim and turn every
-    ``running`` step into ``failed``, so no finished job shows work in progress (D3)."""
+    ``running`` step into ``failed``, so no finished job shows work in progress (D3). The reason
+    and time of an earlier attempt's retry go too, unless ``fields`` sets them."""
     now = timezone.now()
-    fields = {"completed_at": now, **fields}
+    fields = {"completed_at": now, "error_code": "", "retry_at": None, **fields}
     ended = 0
     with transaction.atomic():
         # One lock order for every caller (recovery, cancel, expiry), so they never deadlock.
@@ -109,13 +112,13 @@ def _end_jobs(jobs: QuerySet[SyncJob], status: str, **fields: Any) -> int:
 
 def _fail_lost(jobs: QuerySet[SyncJob]) -> int:
     """Fail these jobs, which used every attempt and lost their worker, each with its follow-up:
-    no worker is left to run the task's ``on_failed`` hook."""
+    no worker is left to run its ``ON_FAILED`` hook."""
     failed = 0
     for job in jobs.select_related("user").order_by("pk"):
         failed += _finish_and_follow_up(
             job,
             Status.FAILED,
-            analyze_waiting_choice if job.job_type == SYNC else None,
+            ON_FAILED.get(job.job_type),
             still=jobs.filter(pk=job.pk),
             error_code="worker_lost",
         )
@@ -143,14 +146,14 @@ def run_tracked_job(
     runner: Callable[[SyncJob], None],
     *,
     on_completed: Callable[[SyncJob], None] | None = None,
-    on_failed: Callable[[SyncJob], None] | None = None,
 ) -> None:
     """Claim a job, run it, and translate failures through ``decide_for_job`` into a Celery
     retry or a terminal FAILED state. ``on_completed`` runs once the job is COMPLETED,
-    ``on_failed`` once it is FAILED for good (never on a scheduled retry or a cancel); their
-    errors are logged and never change the job's outcome. The hook runs in the transaction that
-    ends the job, so the follow-up job it starts is committed with the outcome: a status read
-    never sees the job finished without its follow-up (PIPE-1). Its tasks are sent on commit.
+    its type's ``ON_FAILED`` hook once it is FAILED for good (never on a scheduled retry or a
+    cancel); their errors are logged and never change the job's outcome. The hook runs in the
+    transaction that ends the job, so the follow-up job it starts is committed with the outcome: a
+    status read never sees the job finished without its follow-up (PIPE-1). Its tasks are sent on
+    commit.
 
     Without a worker (eager mode) nothing is retried inline: a retryable error fails the job
     with the code it would get after its last attempt (D4)."""
@@ -166,12 +169,15 @@ def run_tracked_job(
         return
     except Exception as exc:
         decision = decide_for_job(exc, job.attempts)
+        now = timezone.now()
         if isinstance(decision, Retry):
             moved = held(job).update(
                 status=Status.RETRYING,
                 claim_token=None,
+                error_code=decision.code,
                 error_detail=_safe_detail(exc),
-                updated_at=timezone.now(),
+                retry_at=now + timedelta(seconds=decision.countdown),
+                updated_at=now,
             )
             if moved:
                 logger.warning(
@@ -193,10 +199,15 @@ def run_tracked_job(
         _finish_and_follow_up(
             job,
             Status.FAILED,
-            on_failed,
+            ON_FAILED.get(job.job_type),
             error_code=decision.code,
             error_detail=_safe_detail(exc),
-            completed_at=timezone.now(),
+            retry_at=(
+                None
+                if decision.retry_after is None
+                else now + timedelta(seconds=decision.retry_after)
+            ),
+            completed_at=now,
         )
         return
 
@@ -204,9 +215,7 @@ def run_tracked_job(
         job,
         Status.COMPLETED,
         on_completed,
-        error_code="",
         error_detail="",
-        completed_at=timezone.now(),
     )
 
 
@@ -494,9 +503,13 @@ def _reanalyze(user: User) -> None:
 
 
 def analyze_waiting_choice(job: SyncJob) -> None:
-    """``on_failed`` hook of profile sync jobs: a choice that waited for this sync's analysis."""
+    """``ON_FAILED`` hook of profile sync jobs: a choice that waited for this sync's analysis."""
     if SyncJob.objects.filter(pk=job.pk, **{f"metadata__{CHOICE_WAITING}": True}).exists():
         _reanalyze(job.user)
+
+
+# What a job type owes when it is FAILED for good, whether its task ended it or its worker died.
+ON_FAILED: dict[str, Callable[[SyncJob], None]] = {SYNC: analyze_waiting_choice}
 
 
 def cancel_active_syncs(user: User) -> int:

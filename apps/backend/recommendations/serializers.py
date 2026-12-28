@@ -163,6 +163,12 @@ class RecommendationSerializer(serializers.ModelSerializer[Recommendation]):
     openness = OpennessSerializer(source="repository", read_only=True)
     setup = SetupSerializer(source="repository", read_only=True)
     saved = serializers.BooleanField(read_only=True, help_text="Whether the user saved it.")
+    is_new = serializers.BooleanField(
+        read_only=True, help_text="Entered the list since the last completed sync started."
+    )
+    contributed = serializers.BooleanField(
+        read_only=True, help_text="A merged pull request or push of the user there is stored."
+    )
     relevant_issue_count = serializers.IntegerField(read_only=True)
 
     class Meta:
@@ -179,6 +185,8 @@ class RecommendationSerializer(serializers.ModelSerializer[Recommendation]):
             "openness",
             "setup",
             "saved",
+            "is_new",
+            "contributed",
             "relevant_issue_count",
             "generated_at",
         ]

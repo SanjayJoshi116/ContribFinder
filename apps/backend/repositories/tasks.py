@@ -79,21 +79,40 @@ def _refresh(task: Any, repo_id: int, parts: list[str] | None) -> None:
     logger.info("Repository %s refresh: %s", repo_id, outcome)
 
 
-@shared_task(bind=True, name="repositories.sync_repository", acks_late=True, max_retries=None)
+# Refreshes give way to user jobs: with Redis, a higher number is read later (default 0). ``.delay``
+# and retries keep it.
+UPKEEP_PRIORITY = 9
+
+
+@shared_task(
+    bind=True,
+    name="repositories.sync_repository",
+    acks_late=True,
+    max_retries=None,
+    priority=UPKEEP_PRIORITY,
+)
 def sync_repository(self: Any, repo_id: int) -> None:
     """Refresh a repository's stale (or, never analyzed, all) data types."""
     _refresh(self, repo_id, None)
 
 
 @shared_task(
-    bind=True, name="repositories.sync_repository_readme", acks_late=True, max_retries=None
+    bind=True,
+    name="repositories.sync_repository_readme",
+    acks_late=True,
+    max_retries=None,
+    priority=UPKEEP_PRIORITY,
 )
 def sync_repository_readme(self: Any, repo_id: int) -> None:
     _refresh(self, repo_id, ["readme"])
 
 
 @shared_task(
-    bind=True, name="repositories.sync_repository_issues", acks_late=True, max_retries=None
+    bind=True,
+    name="repositories.sync_repository_issues",
+    acks_late=True,
+    max_retries=None,
+    priority=UPKEEP_PRIORITY,
 )
 def sync_repository_issues(self: Any, repo_id: int) -> None:
     """Refresh only a repository's open issues (their staleness age is the shortest)."""

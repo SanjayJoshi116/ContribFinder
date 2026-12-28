@@ -33,6 +33,22 @@ def is_stalled(job: SyncJob, now: datetime) -> bool:
     return job.status == SyncJob.Status.RUNNING and job.updated_at < stale_before(now)
 
 
+# Only decides when the interface says that a job waits to start, so it is no setting.
+WAITING_AFTER = timedelta(minutes=1)
+
+
+def is_waiting(job: SyncJob, now: datetime) -> bool:
+    """The job has been due for longer than ``WAITING_AFTER`` and no worker took it. PENDING counts
+    from its creation: recovery renews ``updated_at`` when it sends the task again."""
+    if job.status == SyncJob.Status.PENDING:
+        due = job.created_at
+    elif job.status == SyncJob.Status.RETRYING:
+        due = job.retry_at or job.updated_at
+    else:
+        return False
+    return due < now - WAITING_AFTER
+
+
 def lost_before(now: datetime) -> datetime:
     """Queued work (a job's message, a repository refresh task) untouched since before this
     has had its chance to be claimed and retried: its message was lost, so it may be queued

@@ -10,13 +10,18 @@ import {
   failureMessage,
   needsSignIn,
   startErrorText,
+  waitingText,
 } from '@/features/sync/messages'
 import { SyncSteps } from '@/features/sync/SyncSteps'
+import { useTabTitle } from '@/features/sync/tabTitle'
+import { useRetryTime } from '@/features/sync/useRetryTime'
 
 export function OnboardingPage() {
   const status = useSyncStatus()
   const start = useStartSync()
   const job = status.data?.job ?? null
+  useRetryTime(job)
+  useTabTitle()
 
   if (status.isPending) return <Loading />
   // Only without data: a failed poll keeps the progress shown (ROUTE-2).
@@ -30,6 +35,7 @@ export function OnboardingPage() {
   const failed = job && (job.status === 'FAILED' || job.status === 'CANCELLED')
   const failure = failed ? failureMessage(job) : null
   const stalled = isStalled(job)
+  const waiting = job && !stalled ? waitingText(job) : null
   // From the failed job or from a rejected start (409 github_not_connected, ...): a start
   // rejected after a failure for another reason still needs sign-in.
   const signIn = (failure?.needsSignIn ?? false) || (start.isError && needsSignIn(start.error.code))
@@ -52,9 +58,9 @@ export function OnboardingPage() {
               {STALLED_NOTICE}, or try again.
             </p>
           )}
-          {job.status === 'RETRYING' && (
-            <p className="text-muted-foreground mt-4 text-sm">
-              GitHub asked us to slow down or didn&apos;t respond. Retrying automatically…
+          {waiting && (
+            <p role="status" className="text-muted-foreground mt-4 text-sm">
+              {waiting}
             </p>
           )}
         </div>

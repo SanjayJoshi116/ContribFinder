@@ -127,6 +127,7 @@ class DiscoveryService:
         meta = self.job.metadata
         done: list[str] = list(meta.get("queries_done", []))
         skipped: list[str] = list(meta.get("queries_skipped", []))
+        incomplete: list[str] = list(meta.get("queries_incomplete", []))
         rejections: Counter[str] = Counter(meta.get("rejections", {}))
         found = int(meta.get("results_found", 0))
         # Per query key: strategy, band and what its results became (design D2). No query text.
@@ -138,7 +139,7 @@ class DiscoveryService:
                 continue
             self._check_cancelled()
             try:
-                results = self.search_client.search_repositories(
+                results, partial_answer = self.search_client.search_repositories(
                     query.q, settings.DISCOVERY_RESULTS_PER_QUERY
                 )
             except GitHubValidationError:
@@ -167,6 +168,8 @@ class DiscoveryService:
                 found += len(results)
                 rejections.update(rejected)
                 done.append(query.key)
+                if partial_answer:
+                    incomplete.append(query.key)
                 yields[query.key] = {
                     "source": query.source,
                     "band": query.band,
@@ -178,6 +181,7 @@ class DiscoveryService:
                     self.job,
                     {
                         "queries_done": done,
+                        "queries_incomplete": incomplete,
                         "rejections": dict(rejections),
                         "results_found": found,
                         "query_yield": yields,
@@ -308,12 +312,14 @@ class DiscoveryService:
         """Delete the developer's discovery records this run did not see again: a rank from a
         query that no longer finds the repository must not order the pool. Candidates stay
         (retention removes them). A run that searched nothing (no plan) proves nothing about
-        the old records, and a query GitHub rejected this run keeps its records."""
+        the old records, and a query GitHub rejected or answered only in part this run keeps its
+        records."""
         started = self._search_started()
         if started is None or self.job.steps.get("search") == Step.SKIPPED:
             return 0
-        skipped = set(self.job.metadata.get("queries_skipped", []))
-        kept_queries = {q["core"] for q in self.job.metadata.get("plan", []) if q["key"] in skipped}
+        meta = self.job.metadata
+        unsure = {*meta.get("queries_skipped", []), *meta.get("queries_incomplete", [])}
+        kept_queries = {q["core"] for q in meta.get("plan", []) if q["key"] in unsure}
         deleted, _ = (
             CandidateDiscovery.objects.filter(
                 candidate__developer=self.profile, last_seen_at__lt=started

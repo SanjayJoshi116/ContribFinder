@@ -2,7 +2,15 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { COMPLETED_JOB, ME, callsTo, json, mockFetch, renderRoute } from '@/test/render'
+import {
+  COMPLETED_JOB,
+  ME,
+  callsTo,
+  json,
+  minutesAhead,
+  mockFetch,
+  renderRoute,
+} from '@/test/render'
 
 const URL = '/api/v1/keyword-search'
 const ME_ROUTE = { 'GET /api/v1/auth/me': () => json(ME) }
@@ -220,6 +228,19 @@ describe('search page', () => {
     expect(
       await screen.findByRole('link', { name: 'Sign in with GitHub again' }),
     ).toBeInTheDocument()
+  })
+
+  it.each([
+    ['RETRYING', 'github_rate_limited', /limiting requests right now\. Trying again at /],
+    ['FAILED', 'github_rate_limited', /limiting requests right now\. Please try again after /],
+  ])('names the time for a %s search', async (state, error_code, text) => {
+    const { retry_at } = minutesAhead(5)
+    mockFetch({
+      ...ME_ROUTE,
+      [`GET ${URL}`]: () => json(search(job(state, { error_code, retry_at }))),
+    })
+    renderRoute('/app/search')
+    expect(await screen.findByText(text)).toBeInTheDocument()
   })
 
   it('lets the user start over a stalled search', async () => {

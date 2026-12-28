@@ -23,7 +23,7 @@ NOW = "2026-12-01T10:00:00Z"
 REPO = repo_payload("pallets/flask", 1, created_at=NOW, updated_at=NOW)
 ISSUE = issue_payload(1)
 FILES = ("contributing", "code_of_conduct_file", "pull_request_template")
-PULL = {"repository_url": f"{API}/repos/o/r", "pull_request": {"merged_at": NOW}}
+PULL = {"number": 5, "repository_url": f"{API}/repos/o/r", "pull_request": {"merged_at": NOW}}
 
 
 @pytest.fixture
@@ -44,6 +44,7 @@ def answers(respx_mock: respx.MockRouter, monkeypatch: pytest.MonkeyPatch) -> di
         f"{FLASK}/commits": [{"sha": "x"}],
         f"{FLASK}/contributors": [{"id": 1}],
         f"{FLASK}/pulls": [{"created_at": NOW, "updated_at": NOW, "merged_at": None}],
+        f"{FLASK}/pulls/{api_check.FLASK_PULL}/files": [{"filename": "src/app.py"}],
         f"{FLASK}/releases/latest": {"published_at": NOW},
         f"{FLASK}/labels": [{"name": "bug"}],
         f"{API}/repos/{api_check.HELLO}/issues": [ISSUE],
@@ -85,6 +86,15 @@ def test_a_missing_field_is_named(answers: dict[str, Any], field: str) -> None:
     assert code == 1
     names = {"license": "license_spdx", "language": "primary_language"}
     assert message == f"pallets/flask: no {names.get(field, field)}"
+
+
+def test_missing_pull_request_details_are_named(answers: dict[str, Any]) -> None:
+    unnumbered = {k: v for k, v in PULL.items() if k != "number"}
+    answers[f"{API}/search/issues"].respond(200, json={"items": [unnumbered]})
+    answers[f"{FLASK}/pulls/{api_check.FLASK_PULL}/files"].respond(200, json=[])
+    code, message = failure()
+    assert code == 1
+    assert "no pull request numbers" in message and "no changed files" in message
 
 
 def test_a_removed_address_is_a_difference(answers: dict[str, Any]) -> None:

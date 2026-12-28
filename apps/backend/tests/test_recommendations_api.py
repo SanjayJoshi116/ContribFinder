@@ -57,6 +57,8 @@ def test_list_shape_without_score(signed_in_client: APIClient, generated) -> Non
         "openness",
         "setup",
         "saved",
+        "is_new",
+        "contributed",
         "relevant_issue_count",
         "generated_at",
     }

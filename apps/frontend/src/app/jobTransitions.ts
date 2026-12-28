@@ -16,6 +16,22 @@ export function isStalled(job: SyncJob | null | undefined): boolean {
   return !!job?.stalled
 }
 
+/** Active and making progress: neither stalled nor waiting for a worker or a retry. */
+export function isWorking(job: SyncJob | null | undefined): boolean {
+  return !!job && isActive(job) && !job.stalled && !job.waiting && job.status !== 'RETRYING'
+}
+
+/** Polling a status in a hidden tab, for the tab title (`features/sync/tabTitle.ts`). */
+export const HIDDEN_POLL_INTERVAL_MS = 15_000
+
+/** `refetchInterval` of a pipeline status: `visibleMs` while a job is `active`, slower while the
+ * tab is hidden, never when idle. Goes with `refetchIntervalInBackground`; coming back to the tab
+ * fetches at once. */
+export function pollInterval(active: boolean, visibleMs: number): number | false {
+  if (!active) return false
+  return document.hidden ? HIDDEN_POLL_INTERVAL_MS : visibleMs
+}
+
 const jobKey = (job: SyncJob | null | undefined) => `${job?.id ?? ''}:${job?.status ?? ''}`
 
 // A sync status also carries the analysis that ran on its own.

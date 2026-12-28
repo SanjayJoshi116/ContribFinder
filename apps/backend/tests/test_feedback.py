@@ -387,6 +387,7 @@ def test_saved_list(signed_in_client: APIClient, user, recs) -> None:
         "saved_at",
         "activity_label",
         "recommendation",
+        "contributed",
     }
     assert first["repository"]["full_name"] == "encode/django-tool"  # most recent first
     assert first["activity_label"] == "recently_active"

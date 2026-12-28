@@ -1,10 +1,16 @@
+import { memo } from 'react'
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
 import type { ProfileLanguage } from '@/api/types'
 
 import { languageRows, percent } from './languages'
 
-export function LanguageChart({ languages }: { languages: readonly ProfileLanguage[] }) {
+// memo: a refresh renders the dashboard again at every step of its progress.
+export const LanguageChart = memo(function LanguageChart({
+  languages,
+}: {
+  languages: readonly ProfileLanguage[]
+}) {
   const rows = languageRows(languages)
   if (rows.length === 0) {
     return <p className="text-muted-foreground text-sm">No languages detected yet.</p>
@@ -34,4 +40,4 @@ export function LanguageChart({ languages }: { languages: readonly ProfileLangua
       </ul>
     </div>
   )
-}
+})

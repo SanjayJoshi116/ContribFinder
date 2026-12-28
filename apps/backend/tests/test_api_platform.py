@@ -69,7 +69,11 @@ def test_health_ok(api_client: APIClient) -> None:
     with patch("core.health.check_redis", return_value="ok"):
         response = api_client.get("/api/v1/health/")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "checks": {"database": "ok", "redis": "ok"}}
+    assert response.json() == {
+        "status": "ok",
+        "checks": {"database": "ok", "redis": "ok"},
+        "background_work": "unknown",
+    }
 
 
 def test_health_ok_without_redis_configured(api_client: APIClient, settings) -> None:

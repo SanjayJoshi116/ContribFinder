@@ -62,6 +62,8 @@ const RECOMMENDATION = {
   size: 'large',
   openness: OPENNESS,
   setup: { ci: true, tests: true, dev_environment: false, docker_compose: null },
+  is_new: false,
+  contributed: false,
   relevant_issue_count: 0,
   generated_at: '2026-09-29T10:00:00Z',
 }
@@ -159,6 +161,40 @@ describe('recommendation cards', () => {
       const plain = screen.getByRole('article', { name })
       expect(within(plain).queryByText(/CI|tests/)).not.toBeInTheDocument()
     }
+  })
+
+  it('marks new projects and those the user contributed to', async () => {
+    mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      'GET /api/v1/recommendations/status': () => json(GENERATED),
+      'GET /api/v1/recommendations': () =>
+        page([
+          RECOMMENDATION,
+          {
+            ...RECOMMENDATION,
+            id: 8,
+            repository: { ...REPOSITORY, name: 'fresh' },
+            is_new: true,
+          },
+          {
+            ...RECOMMENDATION,
+            id: 9,
+            repository: { ...REPOSITORY, name: 'known' },
+            contributed: true,
+          },
+        ]),
+    })
+    renderRoute('/app')
+
+    const marks = (name: string) => {
+      const card = within(screen.getByRole('article', { name }))
+      return [card.queryByText('New'), card.queryByText('You contributed here before')].map(Boolean)
+    }
+    await screen.findByRole('article', { name: 'httpx' })
+    expect(marks('httpx')).toEqual([false, false])
+    expect(marks('fresh')).toEqual([true, false])
+    expect(marks('known')).toEqual([false, true])
   })
 
   it('shows the number of relevant issues', async () => {
@@ -460,6 +496,19 @@ describe('recommendation detail page', () => {
     expect(within(languages).getByText('95%')).toBeInTheDocument()
     languages.remove()
     expect(document.body.textContent).not.toMatch(/%/)
+  })
+
+  it.each([true, false])('says when it is new and contributed to: %s', async (marked) => {
+    mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/recommendations/7': () =>
+        json({ ...DETAIL, is_new: marked, contributed: marked }),
+    })
+    renderRoute('/app/recommendations/7')
+
+    await screen.findByRole('heading', { level: 1 })
+    expect(screen.queryAllByText('New')).toHaveLength(marked ? 1 : 0)
+    expect(screen.queryAllByText('You contributed here before')).toHaveLength(marked ? 1 : 0)
   })
 
   it('shows setup facts as found, not found or not available, never "No"', async () => {

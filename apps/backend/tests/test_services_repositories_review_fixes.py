@@ -135,7 +135,7 @@ def test_search_result_with_nul_description_is_stored(client, respx_mock) -> Non
         200, text=ascii_json(payload)
     )
 
-    (gh,) = client.search_repositories("language:python", 10)
+    ((gh,), _) = client.search_repositories("language:python", 10)
     stored = upsert_repository(gh, timezone.now(), metadata_fetched=False)
 
     assert Repository.objects.get(pk=stored.pk).description == "Fast tool"

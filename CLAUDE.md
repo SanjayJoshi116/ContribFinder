@@ -89,7 +89,7 @@ ContribFinder/
 │  │  ├─ manage.py
 │  │  ├─ config/            settings/{base,development,test,production}.py, urls.py, celery.py,
 │  │  │                     exceptions.py (error envelope)
-│  │  ├─ core/              health, auth class, CSRF/400/403/404 JSON views, log redaction, checks,
+│  │  ├─ core/              health (with `background_work`, information only), auth class, CSRF/400/403/404 JSON views, log redaction, checks,
 │  │  │                     startup (production check gate), throttling (cache-outage fallback),
 │  │  │                     backoff (per-process skip after a cache error), csp (Content-Security-
 │  │  │                     Policy middleware), reports (JSON files written by commands), admin (NoAddDeleteAdmin, ViewOnlyAdmin)
@@ -127,7 +127,7 @@ ContribFinder/
 │  │     │                  jobs), errors.py (PermanentJobError, JobCancelled, log_failure),
 │  │     │                  dispatch.py (send / after_commit: broker refusal logged), job_guard.py
 │  │     │                  (stale_before, lost_before, job_write, save_progress, merge_metadata,
-│  │     │                  heartbeat),
+│  │     │                  heartbeat, is_waiting), job_progress.py ("12 of 40" of the running step),
 │  │     │                  locks.py (lock_developer: one lock order for recommendations and
 │  │     │                  feedback), feedback.py (record, save, dismiss, restore), text.py
 │  │     │                  (join_names),
@@ -138,7 +138,8 @@ ContribFinder/
 │  │     │                  storage.py (shared repository upserts, lock_repository), errors.py
 │  │     │                  (typed errors, API_VERSION, error_for_response)
 │  │     ├─ profiling/      choice (repositories left out), taxonomy, manifests, readme/collectors, confidence, interests,
-│  │     │                  experience, summary, analysis (Phase 3)
+│  │     │                  experience, summary, analysis (Phase 3), pull_request_languages
+│  │     │                  (measurement only, never part of a profile)
 │  │     ├─ discovery/      queries, filters (prefilter/eligibility), ordering (pool order),
 │  │     │                  DiscoveryService (Phase 4), developer (login, owned names,
 │  │     │                  skills; shared with keyword search), yield_report (search yield per strategy
@@ -281,8 +282,8 @@ Local, no Docker (primary on this machine):
   (`scoring_config_activated`, `via: "command"`). It does not read a holdout.
 - `npm run manage -- feedback_report [--since DAYS] [--config V] [--minimum N] [--json OUT]`
   reports feedback events per config version and rank bucket: positive share (saved + opened out
-  of those + dismissed), a position-adjusted share, per-label rows and a calibration verdict
-  (0.12.21). Aggregates only, read-only (0.12.20). `--json` outputs go in the gitignored
+  of those + dismissed), a position-adjusted share, per-label rows, a calibration verdict
+  (0.12.21) and projects where a merged pull request followed (0.12.84, in no share). Aggregates only, read-only (0.12.20). `--json` outputs go in the gitignored
   `reports/` (`../../reports/...` from `apps/backend`).
 - `npm run manage -- discovery_report [--since DAYS] [--json OUT]` (0.12.25): discovery search
   yield per strategy, star band and both, from finished runs' `query_yield`. Aggregates only,
@@ -290,6 +291,10 @@ Local, no Docker (primary on this machine):
 - `npm run manage -- github_usage_report [--since DAYS] [--json OUT]`: GitHub requests per sync,
   discovery and keyword search from `metadata.github_usage`. Aggregates only, read-only; use it
   before changing how or how often GitHub is asked.
+- `npm run manage -- pull_request_language_report --login <account>... [--limit N] [--json OUT]`
+  (0.12.84): how often merged pull requests touch the languages they count for, on public accounts
+  the owner names (token from `GITHUB_TOKEN`). Totals only, stores nothing. Measured 2026-12-28:
+  41% of the pairs of project and language not touched (`ideas.md` "GitHub").
 - `npm run manage -- check_github_api`: asks the real GitHub API (public repositories, token from
   `GITHUB_TOKEN`) whether every value the client relies on is still there and `API_VERSION` is still
   supported. Exit 0/1/2 (fine / difference / could not check); weekly in CI. Run it after changing
@@ -355,7 +360,7 @@ Frontend (`apps/frontend`, npm):
 
 ## 7. Status and roadmap
 
-Current: **v0.12.83**. Phases 1–5, 7, 8a, 8b shipped; MVP definition of done (SRS-2 §82) met
+Current: **v0.12.84**. Phases 1–5, 7, 8a, 8b shipped; MVP definition of done (SRS-2 §82) met
 in v0.6.0. The full per-release record (phase FRs, deviations as built, carry-overs, every fix
 release since 0.12.1) lives in **`CLAUDE_HISTORY.md`**: read the entry for an area before
 changing it. Per-release detail also in `CHANGELOG.md`; accepted behaviour in `openspec/specs/`.
@@ -370,12 +375,11 @@ with `--write-baseline`. Judging `real-a-v2` / building `benchmark-v2` is option
 
 **Next** (`ideas.md`, each needs an OpenSpec change). The repository is public since 2026-11-16
 (PUB-3 done; `main` ruleset requires a pull request and the six CI checks, the owner bypasses).
-First: the open tasks of the unfinished changes of 0.12.83 (`account-page` screenshots,
-`github-api-version-2026` first workflow run after the merge), then archive them; and those of
+First: the open tasks of
 `expiring-github-tokens` (refused refresh and revoking an expired token with the owner's app; K-6),
 before an OAuth app registered from 2027-01-05 is used. Can ship now (no ranking change): the
 interface revamp (§18, owner request: design direction first, one OpenSpec change per step),
-what is left of the `github` module (contribution history), other §15/§5 platform items. Ranking-visible (†): IDF weighting, diversity, stated
+other §15/§5 platform items. Ranking-visible (†): languages a pull request touched (`ideas.md` "GitHub"), IDF weighting, diversity, stated
 preferences, contribution-success signals, opportunity qualifiers, upstream dependencies,
 `similar_repo`, content-based `not_code`, moving the label bands. Whether a ranking change must
 also be significant is decided once real developers enlarge the benchmark.
@@ -393,9 +397,13 @@ Jobs and locking:
 - A job asked to run again while RUNNING (`_start_or_rerun`) is started again by `_follow_up` when it
   ends, completed or failed, instead of its hook; no task wires that itself. A discovery run keeps
   its plan over a retry, so its request also counts while RETRYING and survives a claim.
-- A job failed as `worker_lost` runs no task hook: what it owes is started by `_fail_lost`
-  (`services/jobs.py`). A new `on_failed` hook must be added there too.
-- `run_tracked_job` hooks (`on_completed`, `on_failed`) run in the transaction that ends the job,
+- What a job type owes when it fails for good goes in `ON_FAILED` (`services/jobs.py`), read for a
+  failed task and for a job lost with its worker alike; never a hook passed by a task.
+- An upkeep task that fans out (many at once, for no waiting user) gets `priority=UPKEEP_PRIORITY`
+  (`repositories/tasks.py`): with Redis, the lower number is read first and user jobs have none.
+- `SyncJob.metadata` stays internal: progress reaches the API only as counts (`job_progress.py`; a new
+  long step with stored progress is added to its table).
+- `run_tracked_job` hooks (`on_completed`, and the type's `ON_FAILED`) run in the transaction that ends the job,
   each in a savepoint: a follow-up job commits with the outcome, its task is sent on commit. The
   user's active jobs are locked in pk order first. Any error after the commit (a broker
   refusal, an inline eager task) is logged, never raised.
@@ -431,6 +439,8 @@ GitHub and data:
   (`usable_credential`): the renewal is claimed on the row, with no lock during the GitHub call.
 - The client repeats a timeout or 5xx once by itself; never add a second repeat around it. Every
   response is read up to `GITHUB_MAX_RESPONSE_BYTES` (`GitHubResponseTooLarge`).
+- A search that timed out answers 200 with `incomplete_results`: both client searches return that flag,
+  and what is missing from such an answer is unknown, never a reason to delete.
 - `storage.replace_dependencies` also sets `manifests_read_at`: pass it only after reading the whole
   repository, or the next sync skips a root-only result.
 - Own repositories: `repositories.queries.owned_by`; what builds a profile or its searches uses
@@ -467,7 +477,8 @@ Backend conventions:
   A new numeric setting needs a system check (`core/checks.py`). A new setting read from the
   environment goes in `.env.example` too (`tests/test_env_example.py`).
 - Every migration is reversible: each `RunPython`/`RunSQL` has a reverse (`noop` when nothing to
-  undo); `tests/test_migration_round_trip.py` takes every app to zero and back and compares the
+  undo). A test that goes back to an older schema creates its rows before, and migrates forward in a
+  `finally`: today's models have columns the old schema lacks. `tests/test_migration_round_trip.py` takes every app to zero and back and compares the
   schema. It is a transactional test (flushes tables): never assume seeded rows before it.
 - Admins use a `core.admin` base; job-written data uses `ViewOnlyAdmin`.
 - Management commands writing JSON use `core.reports.write_json`.
@@ -493,6 +504,8 @@ Frontend:
 - `apiFetch` JSON callers use `json:` (never a hand-built header). External links use
   `ExternalLink`; dates `src/lib/format`.
 - A mutation started from a component an optimistic update unmounts uses `mutateAsync`.
+- An unchanged poll answer does not render again: text that depends on a job's `retry_at` needs
+  `useRetryTime`. Pipeline statuses take their interval from `pollInterval` (slower when hidden).
 - "Last mutation in flight" is never `isMutating(...) === 1` in `onSettled` (a mutation stays
   pending until its `onSettled` finishes): count unanswered requests from the start of `onMutate`
   until the request is answered (`useDismiss`). Background refetches never replace an empty state with "Loading…".

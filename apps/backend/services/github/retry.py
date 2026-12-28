@@ -25,11 +25,14 @@ BACKOFF_MAX_SECONDS = 600
 @dataclass(frozen=True)
 class Retry:
     countdown: int
+    code: str
 
 
 @dataclass(frozen=True)
 class Fail:
     code: str
+    # Seconds until GitHub accepts requests again; only for a rate limit.
+    retry_after: int | None = None
 
 
 def attempt_number(executed: int, max_attempts: int, *, eager: bool) -> int:
@@ -53,13 +56,13 @@ def decide_retry(
         return Fail(AUTH_INVALID)
     if isinstance(error, GitHubRateLimited):
         if error.retry_after > max_delay or attempts >= max_attempts:
-            return Fail("github_rate_limited")
-        return Retry(error.retry_after + 1 + int(rng() * 5))
+            return Fail("github_rate_limited", error.retry_after)
+        return Retry(error.retry_after + 1 + int(rng() * 5), "github_rate_limited")
     if isinstance(error, GitHubTransientError):
         if attempts >= max_attempts:
             return Fail("github_unavailable")
         backoff = min(BACKOFF_BASE_SECONDS * 2 ** (attempts - 1), BACKOFF_MAX_SECONDS)
-        return Retry(backoff + int(rng() * backoff * 0.2))
+        return Retry(backoff + int(rng() * backoff * 0.2), "github_unavailable")
     if isinstance(error, GitHubError):
         return Fail("github_error")
     return Fail(INTERNAL_ERROR)

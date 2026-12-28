@@ -16,8 +16,10 @@ import { SkillGroups } from '@/features/profile/SkillGroups'
 import { RecommendationList } from '@/features/recommendations/RecommendationList'
 import { useGitHubProfile, useRepositories, useStartSync, useSyncStatus } from '@/features/sync/api'
 import { coverageText, failureMessage, needsSignIn, startErrorText } from '@/features/sync/messages'
-import { STAGE_TEXT, usePipelineStage } from '@/features/sync/pipeline'
+import { usePipelineText } from '@/features/sync/pipeline'
 import { RepositoryList } from '@/features/sync/RepositoryList'
+import { useTabTitle } from '@/features/sync/tabTitle'
+import { useRetryTime } from '@/features/sync/useRetryTime'
 
 const LanguageChart = lazy(lazyLoaders.LanguageChart)
 
@@ -43,7 +45,9 @@ export function AppShell() {
   const start = useStartSync()
   // The discovery card and recommendation list (which poll the stages) need the profile. Not
   // while it loads: the cards would mount right after and refetch on mount a second time.
-  const stage = usePipelineStage(!developer.isPending && !developer.data)
+  const stage = usePipelineText(!developer.isPending && !developer.data)
+  useRetryTime(status.data?.job) // a failed sync's advice
+  useTabTitle()
 
   if (status.isPending) return <Loading />
   // Only without data: a failed poll keeps the page (ROUTE-2).
@@ -84,7 +88,7 @@ export function AppShell() {
           </Button>
           {stage && (
             <span role="status" className="text-muted-foreground">
-              {STAGE_TEXT[stage]}
+              {stage}
             </span>
           )}
         </div>
