@@ -99,9 +99,8 @@ class AnalysisResult:
     summary: str
 
 
-def _observed_range(evidence: tuple[Evidence, ...]) -> tuple[datetime | None, datetime | None]:
-    seen = sorted(e.observed_at for e in evidence if e.observed_at is not None)
-    return (seen[0], seen[-1]) if seen else (None, None)
+def _last_observed(evidence: tuple[Evidence, ...]) -> datetime | None:
+    return max((e.observed_at for e in evidence if e.observed_at is not None), default=None)
 
 
 def analyze(profile: ProfileInput, config: AnalysisConfig) -> AnalysisResult:
@@ -116,7 +115,7 @@ def analyze(profile: ProfileInput, config: AnalysisConfig) -> AnalysisResult:
     ]
     grouped: dict[str, list[Evidence]] = defaultdict(list)
     for item in evidence:
-        if item.key in SKILLS_BY_SLUG:
+        if item.key in SKILLS_BY_SLUG and item.key not in profile.hidden_skills:
             grouped[item.key].append(item)
     skills = sorted(
         (
@@ -132,21 +131,29 @@ def analyze(profile: ProfileInput, config: AnalysisConfig) -> AnalysisResult:
         key=lambda s: (-s.confidence, SKILLS_BY_SLUG[s.slug].name.lower()),
     )
 
-    interests = detect_interests(
-        profile,
-        config.interest_weights,
-        decay=config.decay,
-        cap=config.cap,
-        min_strength=config.interest_min_strength,
-    )
+    interests = [
+        interest
+        for interest in detect_interests(
+            profile,
+            config.interest_weights,
+            decay=config.decay,
+            cap=config.cap,
+            min_strength=config.interest_min_strength,
+        )
+        if interest.slug not in profile.hidden_interests
+    ]
     languages = aggregate_languages(profile)
     well_evidenced = sum(1 for s in skills if s.confidence >= WELL_EVIDENCED)
     level, audit = estimate_experience(
         experience_signals(profile, well_evidenced), config.experience_thresholds
     )
-    # "Works mostly in / frequently uses" needs evidence of use, not only a README mention.
+    # "Works mostly in / frequently uses" needs good evidence of use, not only a README mention.
     # Languages rank by confidence, not bytes: notebooks and markup inflate byte counts.
-    used = [s for s in skills if any(e.source != "readme" for e in s.evidence)]
+    used = [
+        s
+        for s in skills
+        if s.confidence >= WELL_EVIDENCED and any(e.source != "readme" for e in s.evidence)
+    ]
     summary = build_summary(
         [
             SKILLS_BY_SLUG[s.slug].name
@@ -184,6 +191,7 @@ def _repo_input(repo: Repository) -> RepoInput:
 
 def build_input(user: User, now: datetime) -> ProfileInput:
     github = GitHubProfile.objects.filter(user=user).first()
+    stored = DeveloperProfile.objects.filter(user=user).first()
     owned = (
         counted_for_profile(user)
         .prefetch_related("languages", "topics", "dependencies")
@@ -191,7 +199,9 @@ def build_input(user: User, now: datetime) -> ProfileInput:
         .distinct()
     )
     contributed = (
-        UserRepository.objects.filter(user=user, relation=UserRepository.Relation.CONTRIBUTOR)
+        UserRepository.objects.filter(
+            user=user, relation=UserRepository.Relation.CONTRIBUTOR, counts_for_profile=True
+        )
         .select_related("repository")
         .prefetch_related("repository__languages", "repository__topics", "repository__dependencies")
         .order_by("repository__full_name")
@@ -208,9 +218,15 @@ def build_input(user: User, now: datetime) -> ProfileInput:
                 merged_pr_count=link.merged_pr_count or 0,
                 push_count=link.push_count or 0,
                 last_contributed_at=link.last_contributed_at,
+                changed_files=tuple(
+                    tuple(kinds) for kinds in link.merged_pr_files.values() if kinds is not None
+                ),
+                unknown_files=list(link.merged_pr_files.values()).count(None),
             )
             for link in contributed
         ),
+        hidden_skills=frozenset(stored.hidden_skills if stored else ()),
+        hidden_interests=frozenset(stored.hidden_interests if stored else ()),
     )
 
 
@@ -288,7 +304,7 @@ class ProfileAnalysisService:
             # An overlapping analysis read newer data and stored it first: keep that (B-5).
             logger.info("Profile of user %s already newer; analysis result dropped", self.user.pk)
             return profile
-        # Preferences are left alone: the user will own them once they can edit them.
+        # Preferences and hidden entries are left alone: they are the user's.
         profile.summary = result.summary
         profile.experience_level = result.experience_level
         profile.experience_signals = result.experience_signals
@@ -307,11 +323,9 @@ class ProfileAnalysisService:
                     profile=profile,
                     skill=catalog_skills[s.slug],
                     confidence=s.confidence,
-                    first_observed_at=first,
-                    last_observed_at=last,
+                    last_observed_at=_last_observed(s.evidence),
                 )
                 for s in result.skills
-                for first, last in [_observed_range(s.evidence)]
             ]
         )
         SkillEvidence.objects.bulk_create(

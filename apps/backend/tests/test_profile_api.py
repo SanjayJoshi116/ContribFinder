@@ -14,12 +14,6 @@ from .profile_data import add_repo
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def analyzed(synced):
-    ProfileAnalysisService(synced).run()
-    return synced
-
-
 def test_profile(analyzed, signed_in_client: APIClient) -> None:
     response = signed_in_client.get("/api/v1/profile")
     assert response.status_code == 200
@@ -27,6 +21,9 @@ def test_profile(analyzed, signed_in_client: APIClient) -> None:
     assert set(body) == {
         "summary",
         "languages",
+        "hidden_skills",
+        "hidden_interests",
+        "learning_goals",
         "preferred_project_size",
         "preferred_issue_difficulty",
         "analyzed_at",

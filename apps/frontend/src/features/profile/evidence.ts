@@ -39,6 +39,7 @@ export const SKILL_SOURCE_LABELS: Record<SkillSource, string> = {
   commit: 'Push',
   pull_request: 'Merged pull request',
   repeated_contribution: 'Repeated contribution',
+  contributed_topic: 'Topic of a project you contributed to',
 }
 
 export const INTEREST_SOURCE_LABELS: Record<
@@ -59,6 +60,7 @@ const LABEL_PARTS: readonly [SkillSource, string][] = [
   ['commit', 'pushes'],
   ['dependency', 'dependencies'],
   ['topic', 'topics'],
+  ['contributed_topic', 'topics of other projects'],
   ['readme', 'README'],
 ]
 
@@ -74,6 +76,18 @@ export function evidenceLabel(summary: EvidenceSummary): string {
   }
   if (parts.length > 0) return parts.join(' · ')
   return (summary.by_source.language ?? 0) > 0 ? 'repository languages' : 'evidence recorded'
+}
+
+const YEAR_MS = 365 * 24 * 60 * 60 * 1000
+
+/** The year a skill was last seen when that is more than a year ago, else null. README mentions
+ * do not count: their date is only that of the sync. */
+export function lastSeenYear(evidence: DeveloperSkill['evidence'], now = Date.now()) {
+  const seen = evidence
+    .filter((item) => item.source !== 'readme' && item.observed_at)
+    .map((item) => Date.parse(item.observed_at!))
+  const last = Math.max(...seen)
+  return seen.length > 0 && now - last > YEAR_MS ? new Date(last).getFullYear() : null
 }
 
 /** Skills grouped by category in display order; empty categories are left out. */

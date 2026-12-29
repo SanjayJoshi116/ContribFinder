@@ -174,3 +174,12 @@ def test_join() -> None:
     assert join_names(["A"]) == "A"
     assert join_names(["A", "B"]) == "A and B"
     assert join_names(["A", "B", "C"]) == "A, B and C"
+
+
+def test_interest_names_keep_their_capitals() -> None:
+    items = [
+        {"name": "AI / machine learning", "via": "topic", "match": "llm"},
+        {"name": "DevOps", "via": "topic", "match": "devops"},
+    ]
+    text = explain.TEMPLATES["interest"](items)
+    assert text == 'Matches your interest in AI / machine learning (topic "llm"); also DevOps'

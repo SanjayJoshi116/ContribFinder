@@ -83,7 +83,7 @@ The system SHALL provide a public privacy page that lists what ContribFinder sto
 - the encrypted GitHub credential;
 - profile information and the profile README;
 - public repository metadata and README content;
-- public contribution information;
+- public contribution information, including the kinds of file (never file names) that merged pull requests changed;
 - the derived developer profile;
 - the candidate pool with the search queries built from the profile;
 - recommendations;
@@ -130,3 +130,10 @@ The system SHALL remove the client address hash from audit entries older than a 
 #### Scenario: Privacy page
 - **WHEN** a visitor reads the audit entries category on the privacy page
 - **THEN** it says how long address hashes and failed sign-ins are kept
+
+### Requirement: Estimated experience level on the privacy page
+The privacy page SHALL say that ContribFinder estimates an experience level from public activity and stores it with the figures behind it, that it is used only to match the difficulty of issues, that it is not shown to anyone, and that it is deleted with the developer profile.
+
+#### Scenario: Reading the privacy page
+- **WHEN** a visitor reads what is stored about the derived developer profile
+- **THEN** the page names the estimated experience level and what it is used for

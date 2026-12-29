@@ -11,6 +11,7 @@ def test_default_config_is_valid() -> None:
     assert profiling_config_check() == []
     assert settings.EVIDENCE_WEIGHTS["readme"] == 0.20
     assert settings.EVIDENCE_WEIGHTS["repeated_contribution"] == 1.00
+    assert settings.EVIDENCE_WEIGHTS["contributed_topic"] == 0.30
 
 
 @pytest.mark.parametrize(

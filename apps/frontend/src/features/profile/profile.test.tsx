@@ -1,15 +1,17 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DeveloperSkill, EvidenceSummary, SkillCategory } from '@/api/types'
 import { formatDate } from '@/lib/format'
 import {
   COMPLETED_JOB,
+  DEVELOPER_PROFILE,
   INTERESTS,
   ME,
   SKILLS,
   SYNCED_USER,
+  callsTo,
   json,
   mockFetch,
   page,
@@ -17,10 +19,14 @@ import {
 } from '@/test/render'
 
 import { interestsKey, skillsKey } from './api'
-import { CATEGORY_ORDER, evidenceLabel, groupByCategory } from './evidence'
+import { CATEGORY_ORDER, evidenceLabel, groupByCategory, lastSeenYear } from './evidence'
 import { languageRows, percent } from './languages'
 
 const ME_ROUTE = { 'GET /api/v1/auth/me': () => json(ME) }
+
+beforeEach(() => {
+  document.cookie = 'csrftoken=test-csrf-token' // what a save needs
+})
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -42,11 +48,37 @@ describe('evidenceLabel', () => {
       summary({ pull_request: 2, repeated_contribution: 1, commit: 1 }, 2),
       '2 repositories · repeated contributions · pull requests · pushes',
     ],
+    [summary({ contributed_topic: 1 }, 1), '1 repository · topics of other projects'],
     // Language evidence whose repository is gone still names its kind; never an empty label.
     [summary({ language: 2 }, 0), 'repository languages'],
     [summary({}), 'evidence recorded'],
   ])('%o → %s', (input, expected) => {
     expect(evidenceLabel(input)).toBe(expected)
+  })
+})
+
+describe('lastSeenYear', () => {
+  const now = Date.parse('2026-12-15T12:00:00Z')
+  const seen = (source: 'readme' | 'language', observed_at: string | null) => ({
+    source,
+    repository: null,
+    detail: '',
+    observed_at,
+  })
+
+  it('names the year of the newest evidence when it is over a year old', () => {
+    const evidence = [
+      seen('language', '2021-06-01T12:00:00Z'),
+      seen('language', '2023-03-10T12:00:00Z'),
+      seen('readme', '2026-12-14T12:00:00Z'),
+    ]
+    expect(lastSeenYear(evidence, now)).toBe(2023)
+  })
+
+  it('says nothing about a current skill or one known only from the README', () => {
+    expect(lastSeenYear([seen('language', '2026-10-15T12:00:00Z')], now)).toBeNull()
+    expect(lastSeenYear([seen('readme', '2020-01-01T12:00:00Z')], now)).toBeNull()
+    expect(lastSeenYear([seen('language', null)], now)).toBeNull()
   })
 })
 
@@ -183,6 +215,44 @@ describe('profile page', () => {
     )
   })
 
+  it('links a framework to the recommendations that use it, and a database to none', async () => {
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+    try {
+      mockFetch({
+        ...ME_ROUTE,
+        ...SYNCED_USER,
+        'GET /api/v1/profile/skills?page_size=200': () =>
+          page([
+            ...SKILLS,
+            {
+              ...SKILLS[1]!,
+              id: 3,
+              skill: { slug: 'postgresql', name: 'PostgreSQL', category: 'database' },
+            },
+          ]),
+        'GET /api/v1/recommendations?size=small&page=2': () => page([]),
+        'GET /api/v1/recommendations?framework=django': () => page([]),
+      })
+      const { router } = renderRoute('/app?size=small&page=2')
+
+      const database = await screen.findByTitle('PostgreSQL')
+      await userEvent.click(database)
+      await screen.findByRole('list', { name: 'Evidence for PostgreSQL' })
+      expect(within(database.closest('details')!).queryByText(/Recommended projects/)).toBeNull()
+
+      await userEvent.click(screen.getByTitle('Django'))
+      await userEvent.click(
+        await screen.findByRole('link', { name: 'Recommended projects with Django' }),
+      )
+      expect(router.state.location.search).toBe('?framework=django')
+      expect(await screen.findByRole('combobox', { name: 'Framework' })).toHaveValue('django')
+      expect(screen.getByRole('heading', { name: 'Recommended projects' })).toHaveFocus()
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    }
+  })
+
   it('shows when each interest signal was observed', async () => {
     mockFetch({ ...ME_ROUTE, ...SYNCED_USER })
     renderRoute('/app')
@@ -238,6 +308,148 @@ describe('profile page', () => {
     expect(await screen.findByText(/being prepared/i)).toBeInTheDocument()
     expect(screen.getByRole('list', { name: 'Repositories' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Skills' })).not.toBeInTheDocument()
+  })
+})
+
+describe('hiding skills and interests', () => {
+  const PATH = '/api/v1/profile/hidden'
+  const FLASK = {
+    ...SKILLS[1]!,
+    id: 3,
+    skill: { slug: 'flask', name: 'Flask', category: 'framework' },
+  }
+  const TWO_FRAMEWORKS = {
+    'GET /api/v1/profile/skills?page_size=200': () => page([...SKILLS, FLASK]),
+  }
+  const bodies = (fetchMock: ReturnType<typeof mockFetch>) =>
+    callsTo(fetchMock, 'PUT', PATH).map(([, init]) => JSON.parse(String(init!.body)))
+
+  it('hides a skill at once, keeps the focus near and shows it again', async () => {
+    const fetchMock = mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      ...TWO_FRAMEWORKS,
+      [`PUT ${PATH}`]: (init) => json(JSON.parse(String(init!.body))),
+    })
+    renderRoute('/app')
+    await userEvent.click(await screen.findByTitle('Django'))
+    expect(screen.queryByText('Hidden skills')).not.toBeInTheDocument()
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Hide Django from your profile' }),
+    )
+
+    const hidden = await screen.findByRole('list', { name: 'Hidden skills' })
+    expect(hidden).toHaveTextContent('Django')
+    expect(screen.queryByTitle('Django')).not.toBeInTheDocument()
+    expect(screen.getByTitle('Flask').closest('summary')).toHaveFocus()
+
+    const again = within(hidden).getByRole('button', { name: 'Show Django again' })
+    await waitFor(() => expect(again).toBeEnabled())
+    await userEvent.click(again)
+    expect(await screen.findByTitle('Django')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Hidden skills' })).not.toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Skills' })).toHaveFocus()
+    await waitFor(() =>
+      expect(bodies(fetchMock)).toEqual([
+        { skills: ['django'], interests: [] },
+        { skills: [], interests: [] },
+      ]),
+    )
+  })
+
+  it('sends the complete set and lists what is hidden already', async () => {
+    const fetchMock = mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      'GET /api/v1/profile': () =>
+        json({ ...DEVELOPER_PROFILE, hidden_skills: [{ slug: 'angular', name: 'Angular' }] }),
+      [`PUT ${PATH}`]: (init) => json(JSON.parse(String(init!.body))),
+    })
+    renderRoute('/app')
+    expect(await screen.findByRole('list', { name: 'Hidden skills' })).toHaveTextContent('Angular')
+    const interests = await screen.findByRole('list', { name: 'Interests' })
+    await userEvent.click(within(interests).getByText('Developer tooling'))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Hide Developer tooling from your profile' }),
+    )
+    expect(await screen.findByText('No other interests detected.')).toBeInTheDocument()
+    expect(bodies(fetchMock)).toEqual([{ skills: ['angular'], interests: ['developer-tooling'] }])
+  })
+
+  it('brings the interest back with an error text when hiding fails', async () => {
+    mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      [`PUT ${PATH}`]: () => json({ error: { code: 'error', message: 'No.' } }, 500),
+    })
+    renderRoute('/app')
+    const interests = await screen.findByRole('list', { name: 'Interests' })
+    await userEvent.click(within(interests).getByText('Developer tooling'))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Hide Developer tooling from your profile' }),
+    )
+    expect(await screen.findByText("Couldn't hide Developer tooling.")).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Interests' })).toHaveTextContent('Developer tooling')
+    expect(screen.queryByRole('list', { name: 'Hidden interests' })).not.toBeInTheDocument()
+  })
+})
+
+describe('learning goals', () => {
+  const PATH = '/api/v1/profile/goals'
+  const goals = async () => {
+    await screen.findByRole('combobox', { name: 'Technology' })
+    return within(screen.getByRole('region', { name: 'Want to learn' }))
+  }
+  const add = async (section: Awaited<ReturnType<typeof goals>>, name: string) => {
+    await userEvent.selectOptions(section.getByRole('combobox'), name)
+    await userEvent.click(section.getByRole('button', { name: 'Add' }))
+  }
+
+  it('adds and saves a goal and says what happens next', async () => {
+    const fetchMock = mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      [`PUT ${PATH}`]: () => json({ skills: ['rust'] }),
+    })
+    renderRoute('/app')
+    const section = await goals()
+    expect(section.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+    await add(section, 'Rust')
+    expect(section.getByRole('combobox')).toHaveFocus()
+    expect(section.queryByRole('option', { name: 'Rust' })).not.toBeInTheDocument()
+    await userEvent.click(section.getByRole('button', { name: 'Save' }))
+
+    expect(await section.findByText(/looking for new projects/i)).toBeInTheDocument()
+    expect(section.getByRole('list')).toHaveTextContent('Rust')
+    expect(section.getByRole('heading', { name: 'Want to learn' })).toHaveFocus()
+    const [put] = callsTo(fetchMock, 'PUT', PATH)
+    expect(JSON.parse(String(put![1]!.body))).toEqual({ skills: ['rust'] })
+  })
+
+  it('stops at three goals and says why', async () => {
+    mockFetch({ ...ME_ROUTE, ...SYNCED_USER })
+    renderRoute('/app')
+    const section = await goals()
+    for (const name of ['Rust', 'Go', 'Django']) await add(section, name)
+    expect(section.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(section.getByText(/up to 3 technologies/i)).toBeInTheDocument()
+    await userEvent.click(section.getByRole('button', { name: 'Remove Go' }))
+    expect(section.getByRole('combobox')).toHaveFocus()
+  })
+
+  it('keeps the draft when saving fails', async () => {
+    mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      [`PUT ${PATH}`]: () => json({ error: { code: 'error', message: 'No.' } }, 500),
+    })
+    renderRoute('/app')
+    const section = await goals()
+    await add(section, 'Rust')
+    await userEvent.click(section.getByRole('button', { name: 'Save' }))
+    expect(await section.findByText(/could not save/i)).toBeInTheDocument()
+    expect(section.getByRole('list')).toHaveTextContent('Rust')
+    expect(section.getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 })
 

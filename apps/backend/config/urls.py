@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.urls import URLPattern, URLResolver, include, path
 
-from developers.api import DeveloperProfileView
+from developers.api import DeveloperProfileView, SkillCatalogView
 from recommendations.api import RecommendationListView
 from recommendations.search_api import KeywordSearchView
 
@@ -9,6 +9,7 @@ api_v1: list[URLPattern | URLResolver] = [
     path("", include("core.urls")),
     path("auth/", include("accounts.urls")),
     path("profile", DeveloperProfileView.as_view(), name="profile"),
+    path("skills", SkillCatalogView.as_view(), name="skill-catalog"),
     path("profile/", include("github.urls")),
     path("sync/", include("jobs.urls")),
     path("discovery/", include("repositories.urls")),

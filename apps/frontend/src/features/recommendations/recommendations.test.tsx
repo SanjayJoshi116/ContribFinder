@@ -3,8 +3,10 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  DEVELOPER_PROFILE,
   ME,
   NEVER_GENERATED,
+  SKILLS,
   SYNCED_USER,
   changingVersions,
   json,
@@ -320,6 +322,65 @@ describe('recommendation cards', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('?language=python'))).toBe(
       true,
     )
+  })
+
+  it("offers the user's own languages and frameworks first, each value once", async () => {
+    const skill = (slug: string, name: string, category: string) => ({
+      ...SKILLS[0]!,
+      skill: { slug, name, category },
+    })
+    mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      'GET /api/v1/profile': () =>
+        json({
+          ...DEVELOPER_PROFILE,
+          // Jupyter Notebook is no skill: the API would refuse it as a filter value.
+          languages: ['Python', 'Jupyter Notebook', 'Ruby'].map((name, i) => ({
+            name,
+            bytes: 100 * (i + 1),
+            share: 0,
+            repo_count: 1,
+          })),
+        }),
+      'GET /api/v1/profile/skills?page_size=200': () =>
+        page([
+          skill('python', 'Python', 'language'),
+          skill('ruby', 'Ruby', 'language'),
+          skill('rails', 'Ruby on Rails', 'framework'),
+        ]),
+      'GET /api/v1/recommendations/status': () => json({ ...GENERATED, count: 25 }),
+      'GET /api/v1/recommendations': () => page([RECOMMENDATION]),
+    })
+    renderRoute('/app')
+    await screen.findByRole('article', { name: 'httpx' })
+    const language = screen.getByRole('combobox', { name: 'Language' })
+    const own = await within(language).findByRole('group', { name: 'In your profile' })
+    const names = (group: HTMLElement) =>
+      within(group)
+        .getAllByRole('option')
+        .map((option) => option.textContent)
+    expect(names(own)).toEqual(['Ruby', 'Python'])
+    expect(names(within(language).getByRole('group', { name: 'More' }))).not.toContain('Python')
+    const framework = screen.getByRole('combobox', { name: 'Framework' })
+    expect(names(within(framework).getByRole('group', { name: 'In your profile' }))).toEqual([
+      'Ruby on Rails',
+    ])
+  })
+
+  it('offers the common values alone when the skills cannot be loaded', async () => {
+    mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      'GET /api/v1/profile/skills?page_size=200': () => json({}, 400),
+      'GET /api/v1/recommendations/status': () => json({ ...GENERATED, count: 25 }),
+      'GET /api/v1/recommendations': () => page([RECOMMENDATION]),
+    })
+    renderRoute('/app')
+    await screen.findByRole('article', { name: 'httpx' })
+    const framework = screen.getByRole('combobox', { name: 'Framework' })
+    expect(within(framework).queryByRole('group')).not.toBeInTheDocument()
+    expect(within(framework).getByRole('option', { name: 'Django' })).toBeInTheDocument()
   })
 
   it('searches by keyword through the URL, from the first page', async () => {

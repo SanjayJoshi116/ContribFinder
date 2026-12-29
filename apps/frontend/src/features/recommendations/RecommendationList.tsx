@@ -7,6 +7,9 @@ import { Loading } from '@/components/Loading'
 import { Button } from '@/components/ui/button'
 import { dismissMutationKey } from '@/features/feedback/api'
 import { type DismissedProject, DismissUndo } from '@/features/feedback/RecommendationActions'
+import { useDeveloperProfile, useSkills } from '@/features/profile/api'
+import { withoutHidden } from '@/features/profile/hiding'
+import { useScrollToHash } from '@/lib/useScrollToHash'
 import { cn } from '@/lib/utils'
 
 import {
@@ -29,6 +32,7 @@ import {
   isGenerating,
 } from './messages'
 import { listState } from './navigation'
+import { ownFrameworks, ownLanguages, splitOptions } from './ownFilters'
 import { RecommendationCard } from './RecommendationCard'
 
 const FILTERS: { key: FilterKey; label: string; options: Option[] }[] = [
@@ -40,6 +44,14 @@ const FILTERS: { key: FilterKey; label: string; options: Option[] }[] = [
   { key: 'difficulty', label: 'Issue difficulty', options: DIFFICULTY_OPTIONS },
   { key: 'contribution_type', label: 'Contribution type', options: CONTRIBUTION_TYPE_OPTIONS },
 ]
+
+function OptionItems({ options }: { options: readonly Option[] }) {
+  return options.map((option) => (
+    <option key={option.value} value={option.value}>
+      {option.label}
+    </option>
+  ))
+}
 
 /** One API page (the backend's page size). */
 const FILTERS_MIN_COUNT = 20
@@ -73,6 +85,18 @@ export const RecommendationList = memo(function RecommendationList() {
   const filtered = FILTER_KEYS.some((key) => filters[key])
   const status = useRecommendationStatus()
   const list = useRecommendations(filters)
+  const profile = useDeveloperProfile()
+  const skills = useSkills()
+  const ownSkills = withoutHidden(
+    skills.data?.results ?? [],
+    profile.data?.hidden_skills ?? [],
+    ({ skill }) => skill,
+  )
+  const own: Partial<Record<FilterKey, Option[]>> = {
+    language: ownLanguages(profile.data?.languages ?? [], ownSkills),
+    framework: ownFrameworks(ownSkills),
+  }
+  useScrollToHash(true) // a skill's link leads here
   const generating = isGenerating(status.data)
   // The header says why a waiting generation waits (or a stalled one stopped).
   const working = isWorking(status.data?.job)
@@ -144,7 +168,7 @@ export const RecommendationList = memo(function RecommendationList() {
     <section className="space-y-4" aria-labelledby="recommendations-heading">
       <div className="space-y-1">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="recommendations-heading" className="font-medium">
+          <h2 id="recommendations-heading" tabIndex={-1} className="font-medium">
             Recommended projects
           </h2>
           <div className="flex flex-wrap gap-x-4 text-sm">
@@ -187,27 +211,38 @@ export const RecommendationList = memo(function RecommendationList() {
           <Button type="submit" variant="outline" size="sm">
             Search
           </Button>
-          {FILTERS.map(({ key, label, options }) => (
-            <label key={key} className="flex flex-col gap-1 text-xs">
-              {label}
-              <select
-                className="bg-background h-8 rounded-md border px-2 text-sm"
-                value={filters[key] ?? ''}
-                onChange={(event) => update(key, event.target.value)}
-              >
-                <option value="">Any</option>
-                {options.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-                {/* A value from a link that is not an option is still shown as selected. */}
-                {filters[key] && !options.some((option) => option.value === filters[key]) && (
-                  <option value={filters[key]}>{filters[key]}</option>
-                )}
-              </select>
-            </label>
-          ))}
+          {FILTERS.map(({ key, label, options: common }) => {
+            const split = splitOptions(own[key] ?? [], common)
+            const options = [...split.own, ...split.more]
+            return (
+              <label key={key} className="flex flex-col gap-1 text-xs">
+                {label}
+                <select
+                  className="bg-background h-8 rounded-md border px-2 text-sm"
+                  value={filters[key] ?? ''}
+                  onChange={(event) => update(key, event.target.value)}
+                >
+                  <option value="">Any</option>
+                  {split.own.length > 0 ? (
+                    <>
+                      <optgroup label="In your profile">
+                        <OptionItems options={split.own} />
+                      </optgroup>
+                      <optgroup label="More">
+                        <OptionItems options={split.more} />
+                      </optgroup>
+                    </>
+                  ) : (
+                    <OptionItems options={split.more} />
+                  )}
+                  {/* A value from a link that is not an option is still shown as selected. */}
+                  {filters[key] && !options.some((option) => option.value === filters[key]) && (
+                    <option value={filters[key]}>{filters[key]}</option>
+                  )}
+                </select>
+              </label>
+            )
+          })}
           {filtered && clearButton}
         </form>
       )}

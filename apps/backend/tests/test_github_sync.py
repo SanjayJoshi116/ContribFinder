@@ -116,6 +116,15 @@ def run(job) -> None:
     GitHubSyncService(job).run()
 
 
+def run_sync(user) -> SyncJob:
+    """One whole profile sync of ``user``, finished."""
+    job = running_sync_job(user)
+    run(job)
+    SyncJob.objects.filter(pk=job.pk).update(status="COMPLETED")
+    job.refresh_from_db()
+    return job
+
+
 # --- service -----------------------------------------------------------------------
 
 

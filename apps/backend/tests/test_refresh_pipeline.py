@@ -52,7 +52,7 @@ class DiscoveryBroke(PermanentJobError):
     code = "discovery_broke"
 
 
-def test_failed_discovery_starts_no_generation(
+def test_failed_discovery_ranks_the_stored_projects(
     signed_in_client: APIClient,
     user,
     developer,
@@ -70,8 +70,10 @@ def test_failed_discovery_starts_no_generation(
 
     monkeypatch.setattr("repositories.tasks._discover", broken)
     refresh(signed_in_client, django_capture_on_commit_callbacks)
-    assert stages == ["sync", "discovery"]
+    assert stages == ["sync", "discovery", "generation"]
     discovery = SyncJob.objects.get(job_type="repository_discovery")
     assert (discovery.status, discovery.error_code) == ("FAILED", "discovery_broke")
-    assert SyncJob.objects.filter(job_type="recommendation_generation").count() == 1  # setup's
+    assert (
+        SyncJob.objects.filter(job_type="recommendation_generation").count() == 2
+    )  # setup's first
     assert sorted(Recommendation.objects.values_list("pk", "rank", "score")) == before

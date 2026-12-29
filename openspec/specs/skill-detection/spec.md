@@ -101,14 +101,20 @@ The system SHALL record contribution evidence from repositories the user does no
 - a public push is `commit` evidence, also after GitHub stops listing it;
 - merged pull requests to the same repository reaching a configured count (default 3) are one `repeated_contribution` evidence record.
 
-Each record SHALL be attributed to the skills of the contributed repository: its catalog languages (under the same share rule as owned repositories) and topics. Evidence SHALL name the contributed repository, and evidence from pushes SHALL NOT call them recent; the time of the latest one is given. Contributions to a forked repository SHALL provide no evidence. When contribution data is unavailable, analysis SHALL continue without it.
+These records SHALL be attributed only to the catalog languages of the contributed repository, under the same share rule as owned repositories.
+
+A merged pull request SHALL be evidence for such a language only when it changed a file of that language, and the count for repeated contributions SHALL include only those pull requests. A kind of file that several languages use SHALL count for each of them. A pull request whose changed files are not known, or not known completely, SHALL count for every such language. When the changed files of all the user's pull requests to the repository are known, the evidence SHALL say that they changed files of that language.
+
+Each catalog skill that a topic of the contributed repository maps to SHALL get one `contributed_topic` evidence record for that repository, whatever the number of contributions, naming the topic. A topic that maps to a programming language SHALL provide no evidence. `contributed_topic` evidence SHALL NOT count as the user's own repository anywhere.
+
+Evidence SHALL name the contributed repository, and evidence from pushes SHALL NOT call them recent; the time of the latest one is given. Contributions to a forked repository SHALL provide no evidence. When contribution data is unavailable, analysis SHALL continue without it.
 
 #### Scenario: Merged pull request
-- **WHEN** the user has one merged pull request to `pallets/flask`, a Python repository
+- **WHEN** the user has one merged pull request to `pallets/flask`, a Python repository, and it changed a `.py` file
 - **THEN** the Python skill has pull request evidence naming `pallets/flask`
 
 #### Scenario: Repeated contribution
-- **WHEN** the user has 4 merged pull requests to the same Go repository and the threshold is 3
+- **WHEN** the user has 4 merged pull requests that changed `.go` files in the same Go repository and the threshold is 3
 - **THEN** the Go skill has one repeated contribution evidence record for that repository, in addition to its pull request evidence
 
 #### Scenario: Contribution to a fork
@@ -123,15 +129,43 @@ Each record SHALL be attributed to the skills of the contributed repository: its
 - **WHEN** the user's only link to a Go repository is 2 pushes from three months ago
 - **THEN** the Go skill has commit evidence naming that repository, with the detail "2 pushes" and the date of the latest push
 
+#### Scenario: Topic of a contributed project
+- **WHEN** the user has 5 merged pull requests to a Python repository with the topic `fastapi`, and no other evidence for FastAPI
+- **THEN** FastAPI has one `contributed_topic` evidence record naming that repository and the topic, no pull request or repeated contribution evidence, and with the default weights a confidence of 0.30
+
+#### Scenario: Topic that names a language
+- **WHEN** a contributed repository has the topic `sql`, and SQL is 1% of its bytes
+- **THEN** the SQL skill gets no evidence from that repository
+
+#### Scenario: Not the user's own repository
+- **WHEN** the user's only evidence for FastAPI is the topic of a project they contributed to, and a FastAPI project is recommended
+- **THEN** no reason says that FastAPI appears in the user's repositories
+
+#### Scenario: Documentation fix
+- **WHEN** the user's only merged pull request to a Rust repository changed only `README.md`
+- **THEN** the Rust skill gets no evidence from that repository
+
+#### Scenario: Some pull requests touch the language
+- **WHEN** the user has 4 merged pull requests to a Go repository, all with known files, 2 of them changed `.go` files, and the threshold is 3
+- **THEN** the Go skill has pull request evidence that says 2 merged pull requests changed Go files, and no repeated contribution evidence
+
+#### Scenario: Files not known yet
+- **WHEN** the user has 3 merged pull requests to a Rust repository, none of them has been read, and the threshold is 3
+- **THEN** the Rust skill has pull request and repeated contribution evidence, and the evidence does not say which files changed
+
+#### Scenario: Push to a project
+- **WHEN** the user's only contributions to a Go repository are 2 pushes
+- **THEN** the Go skill has commit evidence, whatever files the pushes changed
+
 ### Requirement: Evidence records per skill
-Every detected skill SHALL have at least one evidence record. Each record SHALL state its source (readme, language, topic, dependency, commit, pull_request or repeated_contribution), the supporting repository when there is one, a short factual detail (such as the matched topic, dependency or byte share) and when it was observed. For each skill the system SHALL provide the number of evidence records per source, the number of distinct supporting repositories and the most recent observation date. Evidence text SHALL come only from the data it was computed from.
+Every detected skill SHALL have at least one evidence record. Each record SHALL state its source (readme, language, topic, dependency, commit, pull_request, repeated_contribution or contributed_topic), the supporting repository when there is one, a short factual detail (such as the matched topic, dependency or byte share) and when it was observed. For each skill the system SHALL provide the number of evidence records per source, the number of distinct supporting repositories and the most recent observation date. Evidence text SHALL come only from the data it was computed from.
 
 #### Scenario: Evidence summary
 - **WHEN** Python has README evidence, 8 language evidence records and 2 dependency evidence records across 8 distinct repositories
 - **THEN** the Python skill reports readme 1, language 8, dependency 2, 8 supporting repositories and the latest observation date among them
 
 ### Requirement: Configurable evidence weights
-Each evidence source SHALL have a weight between 0 and 1, taken from configuration. The defaults are readme 0.20, topic 0.30, language 0.50, dependency 0.60, commit 0.80, pull_request 0.90 and repeated_contribution 1.00. The system SHALL refuse to start if a configured weight is missing or outside 0–1. Each analyzed profile SHALL record the weights it was computed with.
+Each evidence source SHALL have a weight between 0 and 1, taken from configuration. The defaults are readme 0.20, topic 0.30, language 0.50, dependency 0.60, commit 0.80, pull_request 0.90, repeated_contribution 1.00 and contributed_topic 0.30. The system SHALL refuse to start if a configured weight is missing or outside 0–1. Each analyzed profile SHALL record the weights it was computed with.
 
 #### Scenario: Invalid weight
 - **WHEN** the configured language weight is 1.5
@@ -169,8 +203,8 @@ The same evidence and weights SHALL always give the same confidence.
 A management command SHALL measure, for GitHub logins given by the operator, how well merged pull requests match the
 languages they count for. For each login it SHALL read the public merged pull requests in repositories the login does
 not own, the most recently updated first up to a limit, and the names of the files each one changed. It SHALL leave out
-contributions to forks and to projects without a language that gives evidence. The languages a pull request counts for SHALL be found with the rule used for contribution
-evidence.
+contributions to forks and to projects without a language that gives evidence. The languages a pull request is measured against SHALL be all languages of the
+project that pass the share rule of contribution evidence, whether the pull request touched them or not.
 
 Over all logins together the report SHALL give:
 - the number of pull requests read, and of those left out because a repository or its file list could not be read completely;
@@ -210,3 +244,18 @@ partial figures.
 #### Scenario: Rate limit
 - **WHEN** GitHub limits the requests before every login was read
 - **THEN** the command ends with an error that says so and prints no figures
+
+### Requirement: HTTP clients and Model Context Protocol in the catalog
+The skill catalog SHALL cover HTTPX, aiohttp and the Model Context Protocol, detected through their packages, topics and names like other skills. The bare word "mcp" in a README SHALL NOT be enough by itself where ambiguous names are not accepted.
+
+#### Scenario: HTTP client as a dependency
+- **WHEN** an owned repository's `pyproject.toml` lists `httpx`
+- **THEN** HTTPX is among the user's skills with dependency evidence naming that repository
+
+#### Scenario: MCP server project
+- **WHEN** a candidate has the topic `mcp-server` and depends on `@modelcontextprotocol/sdk`
+- **THEN** its technologies include the Model Context Protocol, from topic and dependency
+
+#### Scenario: Plug-in package
+- **WHEN** a repository depends on `pytest-httpx` but not on `httpx`
+- **THEN** it gives no evidence for HTTPX

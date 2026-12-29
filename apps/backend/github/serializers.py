@@ -1,6 +1,11 @@
 from rest_framework import serializers
 
-from repositories.models import Repository, RepositoryLanguage, RepositoryTopic
+from repositories.models import (
+    Repository,
+    RepositoryLanguage,
+    RepositoryTopic,
+    UserRepository,
+)
 
 from .models import GitHubProfile
 
@@ -67,7 +72,30 @@ class RepositorySerializer(serializers.ModelSerializer[Repository]):
         read_only_fields = fields
 
 
+class ContributionSerializer(serializers.ModelSerializer[UserRepository]):
+    """A project the user contributed to. ``id`` is the repository's."""
+
+    id = serializers.IntegerField(source="repository_id", read_only=True)
+    full_name = serializers.CharField(source="repository.full_name", read_only=True)
+    html_url = serializers.CharField(source="repository.html_url", read_only=True)
+    description = serializers.CharField(source="repository.description", read_only=True)
+
+    class Meta:
+        model = UserRepository
+        fields = [
+            "id",
+            "full_name",
+            "html_url",
+            "description",
+            "merged_pr_count",
+            "push_count",
+            "last_contributed_at",
+            "counts_for_profile",
+        ]
+        read_only_fields = fields
+
+
 class ExcludedRepositoriesSerializer(serializers.Serializer[dict[str, list[int]]]):
-    """The complete set of own repositories left out of the profile."""
+    """The complete set of own repositories, or of contributed projects, left out of the profile."""
 
     repository_ids = serializers.ListField(child=serializers.IntegerField())

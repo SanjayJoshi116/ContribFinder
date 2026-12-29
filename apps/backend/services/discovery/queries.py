@@ -11,11 +11,20 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import zip_longest
 
 from django.conf import settings
 
 from repositories.models import DiscoverySource
-from services.profiling.taxonomy import INTERESTS_BY_SLUG, MARKUP, SKILLS_BY_SLUG, SkillDef
+from services.profiling.taxonomy import (
+    INTERESTS_BY_SLUG,
+    MARKUP,
+    SKILLS_BY_SLUG,
+    UNMATCHED_INTERESTS,
+    SkillDef,
+    interest_for_topic,
+    skill_for_topic,
+)
 
 STRATEGIES = ("language", "skill", "interest", "topic")
 SOURCE_BY_STRATEGY = {
@@ -58,6 +67,9 @@ class DiscoveryInput:
     interests: tuple[InterestSignal, ...]
     own_repository_topics: tuple[tuple[str, ...], ...]  # per owned non-fork repository
     now: datetime
+    goals: tuple[str, ...] = ()  # skills to learn, in the user's order
+    hidden_skills: frozenset[str] = frozenset()
+    hidden_interests: frozenset[str] = frozenset()
 
 
 Band = tuple[int, int | None]  # stars [low, high]; high None = no upper bound
@@ -143,6 +155,7 @@ def plan_queries(data: DiscoveryInput, cfg: QueryConfig) -> list[PlannedQuery]:
     skills = _qualifying_skills(data.skills, cfg.min_skill_confidence)
     languages = _programming_languages(skills)
     top_language = languages[0].slug if languages else None
+    goals = [SkillSignal(s, 0.0, frozenset()) for s in data.goals if s in SKILLS_BY_SLUG]
 
     cores: dict[str, list[tuple[str, str]]] = {}
     searched_topic: dict[str, str] = {}  # skill and interest query key -> the topic it searches
@@ -155,14 +168,15 @@ def plan_queries(data: DiscoveryInput, cfg: QueryConfig) -> list[PlannedQuery]:
             if topic:
                 searched_topic[key] = topic
 
-    for skill in languages:
+    for skill in _take_turns(languages, [g for g in goals if _category(g) == LANGUAGE]):
         if linguist := _linguist(SKILLS_BY_SLUG[skill.slug]):
             add("language", f"language:{skill.slug}", f"language:{_quote(linguist)}")
 
-    for skill in skills:
+    for skill in _take_turns(
+        [s for s in skills if _category(s) != LANGUAGE],
+        [g for g in goals if _category(g) != LANGUAGE],
+    ):
         definition = SKILLS_BY_SLUG[skill.slug]
-        if definition.category == LANGUAGE:
-            continue
         topic = _primary_topic(definition)
         language = _paired_language(definition, languages)
         core = f"topic:{topic}" + (f" language:{_quote(language)}" if language else "")
@@ -173,7 +187,9 @@ def plan_queries(data: DiscoveryInput, cfg: QueryConfig) -> list[PlannedQuery]:
     interest_topics = [
         (i.slug, INTERESTS_BY_SLUG[i.slug].topics[0])
         for i in interests
-        if i.slug in INTERESTS_BY_SLUG and INTERESTS_BY_SLUG[i.slug].topics
+        if i.slug in INTERESTS_BY_SLUG
+        and i.slug not in UNMATCHED_INTERESTS
+        and INTERESTS_BY_SLUG[i.slug].topics
     ]
     for slug, topic in interest_topics:
         suffix = f" language:{_quote(top_language_name)}" if top_language_name else ""
@@ -184,10 +200,13 @@ def plan_queries(data: DiscoveryInput, cfg: QueryConfig) -> list[PlannedQuery]:
             add("interest", f"interest:{slug}:any", f"topic:{topic}", topic)
 
     counts = Counter(t.lower() for topics in data.own_repository_topics for t in set(topics))
+    unwanted = UNMATCHED_INTERESTS | data.hidden_interests
     recurring = [
         topic
         for topic, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
         if count >= TOPIC_MIN_REPOSITORIES
+        and interest_for_topic(topic) not in unwanted
+        and skill_for_topic(topic) not in data.hidden_skills
     ]
 
     # Every query runs in every star band (design D1, D2): the budget counts requests, and a
@@ -272,6 +291,11 @@ def _qualifying_skills(skills: Sequence[SkillSignal], min_confidence: float) -> 
         ),
         key=lambda s: (-s.confidence, s.slug),
     )
+
+
+def _take_turns(own: Sequence[SkillSignal], goals: Sequence[SkillSignal]) -> list[SkillSignal]:
+    """Own skills and goals alternately, the strongest own skill first."""
+    return [skill for pair in zip_longest(own, goals) for skill in pair if skill is not None]
 
 
 def _programming_languages(skills: Sequence[SkillSignal]) -> list[SkillSignal]:

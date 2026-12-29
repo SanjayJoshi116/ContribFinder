@@ -22,7 +22,8 @@ from .dataset import FORMAT
 
 NOTE = (
     "Exported from stored data for hand judgment. Add judgments (0 not relevant, 1 relevant, "
-    "2 highly relevant) by hand before using this developer in a benchmark."
+    "2 highly relevant) by hand before using this developer in a benchmark. Learning goals are "
+    "left out."
 )
 
 

@@ -122,6 +122,7 @@ def test_no_github_requests(synced, respx_mock: respx.MockRouter) -> None:
         "commit": 0.8,
         "pull_request": 0.9,
         "repeated_contribution": 1.0,
+        "contributed_topic": 0.3,
     }
 )
 def test_weight_change_applies_on_reanalysis(synced) -> None:

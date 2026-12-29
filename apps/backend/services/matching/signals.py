@@ -4,12 +4,17 @@ evidence, never a guess."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from services.profiling.interests import SYNONYM_MATCHER
-from services.profiling.taxonomy import FRAMEWORK, LANGUAGE, interest_for_topic
+from services.profiling.taxonomy import (
+    FRAMEWORK,
+    LANGUAGE,
+    UNMATCHED_INTERESTS,
+    interest_for_topic,
+)
 
 from .features import DeveloperFeatures, RepoData
 from .technologies import Tech
@@ -38,32 +43,54 @@ def _noisy_or(values: list[float]) -> float:
     return 1.0 - miss
 
 
+def _matched(techs: Iterable[Tech], dev: DeveloperFeatures) -> list[tuple[Tech, float, bool]]:
+    """The technologies the developer has shown or wants to learn, with what they count for and
+    whether that rests on a learning goal."""
+    return [(t, c, goal) for t in techs for c, goal in [dev.wanted(t.slug)] if c > 0]
+
+
+def _goal_mark(goal: bool) -> dict[str, bool]:
+    return {"goal": True} if goal else {}
+
+
 def skill_match(techs: Mapping[str, Tech], dev: DeveloperFeatures) -> Signal:
-    """Share of the repository's stack (by usage weight) the developer has shown, weighted by
-    their confidence in each technology."""
+    """Share of the repository's stack (by usage weight) the developer has shown or wants to
+    learn, weighted by their confidence in each technology (or the goal's strength)."""
     total = sum(t.weight for t in techs.values())
     if total <= 0:
         return ZERO
     # Only technologies that add to the value (a weight-0 source adds nothing) are evidence.
-    matched = [(t, c) for t in techs.values() if t.weight > 0 and (c := dev.confidence(t.slug)) > 0]
-    value = sum(t.weight * c for t, c in matched) / total
+    matched = _matched((t for t in techs.values() if t.weight > 0), dev)
+    value = sum(t.weight * c for t, c, _ in matched) / total
     matched.sort(key=lambda tc: (-tc[0].weight * tc[1], tc[0].slug))
     evidence = [
-        {"slug": t.slug, "name": t.name, "confidence": round(c, 2), "sources": list(t.sources)}
-        for t, c in matched[:MAX_EVIDENCE]
+        {
+            "slug": t.slug,
+            "name": t.name,
+            "confidence": round(c, 2),
+            "sources": list(t.sources),
+            **_goal_mark(goal),
+        }
+        for t, c, goal in matched[:MAX_EVIDENCE]
     ]
     return signal_of(value, evidence)
 
 
 def language_match(techs: Mapping[str, Tech], dev: DeveloperFeatures) -> Signal:
-    """Code share in languages the developer knows, weighted by their confidence."""
+    """Code share in languages the developer knows or wants to learn, weighted likewise."""
     languages = [t for t in techs.values() if t.category == LANGUAGE and t.share]
-    matched = [(t, c) for t in languages if (c := dev.confidence(t.slug)) > 0]
-    value = sum((t.share or 0.0) * c for t, c in matched)
+    matched = _matched(languages, dev)
+    value = sum((t.share or 0.0) * c for t, c, _ in matched)
     matched.sort(key=lambda tc: (-(tc[0].share or 0.0), tc[0].slug))
     evidence = [
-        {"slug": t.slug, "name": t.name, "share": t.share, "confidence": round(c, 2)}
-        for t, c in matched[:MAX_EVIDENCE]
+        {
+            "slug": t.slug,
+            "name": t.name,
+            "share": t.share,
+            "confidence": round(c, 2),
+            **_goal_mark(goal),
+        }
+        for t, c, goal in matched[:MAX_EVIDENCE]
     ]
     return signal_of(value, evidence)
 
@@ -73,34 +100,33 @@ def framework_match(techs: Mapping[str, Tech], dev: DeveloperFeatures) -> Signal
     match counts by itself. 0 when the repository has no detected framework. A framework
     found only through a source weighted 0 (``Tech.weight`` 0) does not count, as in
     ``skill_match``."""
-    matched = [
-        (t, dev.skills[t.slug])
-        for t in techs.values()
-        if t.category == FRAMEWORK and t.weight > 0 and dev.confidence(t.slug) > 0
-    ]
-    value = _noisy_or([s.confidence for _, s in matched])
-    matched.sort(key=lambda ts: (-ts[1].confidence, ts[0].slug))
+    frameworks = (t for t in techs.values() if t.category == FRAMEWORK and t.weight > 0)
+    matched = _matched(frameworks, dev)
+    value = _noisy_or([c for _, c, _ in matched])
+    matched.sort(key=lambda m: (-m[1], m[0].slug))
     evidence = [
         {
             "slug": t.slug,
             "name": t.name,
-            "confidence": round(s.confidence, 2),
-            "repo_count": s.repo_count,
+            "confidence": round(c, 2),
+            "repo_count": dev.skills[t.slug].repo_count if t.slug in dev.skills else 0,
+            **_goal_mark(goal),
         }
-        for t, s in matched[:MAX_EVIDENCE]
+        for t, c, goal in matched[:MAX_EVIDENCE]
     ]
     return signal_of(value, evidence)
 
 
 def repository_interests(repo: RepoData) -> dict[str, tuple[str, str]]:
-    """``{interest_slug: (via, matched text)}`` from topics first, then description phrases."""
+    """``{interest_slug: (via, matched text)}`` from topics first, then description phrases;
+    without the interests that are not used for matching."""
     found: dict[str, tuple[str, str]] = {}
     for topic in repo.topics:
         if slug := interest_for_topic(topic):
             found.setdefault(slug, ("topic", topic))
     for slug, phrase in SYNONYM_MATCHER.find(repo.description).items():
         found.setdefault(slug, ("description", phrase))
-    return found
+    return {slug: match for slug, match in found.items() if slug not in UNMATCHED_INTERESTS}
 
 
 def interest_match(repo: RepoData, dev: DeveloperFeatures) -> Signal:

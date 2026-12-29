@@ -1,8 +1,10 @@
+from typing import cast
+
 from django.db.models import Count, IntegerField, Model, OuterRef, Prefetch, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 from django_filters import rest_framework as filters
 from drf_spectacular.utils import extend_schema
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.generics import ListAPIView
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.request import Request
@@ -11,6 +13,9 @@ from rest_framework.views import APIView
 
 from core.authentication import current_user
 from core.serializers import error_responses
+from services.profiling.choice import UnknownEntry, hide
+from services.profiling.goals import set_goals
+from services.profiling.taxonomy import SKILLS_BY_SLUG
 
 from .models import (
     EVIDENCE_ORDER,
@@ -18,6 +23,7 @@ from .models import (
     DeveloperProfile,
     DeveloperSkill,
     InterestEvidence,
+    Skill,
     SkillCategory,
     SkillEvidence,
 )
@@ -25,6 +31,9 @@ from .serializers import (
     DeveloperInterestSerializer,
     DeveloperProfileSerializer,
     DeveloperSkillSerializer,
+    HiddenEntriesSerializer,
+    LearningGoalsSerializer,
+    SkillSerializer,
 )
 
 
@@ -65,6 +74,63 @@ class DeveloperProfileView(APIView):
         if profile is None:
             raise NotAnalyzed()
         return Response(DeveloperProfileSerializer(profile).data)
+
+
+class HiddenEntriesView(APIView):
+    @extend_schema(
+        operation_id="profile_hidden",
+        request=HiddenEntriesSerializer,
+        responses={200: HiddenEntriesSerializer, **error_responses(400, 401, 403, 404)},
+    )
+    def put(self, request: Request) -> Response:
+        """Replace the set of skills and interests hidden from the profile. A changed set starts
+        an analysis of the stored data in the background."""
+        body = HiddenEntriesSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        try:
+            profile = hide(current_user(request), **body.validated_data)
+        except UnknownEntry:
+            raise ValidationError("Only skills and interests of the catalog.") from None
+        if profile is None:
+            raise NotAnalyzed()
+        return Response(
+            HiddenEntriesSerializer(
+                {"skills": profile.hidden_skills, "interests": profile.hidden_interests}
+            ).data
+        )
+
+
+class LearningGoalsView(APIView):
+    @extend_schema(
+        operation_id="profile_goals",
+        request=LearningGoalsSerializer,
+        responses={200: LearningGoalsSerializer, **error_responses(400, 401, 403, 404)},
+    )
+    def put(self, request: Request) -> Response:
+        """Replace the skills the user wants to learn. A changed list starts a search for
+        projects in the background."""
+        body = LearningGoalsSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        try:
+            profile = set_goals(current_user(request), body.validated_data["skills"])
+        except UnknownEntry:
+            raise ValidationError({"skills": "Only skills of the catalog."}) from None
+        if profile is None:
+            raise NotAnalyzed()
+        return Response(LearningGoalsSerializer({"skills": profile.learning_goals}).data)
+
+
+class SkillCatalogView(APIView):
+    """Every skill of the catalog by name, in one answer: a fixed list from the code."""
+
+    @extend_schema(
+        operation_id="skill_catalog",
+        responses={200: SkillSerializer(many=True), **error_responses(401)},
+    )
+    def get(self, request: Request) -> Response:
+        skills = sorted(SKILLS_BY_SLUG.values(), key=lambda skill: skill.name.lower())
+        # Catalog entries have the fields of a stored skill.
+        return Response(SkillSerializer(cast(list[Skill], skills), many=True).data)
 
 
 class ProfileListPagination(PageNumberPagination):

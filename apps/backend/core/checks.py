@@ -100,7 +100,7 @@ def profiling_config_check(app_configs: Any = None, **kwargs: Any) -> list[Check
         value = getattr(settings, name)
         if not _is_number(value) or not 0 < value < 1:
             errors.append(Error(f"{name} must be strictly between 0 and 1.", id="core.E012"))
-    for name in ("LANGUAGE_MIN_SHARE", "INTEREST_MIN_STRENGTH"):
+    for name in ("LANGUAGE_MIN_SHARE", "INTEREST_MIN_STRENGTH", "LEARNING_GOAL_CONFIDENCE"):
         if not _between(getattr(settings, name), 0, 1):
             errors.append(Error(f"{name} must be between 0 and 1.", id="core.E013"))
     return errors + _experience_errors(settings.EXPERIENCE_THRESHOLDS)
@@ -441,6 +441,7 @@ POSITIVE_INT_SETTINGS = (
     "GITHUB_MANIFEST_MAX_FILES",
     "GITHUB_CONTRIB_MAX_PRS",
     "GITHUB_CONTRIB_MAX_REPOS",
+    "GITHUB_CONTRIB_MAX_FILE_READS",
     "OAUTH_STATE_MAX_PENDING",
     "OAUTH_STATE_TTL_SECONDS",
     "REPO_FAILED_RETRY_HOURS",

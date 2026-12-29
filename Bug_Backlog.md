@@ -1,7 +1,7 @@
 # Bug Backlog
 
 Findings from the codebase sweep on 2026-10-19 (v0.12.0, `main` @ 50acbb8) and the reviews of
-each fix release since; current through 0.12.84. Order: the full review sweep (top priority),
+each fix release since; current through 0.12.85. Order: the full review sweep (top priority),
 open items and known gaps, the release index, the fix-batch plan
 (nearly all shipped), the totals, then the review history (oldest first) with every row as
 verified.
@@ -98,7 +98,8 @@ findings), batches 36–49 fixed in 0.12.48–0.12.60 (the medium group done); l
 low group reviewed as batches 63–70 (no security findings) and fixed in 0.12.66–0.12.74. The full
 review sweep is complete (2026-11-15). Fix-diff review of 0.12.70–0.12.74: batch 72, fixed in
 0.12.75. 0.12.83: one `/simplify` (batch 80), one `/code-review` with older bugs (batch 81; CR10-1…CR10-5
-fixed) and one `/security-review` (no findings), all before commit. 0.12.78–0.12.80: one `/simplify` (batch 77; SIM6-9…SIM6-14 skipped) and one fix-diff
+fixed) and one `/security-review` (no findings), all before commit. 0.12.85: one `/simplify` (batch 85), one
+`/code-review` with older bugs (batch 86, all fixed) and one `/security-review` (no findings), all before commit. 0.12.78–0.12.80: one `/simplify` (batch 77; SIM6-9…SIM6-14 skipped) and one fix-diff
 `/code-review` (batch 78; CR9-1…CR9-8 fixed, CR9-9, CR9-10 rejected), all before commit.
 Batches 44–46 (0.12.55–0.12.57): one `/simplify` (batch 51; SIM2-9…SIM2-12 skipped, SIM2-9 then
 fixed as CR-1) and one fix-diff `/code-review` (batch 52, all fixed) over their combined diff.
@@ -118,10 +119,10 @@ a fresh holdout; they no longer wait for K-1 (since 2026-10-28).
 | K-1 | Judge `real-a-v2`, build `benchmark-v2`, evaluate v1/v2 (all/persona/real), `--write-baseline`. Optional since 2026-10-28 (owner decision): no longer blocks ranking changes, which are judged on the selection benchmark (`benchmark-v1` until `benchmark-v2` exists) and a fresh holdout. | features.txt:664, CLAUDE.md §7 | open (optional) |
 | K-2 | Docker Compose verification from a fresh `.env`. | features.txt:663 | closed (verified by the owner 2026-11-18) |
 | K-3 | Issue-level evaluation (benchmark covers repositories only). | features.txt:673 | open |
-| K-4 | Docs-style repositories with a code language and no list topic (`system-design-primer`, `developer-roadmap`) pass `not_code`. Since 0.12.7 a suspected list (`awesome-*`, list topic) that declares manifest dependencies (lint or site tooling) passes too. | CHANGELOG 0.12.0, 0.12.7 | open (known limit; `ideas.md` §11) |
+| K-4 | Docs-style repositories with a code language and no list topic (`system-design-primer`, `developer-roadmap`) pass `not_code`. Since 0.12.7 a suspected list (`awesome-*`, list topic) that declares manifest dependencies (lint or site tooling) passes too. Seen again 2026-12-29 on the real profile: an internship list and a course repository among 40 recommendations. | CHANGELOG 0.12.0, 0.12.7 | open (known limit; `ideas.md` §11) |
 | K-5 | Active config v2 is not an improvement over v1 on `benchmark-v1` (NDCG@10 +0.0195, P@5 −0.0333). | CLAUDE.md Phase 8b | open (a later config must win on `benchmark-v1`) |
 | K-6 | Expiring GitHub tokens are only partly checked with a real app. Seen 2026-12-27: the owner's app gives expiring tokens (access 8 hours, refresh token 182 days), stored at sign-in. Not checked: refused refresh, revocation with an expired token (mocked answers only). | OpenSpec `expiring-github-tokens` tasks 1.1, 5.3; CLAUDE_HISTORY 0.12.82 | open (before an app registered from 2027-01-05 is used) |
-| K-7 | A merged pull request counts as evidence for every main language of the project, also for those it did not touch. Measured 2026-12-28 on 8 public accounts: 101 of 249 pairs of project and language (41%). | `ideas.md` "GitHub" (P3); OpenSpec `measure-pull-request-languages` | open (the fix changes what is recommended: own OpenSpec change) |
+| K-7 | A merged pull request counted as evidence for every main language of the project, also for those it did not touch. Measured 2026-12-28 on 8 public accounts: 101 of 249 pairs of project and language (41%). | OpenSpec `measure-pull-request-languages`, `pull-request-language-evidence` | closed in 0.12.85 (only languages whose files it changed; pushes and unread pull requests as before) |
 
 ## Fixed by release
 
@@ -251,6 +252,8 @@ later reviews). Every verified row is in exactly one batch (A-10 dropped). All s
 | 82 | **Test runs of 0.12.84** | TST-1 | Found by the full backend run, 2026-12-28. Fixed in 0.12.84. |
 | 83 | **`/simplify` of 0.12.84** | SIM8-1…SIM8-14 | Four cleanup agents over the uncommitted 0.12.84 code, 2026-12-28. SIM8-1…SIM8-13 fixed; SIM8-14 skipped. |
 | 84 | **Review of 0.12.84** | CR11-1 | `/code-review` (high, older bugs included) of the uncommitted 0.12.84 code after batch 83, 2026-12-28; checked by reading. Fixed in 0.12.84 (`partial-search-answers`). `/security-review` found nothing. |
+| 85 | **`/simplify` of 0.12.85** | SIM9-1…SIM9-12 | Four cleanup agents over the uncommitted 0.12.85 code, 2026-12-29. SIM9-1…SIM9-8 fixed; SIM9-9…SIM9-12 skipped. |
+| 86 | **Review of 0.12.85** | CR12-1…CR12-11 | `/code-review` (older bugs included) and `/security-review` (no findings) of the uncommitted 0.12.85 code after batch 85, 2026-12-29. All fixed in 0.12.85. CR12-11 was found by the test run after the fixes. |
 
 Shipped: batch 1 in 0.12.1, 2 in 0.12.2, 3 in 0.12.3, 4 in 0.12.4, 5 and 12 in 0.12.5, 6 (with
 W-1…W-10) in 0.12.6, 7 and 13 in 0.12.7, 9 and 14 in 0.12.8, 10 and 15 in 0.12.9, 11 and 17 in
@@ -2215,3 +2218,44 @@ Then `/security-review` of the same code, with the fix of CR11-1: no HIGH or MED
 | ID | Type | Where | Finding → failure | Status |
 |---|---|---|---|---|
 | CR11-1 | older bug | `client.search_merged_pull_requests`, `client.search_repositories` | `incomplete_results` ignored: after a search timeout a sync deleted contributions missing from the answer, and discovery pruned search records. | fixed: links and records kept, said on the dashboard, no cooldown; tests |
+
+## `/simplify` of 0.12.85 (2026-12-29)
+
+Batch 85. Source: four review agents (reuse, simplification, efficiency, altitude) over the
+uncommitted 0.12.85 code. 26 findings, 15 distinct fixes, grouped here.
+
+| ID | Type | Where | Finding | Status |
+|---|---|---|---|---|
+| SIM9-1 | test | `tests/test_learning_goals.py` | The fixture created a second GitHub account for its user; the "no account" test had one. | fixed |
+| SIM9-2 | efficiency | `sync._read_changed_files` | Read pull requests to forks, which never count, from the budget of 50. | fixed; spec delta and test |
+| SIM9-3 | altitude | `ownFilters.ts` | A hidden skill stayed in the "In your profile" options until the analysis ended. | fixed: left out at once |
+| SIM9-4 | reuse | `HideableEntries.tsx` | Own error text for a failed action. | fixed: `Failed` |
+| SIM9-5 | reuse | `github/api.py`, `repositories/queries.py` | Two copies of the "leave out" endpoint and of the rule for which projects can be chosen. | fixed: one helper, `choosable_links` |
+| SIM9-6 | reuse | profiling, matching, ranking | Repeated lookups of file kinds, goal texts and skill names. | fixed: shared helpers |
+| SIM9-7 | efficiency | `features/profile` | Skills, interests and goals rendered again at every refresh step. | fixed: `memo` |
+| SIM9-8 | reuse | tests | Five copies of the analyzed-profile fixture, copied sync runs. | fixed: `analyzed`, `run_sync`, `csrf_client` |
+| SIM9-9 | efficiency | `sync._read_changed_files` | An unreadable pull request is asked for again at every sync and uses up the budget. | fixed in part by CR12-10 (blocked projects); a missing one (404) is still asked again |
+| SIM9-10 | efficiency | `client.list_pull_request_files` | ETag cache rarely useful for pull request files. | skipped, wrongly: see CR12-1 |
+| SIM9-11 | efficiency | `sync._read_changed_files` | Files read one after the other. | skipped: parallel requests risk GitHub's secondary limits |
+| SIM9-12 | simplification | `developers/migrations` 0003–0006 | Four migrations in one release. | skipped: one per change |
+
+## Review of 0.12.85 (2026-12-29)
+
+Batch 86. Source: `/code-review --include-pre-existing` of the uncommitted code after batch 85 (its
+agent also ran the tests: 5 failed, CR12-6 to CR12-8). CR12-10 was found in batch 85. Then
+`/security-review` of the fixed code: no HIGH or MEDIUM findings. After the fixes the full
+test run found CR12-11; everything passes since.
+
+| ID | Type | Where | Finding → failure | Status |
+|---|---|---|---|---|
+| CR12-1 | privacy | `client.list_pull_request_files` | Answers went into the ETag cache: file names and patches stayed in Redis for up to 24 hours, although the privacy page says they are never kept. | fixed: `store=False`; test |
+| CR12-2 | correctness | `discovery/queries.py` | Topics of the user's repositories were searched although their skill or interest was hidden. | fixed; test |
+| CR12-3 | correctness | `services/jobs.ON_FAILED` | A changed goal was lost when its discovery failed. | fixed (owner's decision): every failed discovery is followed by a generation; four specs changed; test |
+| CR12-4 | correctness | `collectors._touching_pull_requests` | After a cut-off search a pull request with an incomplete file list could count for no language. | fixed: `unknown_files`; test |
+| CR12-5 | correctness | `features/profile`, `features/sync/api.ts` | A save during a reload cancelled it and left the old summary on the page. | fixed: `patchQuery`, then fetched again; test of the helper only |
+| CR12-6 | test | `tests/test_profiling_review_fixes.py` | Expected the old `TAXONOMY_VERSION`. | fixed |
+| CR12-7 | test | `tests/test_changed_files.py` | Invalid date in the rename test. | fixed |
+| CR12-8 | test | `features/profile/profile.test.tsx` | No CSRF cookie: three tests failed and two passed for the wrong reason. | fixed |
+| CR12-9 | older bug | `ranking/explain.py` | Interest names in lower case: "ai", "devops". | fixed: `in_sentence`; test |
+| CR12-10 | efficiency | `sync._read_changed_files` | A project that refuses access (403, 451) used up the budget at every sync. | fixed (owner's decision): the sync goes on with the next project; test |
+| CR12-11 | accessibility | `features/profile/HideableEntries.tsx` | After hiding an entry the focus fell back to the page when the answer came in the same render. | fixed: tied to the click, not to the running request; covered by the test that found it |

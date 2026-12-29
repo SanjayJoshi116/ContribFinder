@@ -61,12 +61,6 @@ def test_no_interest_topic_collisions() -> None:
     assert [topic for topic, n in counts.items() if n > 1] == []
 
 
-def test_implied_interests_exist() -> None:
-    for skill in t.SKILLS:
-        for slug in skill.implies_interests:
-            assert slug in t.INTERESTS_BY_SLUG, (skill.slug, slug)
-
-
 def test_postgresql_resolves_from_every_vocabulary() -> None:
     assert t.PLAIN_PHRASES["postgres"] == "postgresql"
     assert t.skill_for_topic("postgresql") == "postgresql"
@@ -86,6 +80,10 @@ def test_postgresql_resolves_from_every_vocabulary() -> None:
         ("go", "github.com/aws/aws-sdk-go-v2", "aws"),
         ("go", "github.com/jackc/pgx/v5", "postgresql"),
         ("cargo", "actix-web", "actix"),
+        ("pypi", "httpx", "httpx"),
+        ("pypi", "aiohttp", "aiohttp"),
+        ("pypi", "mcp", "mcp"),
+        ("npm", "@modelcontextprotocol/sdk", "mcp"),
         ("maven", "org.springframework.boot:spring-boot-starter-web", "spring"),
         ("gradle", "org.springframework.boot:spring-boot-starter-web", "spring"),
     ],
@@ -116,6 +114,18 @@ def test_linguist_lookup() -> None:
     assert t.skill_for_linguist("Dockerfile") == "docker"
     assert t.skill_for_linguist("HCL") == "terraform"
     assert t.skill_for_linguist("Makefile") is None
+
+
+def test_plug_in_packages_are_not_the_library() -> None:
+    assert t.skill_for_dependency("pypi", "pytest-httpx") is None
+    assert t.skill_for_dependency("pypi", "aiohttp-cors") is None
+
+
+def test_mcp_is_ambiguous_in_free_text_only() -> None:
+    assert t.AMBIGUOUS_PHRASES["mcp"] == "mcp" and "mcp" not in t.PLAIN_PHRASES
+    assert t.PLAIN_PHRASES["model context protocol"] == "mcp"
+    for topic in ("mcp", "mcp-server", "model-context-protocol"):
+        assert t.skill_for_topic(topic) == "mcp"
 
 
 def test_unknown_terms_resolve_to_nothing() -> None:

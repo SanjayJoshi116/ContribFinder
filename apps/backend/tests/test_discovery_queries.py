@@ -279,3 +279,51 @@ def test_topic_of_a_query_cut_in_a_later_pass_is_still_searched() -> None:
     searched = {q.core.split()[0].removeprefix("topic:") for q in plan}
     assert set(recurring) <= searched
     assert len({q.core for q in plan}) == len(plan)  # no core planned twice
+
+
+def test_open_source_is_never_searched() -> None:
+    plan = plan_queries(
+        data([skill("python")], [("open-source", 0.9), ("ai-ml", 0.5)], [["open-source"]] * 2), CFG
+    )
+    assert not any("open-source" in q.q for q in plan)
+    interests = [q for q in plan if q.source == "interest_search"]
+    assert interests[0].key == "interest:ai-ml"
+
+
+def test_goals_and_own_skills_take_turns() -> None:
+    own = data([skill("python", 0.9), skill("sql", 0.8), skill("django", 0.7), skill("docker")])
+    plan = plan_queries(replace(own, goals=("rust", "fastapi")), CFG)
+    keys = [q.key for q in plan if q.source in ("language_search", "skill_search")]
+    assert keys[:2] == ["language:python", "language:rust"]
+    assert [k for k in keys if k.startswith("skill:")] == [
+        "skill:docker",
+        "skill:fastapi",
+        "skill:django",
+    ]
+    # Interest searches stay with the strongest own language.
+    assert plan_queries(replace(own, goals=()), CFG) == plan_queries(own, CFG)
+
+
+def test_a_goal_is_searched_whatever_the_evidence() -> None:
+    readme_only = data([skill("rust", 0.2, "readme")])
+    assert plan_queries(readme_only, CFG) == []
+    assert cores(plan_queries(replace(readme_only, goals=("rust", "gone")), CFG)) == [
+        ("language_search", "language:Rust")
+    ]
+
+
+def test_a_goal_that_is_an_own_skill_is_searched_once() -> None:
+    plan = plan_queries(replace(data([skill("python")]), goals=("python",)), CFG)
+    assert [q.key for q in plan] == ["language:python"]
+
+
+def test_a_topic_of_a_hidden_entry_is_not_searched() -> None:
+    own = data([skill("python")], topics=[["react", "cli", "compilers-xyz"]] * 2)
+    keys = {q.key for q in plan_queries(own, CFG)}
+    assert {"topic:react", "topic:cli"} <= keys
+    hiding = replace(
+        own,
+        hidden_skills=frozenset({"react"}),
+        hidden_interests=frozenset({"developer-tooling"}),
+    )
+    assert keys - {q.key for q in plan_queries(hiding, CFG)} == {"topic:react", "topic:cli"}

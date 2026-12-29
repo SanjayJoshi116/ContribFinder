@@ -10,7 +10,7 @@ import respx
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from services.profiling.pull_request_languages import EXTENSIONS, NAMES, file_skills
+from services.profiling.file_languages import EXTENSIONS, NAMES, file_kind, file_skills
 from services.profiling.taxonomy import SKILLS, SKILLS_BY_SLUG
 
 from .repo_fixtures import API, repo_payload
@@ -177,3 +177,18 @@ def test_the_map_covers_the_catalog() -> None:
 )
 def test_file_skills(path: str, skills: set[str]) -> None:
     assert file_skills(path) == skills
+
+
+@pytest.mark.parametrize(
+    ("path", "kind"),
+    [
+        ("src/secret_plan.PY", "py"),
+        ("deploy/Dockerfile.secret", "dockerfile"),
+        ("Gemfile", "gemfile"),
+        ("notes.my-secret-client", None),
+        ("LICENSE", None),
+        (".gitignore", None),
+    ],
+)
+def test_file_kind_keeps_no_name(path: str, kind: str | None) -> None:
+    assert file_kind(path) == kind

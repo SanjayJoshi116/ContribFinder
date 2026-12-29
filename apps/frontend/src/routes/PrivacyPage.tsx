@@ -39,19 +39,20 @@ const CATEGORIES: Category[] = [
   {
     name: 'Public repository metadata and README content',
     purpose:
-      'Languages, topics, dependencies, activity and contribution guidelines of your repositories and of candidate projects, to build your profile and match projects. This includes which of your repositories you left out of your profile.',
+      'Languages, topics, dependencies, activity and contribution guidelines of your repositories and of candidate projects, to build your profile and match projects. This includes which of your repositories and of the projects you contributed to you left out of your profile.',
     retention:
       'Your links to repositories: until deleted. Public project data shared with other users is removed once no one references it.',
   },
   {
     name: 'Public contribution information',
     purpose:
-      'Merged pull requests and public pushes, as evidence for your skills. They stay after GitHub stops listing them.',
+      'Merged pull requests and public pushes, as evidence for your skills. They stay after GitHub stops listing them. For a merged pull request this includes the kinds of file it changed (such as .py), never file names.',
     retention: UNTIL_DELETED,
   },
   {
     name: 'Derived developer profile',
-    purpose: 'Skills, interests and the evidence behind them, used only for matching.',
+    purpose:
+      'Skills, interests and the evidence behind them, used only for matching. This includes an experience level estimated from your public activity and the figures behind it. It is used only to match the difficulty of issues and is not shown to anyone. The skills and interests you hid and the technologies you want to learn are stored here too.',
     retention: UNTIL_DELETED,
   },
   {

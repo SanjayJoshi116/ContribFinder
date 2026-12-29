@@ -198,12 +198,15 @@ class UserRepository(models.Model):
     repository = models.ForeignKey(Repository, on_delete=models.CASCADE, related_name="user_links")
     relation = models.CharField(max_length=20, choices=Relation.choices, default=Relation.OWNER)
     linked_at = models.DateTimeField(auto_now_add=True)
-    # Owner links only: false when the user left the repository out of their profile.
+    # False when the user left the repository or contributed project out of their profile.
     counts_for_profile = models.BooleanField(default=True)
     # Contributor links only (null for owner links).
     merged_pr_count = models.PositiveIntegerField(null=True, blank=True)
     push_count = models.PositiveIntegerField(null=True, blank=True)
     last_contributed_at = models.DateTimeField(null=True, blank=True)
+    # Pull request number → kinds of file it changed (extensions, never names), or null when
+    # GitHub's list was incomplete. A pull request that is missing here has not been read.
+    merged_pr_files = models.JSONField(default=dict, blank=True)
 
     class Meta:
         constraints = [

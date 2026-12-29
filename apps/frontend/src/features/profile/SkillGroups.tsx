@@ -1,7 +1,9 @@
 import { ChevronRight } from 'lucide-react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
+import { Link } from 'react-router'
 
-import type { DeveloperSkill } from '@/api/types'
+import type { CatalogEntry, DeveloperSkill, ProfileLanguage } from '@/api/types'
+import { skillListPath } from '@/features/recommendations/ownFilters'
 
 import { EvidenceItem } from './EvidenceItem'
 import {
@@ -10,15 +12,28 @@ import {
   SKILL_SOURCE_LABELS,
   evidenceLabel,
   groupByCategory,
+  lastSeenYear,
 } from './evidence'
+import { HideableEntries, type Hiding } from './HideableEntries'
+import { withoutHidden } from './hiding'
 
 /** One skill: a native disclosure (like interests). Keyed by slug, so its open state survives a
  * refetch that recreates the skill rows. The evidence list is built only while open: a skill can
  * have one row per supporting repository. */
-function SkillBar({ skill }: { skill: DeveloperSkill }) {
+function SkillBar({
+  skill,
+  languages,
+  hiding,
+}: {
+  skill: DeveloperSkill
+  languages: readonly ProfileLanguage[]
+  hiding: Hiding
+}) {
   const [open, setOpen] = useState(false)
   const name = skill.skill.name
   const label = evidenceLabel(skill.evidence_summary)
+  const lastSeen = lastSeenYear(skill.evidence)
+  const matches = skillListPath(skill, languages)
   // Bar length reflects the strength of evidence; no number is shown (SRS-2 §15).
   const width = `${Math.max(Math.round(skill.confidence * 100), 4)}%`
   return (
@@ -33,44 +48,82 @@ function SkillBar({ skill }: { skill: DeveloperSkill }) {
             <span className="bg-secondary block h-2 overflow-hidden rounded-full" aria-hidden>
               <span className="bg-primary block h-full rounded-full" style={{ width }} />
             </span>
-            <span className="text-muted-foreground block text-xs">{label}</span>
+            <span className="text-muted-foreground block text-xs">
+              <span>{label}</span>
+              {lastSeen && <span> · last seen {lastSeen}</span>}
+            </span>
           </span>
         </summary>
         {open && (
-          <ul className="mt-2 space-y-1 pl-6 text-sm" aria-label={`Evidence for ${name}`}>
-            {skill.evidence.map((item, index) => (
-              <EvidenceItem
-                key={index}
-                label={SKILL_SOURCE_LABELS[item.source]}
-                repository={item.repository}
-                detail={item.detail}
-                observedAt={item.observed_at}
-              />
-            ))}
-          </ul>
+          <div className="mt-2 space-y-2 pl-6 text-sm">
+            <ul className="space-y-1" aria-label={`Evidence for ${name}`}>
+              {skill.evidence.map((item, index) => (
+                <EvidenceItem
+                  key={index}
+                  label={SKILL_SOURCE_LABELS[item.source]}
+                  repository={item.repository}
+                  detail={item.detail}
+                  observedAt={item.observed_at}
+                />
+              ))}
+            </ul>
+            <div className="flex flex-wrap items-center gap-3">
+              {matches && (
+                <Link to={matches} className="underline-offset-2 hover:underline">
+                  Recommended projects with {name}
+                </Link>
+              )}
+              {hiding.button(skill.skill)}
+            </div>
+          </div>
         )}
       </details>
+      {hiding.failure(skill.skill)}
     </li>
   )
 }
 
-export function SkillGroups({ skills }: { skills: readonly DeveloperSkill[] }) {
-  if (skills.length === 0) {
-    return <p className="text-muted-foreground text-sm">No skills detected from public data yet.</p>
-  }
+// memo: a refresh renders the dashboard again at every step of its progress.
+export const SkillGroups = memo(function SkillGroups({
+  skills,
+  languages,
+  hidden,
+}: {
+  skills: readonly DeveloperSkill[]
+  languages: readonly ProfileLanguage[]
+  hidden: readonly CatalogEntry[]
+}) {
+  const shown = withoutHidden(skills, hidden, ({ skill }) => skill)
   return (
-    <div className="space-y-5">
-      {groupByCategory(skills).map(([category, group]) => (
-        <section key={category} className="space-y-1">
-          <h3 className="text-muted-foreground text-sm font-medium">{CATEGORY_LABELS[category]}</h3>
-          <ul className="space-y-1" aria-label={CATEGORY_LIST_NAMES[category]}>
-            {/* By slug: a re-analysis recreates the rows with new ids. */}
-            {group.map((skill) => (
-              <SkillBar key={skill.skill.slug} skill={skill} />
-            ))}
-          </ul>
-        </section>
-      ))}
-    </div>
+    <HideableEntries kind="skills" hidden={hidden}>
+      {(hiding) =>
+        shown.length === 0 ? (
+          <p className="text-muted-foreground text-sm">
+            {hidden.length > 0
+              ? 'No other skills detected.'
+              : 'No skills detected from public data yet.'}
+          </p>
+        ) : (
+          groupByCategory(shown).map(([category, group]) => (
+            <section key={category} className="space-y-1">
+              <h3 className="text-muted-foreground text-sm font-medium">
+                {CATEGORY_LABELS[category]}
+              </h3>
+              <ul className="space-y-1" aria-label={CATEGORY_LIST_NAMES[category]}>
+                {/* By slug: a re-analysis recreates the rows with new ids. */}
+                {group.map((skill) => (
+                  <SkillBar
+                    key={skill.skill.slug}
+                    skill={skill}
+                    languages={languages}
+                    hiding={hiding}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))
+        )
+      }
+    </HideableEntries>
   )
-}
+})

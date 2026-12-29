@@ -188,6 +188,9 @@ export const DEVELOPER_PROFILE = {
   analyzed_at: '2026-09-28T10:00:05Z',
   skill_count: 2,
   interest_count: 1,
+  hidden_skills: [],
+  hidden_interests: [],
+  learning_goals: [],
 }
 
 export const SKILLS = [
@@ -251,6 +254,13 @@ export const INTERESTS = [
   },
 ]
 
+export const CATALOG = [
+  { slug: 'django', name: 'Django', category: 'framework' },
+  { slug: 'go', name: 'Go', category: 'language' },
+  { slug: 'python', name: 'Python', category: 'language' },
+  { slug: 'rust', name: 'Rust', category: 'language' },
+]
+
 export const EMPTY_POOL = {
   total: 0,
   eligible: 0,
@@ -304,9 +314,11 @@ export const SYNCED_USER: Record<string, Handler> = {
   'GET /api/v1/profile/github': () => json(PROFILE),
   'GET /api/v1/profile/repositories?page_size=100': () =>
     json({ count: 1, next: null, previous: null, results: [REPO] }),
+  'GET /api/v1/profile/contributions?page_size=100': () => page([]),
   'GET /api/v1/profile': () => json(DEVELOPER_PROFILE),
   'GET /api/v1/profile/skills?page_size=200': () => page(SKILLS),
   'GET /api/v1/profile/interests?page_size=200': () => page(INTERESTS),
+  'GET /api/v1/skills': () => json(CATALOG),
   'GET /api/v1/discovery/status': () => json(NEVER_DISCOVERED),
   'GET /api/v1/recommendations/status': () => json(NEVER_GENERATED),
   'GET /api/v1/recommendations': () => page([]),

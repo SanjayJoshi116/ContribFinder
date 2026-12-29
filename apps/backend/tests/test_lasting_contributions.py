@@ -18,7 +18,7 @@ from services.github.sync import coverage, cut_short
 
 from .factories import UserFactory
 from .test_github_client_profile import pr_item
-from .test_github_sync import API, mock_github, repo_json, run, running_sync_job
+from .test_github_sync import API, mock_github, repo_json, run, run_sync, running_sync_job
 from .test_github_sync_profile import calls, links, mock_contributions
 
 pytestmark = pytest.mark.django_db
@@ -53,11 +53,7 @@ def answer(github_id: int, name: str, **fields: Any) -> respx.Route:
 def sync(user: User, prs: list[str] | None = None, pushes: tuple[str, ...] = ()) -> SyncJob:
     mock_github(respx.mock, repos=[repo_json(1)])
     mock_contributions(respx.mock, prs=prs or [], pushes=pushes)
-    job = running_sync_job(user)
-    run(job)
-    SyncJob.objects.filter(pk=job.pk).update(status="COMPLETED")
-    job.refresh_from_db()
-    return job
+    return run_sync(user)
 
 
 @respx.mock
@@ -100,6 +96,7 @@ def test_pull_requests_missing_from_a_search_that_timed_out_stay(user: User) -> 
     respx.get(f"{API}/search/issues").respond(
         200, json={"incomplete_results": True, "items": [pr_item("a/seen")]}
     )
+    respx.get(f"{API}/repos/a/seen/pulls/12/files").respond(200, json=[])
     job = running_sync_job(user)
     run(job)
     job.refresh_from_db()

@@ -4,7 +4,6 @@ no login, repository or file name leaves ``measure``."""
 
 from __future__ import annotations
 
-import re
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 from pathlib import PurePosixPath
@@ -16,80 +15,9 @@ from services.github.client import GitHubClient, PullRequestRef
 from services.github.sync import SKIPPABLE
 
 from .collectors import repo_language_skills
+from .file_languages import file_kind, file_skills
 from .inputs import RepoInput
 
-# Catalog skill → the file extensions of its GitHub languages. An extension may belong to several.
-EXTENSIONS: dict[str, str] = {
-    "assembly": "asm s nasm",
-    "c": "c h",
-    "clojure": "clj cljs cljc edn",
-    "cpp": "cpp cc cxx c++ h hh hpp hxx ipp tpp inl",
-    "crystal": "cr",
-    "csharp": "cs csx",
-    "css": "css",
-    "cuda": "cu cuh",
-    "dart": "dart",
-    "docker": "dockerfile",
-    "elixir": "ex exs",
-    "elm": "elm",
-    "erlang": "erl hrl",
-    "fortran": "f f90 f95 f03 f08 for",
-    "fsharp": "fs fsi fsx",
-    "gdscript": "gd",
-    "go": "go",
-    "groovy": "groovy gradle gvy",
-    "haskell": "hs lhs",
-    "html": "html htm xhtml",
-    "java": "java",
-    "javascript": "js jsx mjs cjs",
-    "julia": "jl",
-    "jupyter": "ipynb",
-    "kotlin": "kt kts",
-    "lua": "lua",
-    "matlab": "m",
-    "nim": "nim nims nimble",
-    "nix": "nix",
-    "objective-c": "m h",
-    "ocaml": "ml mli",
-    "perl": "pl pm t",
-    "php": "php phtml",
-    "powershell": "ps1 psm1 psd1",
-    "python": "py pyi pyw",
-    "r": "r",
-    "ruby": "rb rake gemspec",
-    "rust": "rs",
-    "sass": "scss sass",
-    "scala": "scala sc sbt",
-    "shell": "sh bash zsh ksh bats",
-    "solidity": "sol",
-    "sql": "sql pgsql plsql pls pkb pks",
-    "svelte": "svelte",
-    "swift": "swift",
-    "terraform": "tf tfvars hcl",
-    "typescript": "ts tsx mts cts",
-    "vim": "vim",
-    "vue": "vue",
-    "webassembly": "wat wast",
-    "zig": "zig",
-}
-# Lower-case names of files without a telling extension.
-NAMES: dict[str, str] = {
-    "dockerfile": "docker",
-    "containerfile": "docker",
-    "gemfile": "ruby",
-    "rakefile": "ruby",
-    "jenkinsfile": "groovy",
-    ".bashrc": "shell",
-    ".zshrc": "shell",
-    ".vimrc": "vim",
-}
-_BY_EXTENSION: defaultdict[str, set[str]] = defaultdict(set)
-for _skill, _listed in EXTENSIONS.items():
-    for _suffix in _listed.split():
-        _BY_EXTENSION[_suffix].add(_skill)
-
-# Anything else after the last dot can be part of a name.
-_PLAIN_EXTENSION = re.compile(r"[a-z0-9+_-]{1,10}")
 UNKNOWN_SHOWN = 20
 # The report's figures, in its order; also those that stay zero.
 FIGURES = (
@@ -104,21 +32,9 @@ FIGURES = (
 )
 
 
-def file_skills(path: str) -> set[str]:
-    """The catalog skills whose language a file can belong to; empty when none is known."""
-    name = PurePosixPath(path).name.lower()
-    if name.startswith(("dockerfile.", "containerfile.")):
-        return {"docker"}
-    if skill := NAMES.get(name):
-        return {skill}
-    return set(_BY_EXTENSION.get(PurePosixPath(name).suffix[1:], ()))
-
-
-def _extension(path: str) -> str:
-    suffix = PurePosixPath(path).suffix[1:].lower()
-    if not suffix:
-        return "(none)"
-    return suffix if _PLAIN_EXTENSION.fullmatch(suffix) else "(other)"
+def _unknown_extension(path: str) -> str:
+    """How the report names a file of no known language: never a file name."""
+    return file_kind(path) or ("(other)" if PurePosixPath(path).suffix[1:] else "(none)")
 
 
 def measure(client: GitHubClient, logins: Sequence[str], limit: int) -> dict[str, Any]:
@@ -184,7 +100,7 @@ def _repository(
             skills = file_skills(path)
             of_this |= skills
             if not skills:
-                unknown[_extension(path)] += 1
+                unknown[_unknown_extension(path)] += 1
         totals["pull_requests_not_touching"] += not (of_this & credited)
         touched |= of_this
     missed = len(credited - touched)

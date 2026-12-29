@@ -3,10 +3,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections import Counter
 
+from .file_languages import kind_skills
 from .inputs import ContributionInput, Evidence, ProfileInput, RepoInput
-from .taxonomy import skill_for_dependency, skill_for_linguist, skill_for_topic
+from .taxonomy import (
+    LANGUAGE,
+    SKILLS_BY_SLUG,
+    skill_for_dependency,
+    skill_for_linguist,
+    skill_for_topic,
+)
 
 
 def repo_language_skills(repo: RepoInput, min_share: float) -> dict[str, str]:
@@ -64,9 +71,17 @@ def dependency_skills(profile: ProfileInput) -> list[Evidence]:
     return evidence
 
 
-def _contributed_skills(contribution: ContributionInput, min_share: float) -> Iterable[str]:
-    repo = contribution.repo
-    return dict.fromkeys([*repo_language_skills(repo, min_share), *repo_topic_skills(repo)])
+def _touching_pull_requests(contribution: ContributionInput) -> tuple[Counter[str], int]:
+    """Merged pull requests per language they changed a file of, and how many are not known: those
+    count for every language of the project."""
+    touched: Counter[str] = Counter()
+    for kinds in contribution.changed_files:
+        touched.update(set().union(*(kind_skills(kind) for kind in kinds)))
+    unread = max(
+        contribution.unknown_files,
+        contribution.merged_pr_count - len(contribution.changed_files),
+    )
+    return touched, unread
 
 
 def _plural(count: int, singular: str, plural: str) -> str:
@@ -77,22 +92,34 @@ def contribution_skills(
     profile: ProfileInput, min_share: float, repeated_min_prs: int
 ) -> list[Evidence]:
     """pull_request / commit / repeated_contribution evidence, one record per contributed
-    repository and skill, attributed through the repository's languages and topics."""
+    repository and language of it (a merged pull request only for languages it touched, when
+    its files are known), and contributed_topic evidence for its other topics: a
+    project's topics do not say what the developer changed."""
     evidence = []
     for contribution in profile.contributions:
         repo = contribution.repo
         when = contribution.observed_at
-        prs, pushes = contribution.merged_pr_count, contribution.push_count
-        for slug in _contributed_skills(contribution, min_share):
+        pushes = contribution.push_count
+        touched, unread = _touching_pull_requests(contribution)
+        for slug in repo_language_skills(repo, min_share):
+            prs = touched[slug] + unread
+            changed = "" if unread else f" that changed {SKILLS_BY_SLUG[slug].name} files"
             if prs > 0:
-                detail = _plural(prs, "merged pull request", "merged pull requests")
+                detail = _plural(prs, "merged pull request", "merged pull requests") + changed
                 evidence.append(Evidence(slug, "pull_request", repo.id, detail[:255], when))
             if pushes > 0:
                 detail = _plural(pushes, "push", "pushes")
                 evidence.append(Evidence(slug, "commit", repo.id, detail[:255], when))
             if prs >= repeated_min_prs:
-                detail = f"{prs} merged pull requests to the same repository"
+                detail = f"{prs} merged pull requests to the same repository{changed}"
                 evidence.append(
                     Evidence(slug, "repeated_contribution", repo.id, detail[:255], when)
                 )
+        if contribution.merged_pr_count > 0 or pushes > 0:
+            # The project's languages decide which languages count, not a topic naming one.
+            evidence += [
+                Evidence(slug, "contributed_topic", repo.id, detail, when)
+                for slug, detail in repo_topic_skills(repo).items()
+                if SKILLS_BY_SLUG[slug].category != LANGUAGE
+            ]
     return evidence

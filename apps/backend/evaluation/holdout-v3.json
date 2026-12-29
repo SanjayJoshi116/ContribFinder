@@ -1,0 +1,1224 @@
+{
+  "format": 1,
+  "name": "holdout-v3",
+  "description": "Fresh acceptance holdout for specific-interests: four persona developers not in benchmark-v1, holdout-v1 or holdout-v2, three of them with the interest \"Open source\", with relevant and off-topic candidates that call themselves open source. Judgments written from the persona descriptions before any result on this file was looked at. No real GitHub user data.",
+  "repositories": {
+    "bench/phoenix-forms-kit": {
+      "description": "Form components for Phoenix LiveView",
+      "languages": [
+        [
+          "Elixir",
+          90000
+        ],
+        [
+          "CSS",
+          4000
+        ]
+      ],
+      "topics": [
+        "elixir",
+        "phoenix"
+      ],
+      "dependencies": [],
+      "has_contributing": true,
+      "has_issue_templates": true,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": true,
+      "snapshot": {
+        "activity_label": "recently_active",
+        "days_since_push": 9,
+        "commits_90d": 40,
+        "prs_merged_90d": 10,
+        "contributors": 20
+      },
+      "issues": [
+        {
+          "number": 1,
+          "labels": [
+            "good_first_issue"
+          ],
+          "contribution_type": "documentation",
+          "difficulty": "beginner",
+          "technologies": [
+            "elixir"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        },
+        {
+          "number": 2,
+          "labels": [
+            "help_wanted"
+          ],
+          "contribution_type": "code",
+          "difficulty": "intermediate",
+          "technologies": [
+            "phoenix"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/ecto-soft-delete-x": {
+      "description": "Soft delete helpers for Ecto and PostgreSQL",
+      "languages": [
+        [
+          "Elixir",
+          40000
+        ]
+      ],
+      "topics": [
+        "elixir",
+        "postgresql"
+      ],
+      "dependencies": [],
+      "has_contributing": true,
+      "has_issue_templates": false,
+      "has_good_first_issue_label": false,
+      "has_help_wanted_label": false,
+      "snapshot": {
+        "activity_label": "low_activity",
+        "days_since_push": 140,
+        "commits_90d": 0,
+        "prs_merged_90d": 0,
+        "contributors": 4
+      },
+      "issues": [
+        {
+          "number": 3,
+          "labels": [],
+          "contribution_type": "bug_fix",
+          "difficulty": "intermediate",
+          "technologies": [
+            "elixir"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/beam-metrics-exporter": {
+      "description": "Prometheus exporter for BEAM applications",
+      "languages": [
+        [
+          "Elixir",
+          30000
+        ],
+        [
+          "Erlang",
+          25000
+        ]
+      ],
+      "topics": [
+        "erlang",
+        "prometheus",
+        "monitoring"
+      ],
+      "dependencies": [],
+      "has_contributing": true,
+      "has_issue_templates": true,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": true,
+      "snapshot": {
+        "activity_label": "recently_active",
+        "days_since_push": 20,
+        "commits_90d": 40,
+        "prs_merged_90d": 10,
+        "contributors": 20
+      },
+      "issues": [
+        {
+          "number": 4,
+          "labels": [
+            "help_wanted"
+          ],
+          "contribution_type": "code",
+          "difficulty": "intermediate",
+          "technologies": [
+            "erlang"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/open-crm-suite": {
+      "description": "Open source CRM for small teams",
+      "languages": [
+        [
+          "PHP",
+          500000
+        ],
+        [
+          "JavaScript",
+          200000
+        ]
+      ],
+      "topics": [
+        "crm",
+        "open-source",
+        "laravel"
+      ],
+      "dependencies": [],
+      "has_contributing": true,
+      "has_issue_templates": true,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": true,
+      "snapshot": {
+        "activity_label": "recently_active",
+        "days_since_push": 1,
+        "commits_90d": 200,
+        "prs_merged_90d": 60,
+        "contributors": 150
+      },
+      "issues": [
+        {
+          "number": 5,
+          "labels": [
+            "good_first_issue"
+          ],
+          "contribution_type": "code",
+          "difficulty": "beginner",
+          "technologies": [
+            "php"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        },
+        {
+          "number": 6,
+          "labels": [
+            "good_first_issue"
+          ],
+          "contribution_type": "documentation",
+          "difficulty": "beginner",
+          "technologies": [],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/oss-photo-gallery": {
+      "description": "Free and open source photo gallery you host yourself",
+      "languages": [
+        [
+          "Go",
+          300000
+        ],
+        [
+          "Vue",
+          150000
+        ]
+      ],
+      "topics": [
+        "hacktoberfest",
+        "self-hosted",
+        "open-source"
+      ],
+      "dependencies": [],
+      "has_contributing": true,
+      "has_issue_templates": true,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": true,
+      "snapshot": {
+        "activity_label": "recently_active",
+        "days_since_push": 2,
+        "commits_90d": 120,
+        "prs_merged_90d": 40,
+        "contributors": 90
+      },
+      "issues": [
+        {
+          "number": 7,
+          "labels": [
+            "good_first_issue"
+          ],
+          "contribution_type": "design",
+          "difficulty": "beginner",
+          "technologies": [
+            "vue"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        },
+        {
+          "number": 8,
+          "labels": [
+            "good_first_issue"
+          ],
+          "contribution_type": "code",
+          "difficulty": "beginner",
+          "technologies": [
+            "go"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/kotlin-habit-tracker": {
+      "description": "Open source habit tracker for Android",
+      "languages": [
+        [
+          "Kotlin",
+          80000
+        ]
+      ],
+      "topics": [
+        "android",
+        "kotlin",
+        "open-source"
+      ],
+      "dependencies": [],
+      "has_contributing": true,
+      "has_issue_templates": true,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": true,
+      "snapshot": {
+        "activity_label": "recently_active",
+        "days_since_push": 6,
+        "commits_90d": 40,
+        "prs_merged_90d": 10,
+        "contributors": 20
+      },
+      "issues": [
+        {
+          "number": 9,
+          "labels": [
+            "good_first_issue"
+          ],
+          "contribution_type": "code",
+          "difficulty": "beginner",
+          "technologies": [
+            "kotlin"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        },
+        {
+          "number": 10,
+          "labels": [
+            "good_first_issue"
+          ],
+          "contribution_type": "design",
+          "difficulty": "beginner",
+          "technologies": [],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/compose-chart-x": {
+      "description": "Charts for Jetpack Compose",
+      "languages": [
+        [
+          "Kotlin",
+          60000
+        ]
+      ],
+      "topics": [
+        "android",
+        "jetpack-compose",
+        "kotlin"
+      ],
+      "dependencies": [],
+      "has_contributing": true,
+      "has_issue_templates": true,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": true,
+      "snapshot": {
+        "activity_label": "recently_active",
+        "days_since_push": 15,
+        "commits_90d": 40,
+        "prs_merged_90d": 10,
+        "contributors": 20
+      },
+      "issues": [
+        {
+          "number": 11,
+          "labels": [
+            "help_wanted"
+          ],
+          "contribution_type": "code",
+          "difficulty": "intermediate",
+          "technologies": [
+            "kotlin"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/android-first-app-guide": {
+      "description": "Step by step exercises for a first Android app",
+      "languages": [
+        [
+          "Kotlin",
+          30000
+        ],
+        [
+          "Java",
+          5000
+        ]
+      ],
+      "topics": [
+        "android",
+        "education",
+        "beginner-friendly"
+      ],
+      "dependencies": [],
+      "has_contributing": true,
+      "has_issue_templates": true,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": true,
+      "snapshot": {
+        "activity_label": "recently_active",
+        "days_since_push": 25,
+        "commits_90d": 40,
+        "prs_merged_90d": 10,
+        "contributors": 20
+      },
+      "issues": [
+        {
+          "number": 12,
+          "labels": [
+            "good_first_issue"
+          ],
+          "contribution_type": "documentation",
+          "difficulty": "beginner",
+          "technologies": [],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        },
+        {
+          "number": 13,
+          "labels": [
+            "good_first_issue"
+          ],
+          "contribution_type": "code",
+          "difficulty": "beginner",
+          "technologies": [
+            "kotlin"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/spring-audit-log": {
+      "description": "Audit log starter for Spring Boot",
+      "languages": [
+        [
+          "Java",
+          70000
+        ]
+      ],
+      "topics": [
+        "spring-boot",
+        "java"
+      ],
+      "dependencies": [
+        [
+          "maven",
+          "org.springframework.boot:spring-boot-starter"
+        ]
+      ],
+      "has_contributing": true,
+      "has_issue_templates": true,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": true,
+      "snapshot": {
+        "activity_label": "recently_active",
+        "days_since_push": 12,
+        "commits_90d": 40,
+        "prs_merged_90d": 10,
+        "contributors": 20
+      },
+      "issues": [
+        {
+          "number": 14,
+          "labels": [
+            "help_wanted"
+          ],
+          "contribution_type": "code",
+          "difficulty": "intermediate",
+          "technologies": [
+            "java"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/bioseq-tools": {
+      "description": "Command line tools for sequence data",
+      "languages": [
+        [
+          "Python",
+          90000
+        ],
+        [
+          "C",
+          30000
+        ]
+      ],
+      "topics": [
+        "bioinformatics",
+        "python"
+      ],
+      "dependencies": [
+        [
+          "pypi",
+          "numpy"
+        ],
+        [
+          "pypi",
+          "pandas"
+        ]
+      ],
+      "has_contributing": true,
+      "has_issue_templates": true,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": true,
+      "snapshot": {
+        "activity_label": "recently_active",
+        "days_since_push": 18,
+        "commits_90d": 40,
+        "prs_merged_90d": 10,
+        "contributors": 20
+      },
+      "issues": [
+        {
+          "number": 15,
+          "labels": [
+            "help_wanted"
+          ],
+          "contribution_type": "feature",
+          "difficulty": "intermediate",
+          "technologies": [
+            "python"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/rstats-survey-weights": {
+      "description": "Survey weighting in R",
+      "languages": [
+        [
+          "R",
+          60000
+        ]
+      ],
+      "topics": [
+        "r",
+        "statistics"
+      ],
+      "dependencies": [],
+      "has_contributing": false,
+      "has_issue_templates": false,
+      "has_good_first_issue_label": false,
+      "has_help_wanted_label": false,
+      "snapshot": {
+        "activity_label": "low_activity",
+        "days_since_push": 160,
+        "commits_90d": 0,
+        "prs_merged_90d": 0,
+        "contributors": 3
+      },
+      "issues": [
+        {
+          "number": 16,
+          "labels": [],
+          "contribution_type": "bug_fix",
+          "difficulty": "unknown",
+          "technologies": [
+            "r"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/open-lab-notebook": {
+      "description": "Open source electronic lab notebook for research groups",
+      "languages": [
+        [
+          "Python",
+          150000
+        ],
+        [
+          "JavaScript",
+          60000
+        ]
+      ],
+      "topics": [
+        "open-source",
+        "open-science",
+        "django"
+      ],
+      "dependencies": [
+        [
+          "pypi",
+          "django"
+        ],
+        [
+          "pypi",
+          "numpy"
+        ]
+      ],
+      "has_contributing": true,
+      "has_issue_templates": true,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": true,
+      "snapshot": {
+        "activity_label": "recently_active",
+        "days_since_push": 4,
+        "commits_90d": 90,
+        "prs_merged_90d": 25,
+        "contributors": 40
+      },
+      "issues": [
+        {
+          "number": 17,
+          "labels": [
+            "good_first_issue"
+          ],
+          "contribution_type": "documentation",
+          "difficulty": "beginner",
+          "technologies": [],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        },
+        {
+          "number": 18,
+          "labels": [
+            "help_wanted"
+          ],
+          "contribution_type": "code",
+          "difficulty": "intermediate",
+          "technologies": [
+            "python"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/jupyter-plot-themes": {
+      "description": "Matplotlib themes for papers",
+      "languages": [
+        [
+          "Python",
+          25000
+        ]
+      ],
+      "topics": [
+        "matplotlib",
+        "jupyter"
+      ],
+      "dependencies": [
+        [
+          "pypi",
+          "matplotlib"
+        ],
+        [
+          "pypi",
+          "numpy"
+        ]
+      ],
+      "has_contributing": true,
+      "has_issue_templates": false,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": false,
+      "snapshot": {
+        "activity_label": "moderately_active",
+        "days_since_push": 70,
+        "commits_90d": 4,
+        "prs_merged_90d": 1,
+        "contributors": 6
+      },
+      "issues": [
+        {
+          "number": 19,
+          "labels": [
+            "good_first_issue"
+          ],
+          "contribution_type": "feature",
+          "difficulty": "beginner",
+          "technologies": [
+            "python"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/oss-game-launcher": {
+      "description": "FOSS launcher for games on Linux",
+      "languages": [
+        [
+          "C++",
+          400000
+        ]
+      ],
+      "topics": [
+        "linux",
+        "gaming",
+        "foss"
+      ],
+      "dependencies": [],
+      "has_contributing": true,
+      "has_issue_templates": true,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": true,
+      "snapshot": {
+        "activity_label": "recently_active",
+        "days_since_push": 1,
+        "commits_90d": 300,
+        "prs_merged_90d": 80,
+        "contributors": 200
+      },
+      "issues": [
+        {
+          "number": 20,
+          "labels": [
+            "good_first_issue"
+          ],
+          "contribution_type": "code",
+          "difficulty": "beginner",
+          "technologies": [
+            "cpp"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/zig-embedded-hal": {
+      "description": "Hardware abstraction layer for microcontrollers",
+      "languages": [
+        [
+          "Zig",
+          80000
+        ]
+      ],
+      "topics": [
+        "embedded",
+        "zig"
+      ],
+      "dependencies": [],
+      "has_contributing": true,
+      "has_issue_templates": true,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": true,
+      "snapshot": {
+        "activity_label": "recently_active",
+        "days_since_push": 8,
+        "commits_90d": 40,
+        "prs_merged_90d": 10,
+        "contributors": 20
+      },
+      "issues": [
+        {
+          "number": 21,
+          "labels": [
+            "help_wanted"
+          ],
+          "contribution_type": "code",
+          "difficulty": "advanced",
+          "technologies": [
+            "zig"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/esp32-sensor-hub": {
+      "description": "Sensor hub firmware for ESP32",
+      "languages": [
+        [
+          "C",
+          90000
+        ],
+        [
+          "C++",
+          20000
+        ]
+      ],
+      "topics": [
+        "esp32",
+        "iot",
+        "embedded"
+      ],
+      "dependencies": [],
+      "has_contributing": true,
+      "has_issue_templates": true,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": true,
+      "snapshot": {
+        "activity_label": "recently_active",
+        "days_since_push": 22,
+        "commits_90d": 40,
+        "prs_merged_90d": 10,
+        "contributors": 20
+      },
+      "issues": [
+        {
+          "number": 22,
+          "labels": [
+            "help_wanted"
+          ],
+          "contribution_type": "code",
+          "difficulty": "intermediate",
+          "technologies": [
+            "c"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/rtos-trace-viewer": {
+      "description": "Trace viewer for embedded systems",
+      "languages": [
+        [
+          "C++",
+          60000
+        ],
+        [
+          "Python",
+          20000
+        ]
+      ],
+      "topics": [
+        "embedded-systems",
+        "tracing"
+      ],
+      "dependencies": [],
+      "has_contributing": true,
+      "has_issue_templates": false,
+      "has_good_first_issue_label": false,
+      "has_help_wanted_label": false,
+      "snapshot": {
+        "activity_label": "low_activity",
+        "days_since_push": 150,
+        "commits_90d": 0,
+        "prs_merged_90d": 0,
+        "contributors": 5
+      },
+      "issues": [
+        {
+          "number": 23,
+          "labels": [],
+          "contribution_type": "feature",
+          "difficulty": "intermediate",
+          "technologies": [
+            "cpp"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/open-thermostat": {
+      "description": "Open source thermostat firmware and board files",
+      "languages": [
+        [
+          "C",
+          70000
+        ]
+      ],
+      "topics": [
+        "hacktoberfest",
+        "arduino",
+        "iot"
+      ],
+      "dependencies": [],
+      "has_contributing": true,
+      "has_issue_templates": true,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": true,
+      "snapshot": {
+        "activity_label": "recently_active",
+        "days_since_push": 10,
+        "commits_90d": 40,
+        "prs_merged_90d": 10,
+        "contributors": 20
+      },
+      "issues": [
+        {
+          "number": 24,
+          "labels": [
+            "good_first_issue"
+          ],
+          "contribution_type": "documentation",
+          "difficulty": "beginner",
+          "technologies": [],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        },
+        {
+          "number": 25,
+          "labels": [
+            "help_wanted"
+          ],
+          "contribution_type": "code",
+          "difficulty": "intermediate",
+          "technologies": [
+            "c"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/react-admin-theme-x": {
+      "description": "Admin dashboard theme for React",
+      "languages": [
+        [
+          "TypeScript",
+          120000
+        ],
+        [
+          "CSS",
+          30000
+        ]
+      ],
+      "topics": [
+        "react",
+        "dashboard"
+      ],
+      "dependencies": [
+        [
+          "npm",
+          "react"
+        ]
+      ],
+      "has_contributing": true,
+      "has_issue_templates": true,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": true,
+      "snapshot": {
+        "activity_label": "recently_active",
+        "days_since_push": 3,
+        "commits_90d": 40,
+        "prs_merged_90d": 10,
+        "contributors": 20
+      },
+      "issues": [
+        {
+          "number": 26,
+          "labels": [
+            "good_first_issue"
+          ],
+          "contribution_type": "design",
+          "difficulty": "beginner",
+          "technologies": [
+            "react"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    },
+    "bench/tensor-lite-examples": {
+      "description": "Example models for small devices",
+      "languages": [
+        [
+          "Python",
+          60000
+        ]
+      ],
+      "topics": [
+        "machine-learning",
+        "tensorflow"
+      ],
+      "dependencies": [
+        [
+          "pypi",
+          "tensorflow"
+        ],
+        [
+          "pypi",
+          "numpy"
+        ]
+      ],
+      "has_contributing": true,
+      "has_issue_templates": true,
+      "has_good_first_issue_label": true,
+      "has_help_wanted_label": true,
+      "snapshot": {
+        "activity_label": "recently_active",
+        "days_since_push": 30,
+        "commits_90d": 40,
+        "prs_merged_90d": 10,
+        "contributors": 20
+      },
+      "issues": [
+        {
+          "number": 27,
+          "labels": [
+            "good_first_issue"
+          ],
+          "contribution_type": "code",
+          "difficulty": "beginner",
+          "technologies": [
+            "python"
+          ],
+          "updated_at": "2026-12-01T12:00:00+00:00"
+        }
+      ]
+    }
+  },
+  "developers": [
+    {
+      "id": "h3-elixir",
+      "description": "Experienced Elixir developer: Phoenix applications on PostgreSQL and some Erlang; takes part in open source and wants Elixir libraries, including quiet ones.",
+      "experience_level": "experienced",
+      "skills": {
+        "elixir": {
+          "confidence": 0.92,
+          "repo_count": 9
+        },
+        "phoenix": {
+          "confidence": 0.8,
+          "repo_count": 6
+        },
+        "postgresql": {
+          "confidence": 0.6,
+          "repo_count": 4
+        },
+        "erlang": {
+          "confidence": 0.45,
+          "repo_count": 2
+        },
+        "javascript": {
+          "confidence": 0.3,
+          "repo_count": 2
+        }
+      },
+      "interests": {
+        "web-development": 0.6,
+        "databases": 0.4,
+        "open-source": 0.7
+      },
+      "candidates": [
+        {
+          "repository": "bench/open-crm-suite",
+          "best_search_rank": 1
+        },
+        {
+          "repository": "bench/phoenix-forms-kit",
+          "best_search_rank": 2
+        },
+        {
+          "repository": "bench/oss-photo-gallery",
+          "best_search_rank": 3
+        },
+        {
+          "repository": "bench/beam-metrics-exporter",
+          "best_search_rank": 4
+        },
+        {
+          "repository": "bench/ecto-soft-delete-x",
+          "best_search_rank": 5
+        },
+        {
+          "repository": "bench/react-admin-theme-x",
+          "best_search_rank": 6
+        },
+        {
+          "repository": "bench/oss-game-launcher",
+          "best_search_rank": 7
+        }
+      ],
+      "judgments": {
+        "bench/open-crm-suite": 0,
+        "bench/phoenix-forms-kit": 2,
+        "bench/oss-photo-gallery": 0,
+        "bench/beam-metrics-exporter": 2,
+        "bench/ecto-soft-delete-x": 2,
+        "bench/react-admin-theme-x": 0,
+        "bench/oss-game-launcher": 0
+      }
+    },
+    {
+      "id": "h3-android-beginner",
+      "description": "Beginner Android developer: one Kotlin app from a course and a little Java; wants first contributions to Android apps.",
+      "experience_level": "beginner",
+      "skills": {
+        "kotlin": {
+          "confidence": 0.45,
+          "repo_count": 2
+        },
+        "java": {
+          "confidence": 0.3,
+          "repo_count": 1
+        },
+        "html": {
+          "confidence": 0.2,
+          "repo_count": 1
+        }
+      },
+      "interests": {
+        "mobile-development": 0.5,
+        "education": 0.4,
+        "open-source": 0.3
+      },
+      "candidates": [
+        {
+          "repository": "bench/kotlin-habit-tracker",
+          "best_search_rank": 1
+        },
+        {
+          "repository": "bench/oss-photo-gallery",
+          "best_search_rank": 2
+        },
+        {
+          "repository": "bench/android-first-app-guide",
+          "best_search_rank": 3
+        },
+        {
+          "repository": "bench/compose-chart-x",
+          "best_search_rank": 4
+        },
+        {
+          "repository": "bench/spring-audit-log",
+          "best_search_rank": 5
+        },
+        {
+          "repository": "bench/open-crm-suite",
+          "best_search_rank": 6
+        },
+        {
+          "repository": "bench/react-admin-theme-x",
+          "best_search_rank": 7
+        }
+      ],
+      "judgments": {
+        "bench/kotlin-habit-tracker": 2,
+        "bench/oss-photo-gallery": 0,
+        "bench/android-first-app-guide": 2,
+        "bench/compose-chart-x": 1,
+        "bench/spring-audit-log": 1,
+        "bench/open-crm-suite": 0,
+        "bench/react-admin-theme-x": 0
+      }
+    },
+    {
+      "id": "h3-research",
+      "description": "Intermediate research programmer: Python with NumPy and pandas, statistics in R; wants tools for scientists, also small and quiet ones.",
+      "experience_level": "intermediate",
+      "skills": {
+        "python": {
+          "confidence": 0.85,
+          "repo_count": 7
+        },
+        "numpy": {
+          "confidence": 0.7,
+          "repo_count": 5
+        },
+        "pandas": {
+          "confidence": 0.6,
+          "repo_count": 4
+        },
+        "r": {
+          "confidence": 0.5,
+          "repo_count": 3
+        },
+        "matplotlib": {
+          "confidence": 0.5,
+          "repo_count": 3
+        }
+      },
+      "interests": {
+        "scientific-computing": 0.7,
+        "open-source": 0.5,
+        "ai-ml": 0.35
+      },
+      "candidates": [
+        {
+          "repository": "bench/bioseq-tools",
+          "best_search_rank": 1
+        },
+        {
+          "repository": "bench/open-lab-notebook",
+          "best_search_rank": 2
+        },
+        {
+          "repository": "bench/rstats-survey-weights",
+          "best_search_rank": 3
+        },
+        {
+          "repository": "bench/jupyter-plot-themes",
+          "best_search_rank": 4
+        },
+        {
+          "repository": "bench/tensor-lite-examples",
+          "best_search_rank": 5
+        },
+        {
+          "repository": "bench/oss-photo-gallery",
+          "best_search_rank": 6
+        },
+        {
+          "repository": "bench/oss-game-launcher",
+          "best_search_rank": 7
+        }
+      ],
+      "judgments": {
+        "bench/bioseq-tools": 2,
+        "bench/open-lab-notebook": 2,
+        "bench/rstats-survey-weights": 2,
+        "bench/jupyter-plot-themes": 2,
+        "bench/tensor-lite-examples": 1,
+        "bench/oss-photo-gallery": 0,
+        "bench/oss-game-launcher": 0
+      }
+    },
+    {
+      "id": "h3-embedded",
+      "description": "Experienced embedded developer: C firmware for microcontrollers, some C++ and Python tooling; wants firmware and tools for it.",
+      "experience_level": "experienced",
+      "skills": {
+        "c": {
+          "confidence": 0.9,
+          "repo_count": 8
+        },
+        "cpp": {
+          "confidence": 0.6,
+          "repo_count": 4
+        },
+        "python": {
+          "confidence": 0.4,
+          "repo_count": 3
+        },
+        "linux": {
+          "confidence": 0.4,
+          "repo_count": 2
+        }
+      },
+      "interests": {
+        "systems-programming": 0.6,
+        "embedded-iot": 0.7
+      },
+      "candidates": [
+        {
+          "repository": "bench/esp32-sensor-hub",
+          "best_search_rank": 1
+        },
+        {
+          "repository": "bench/open-thermostat",
+          "best_search_rank": 2
+        },
+        {
+          "repository": "bench/zig-embedded-hal",
+          "best_search_rank": 3
+        },
+        {
+          "repository": "bench/rtos-trace-viewer",
+          "best_search_rank": 4
+        },
+        {
+          "repository": "bench/oss-game-launcher",
+          "best_search_rank": 5
+        },
+        {
+          "repository": "bench/bioseq-tools",
+          "best_search_rank": 6
+        },
+        {
+          "repository": "bench/tensor-lite-examples",
+          "best_search_rank": 7
+        }
+      ],
+      "judgments": {
+        "bench/esp32-sensor-hub": 2,
+        "bench/open-thermostat": 2,
+        "bench/zig-embedded-hal": 1,
+        "bench/rtos-trace-viewer": 2,
+        "bench/oss-game-launcher": 0,
+        "bench/bioseq-tools": 0,
+        "bench/tensor-lite-examples": 0
+      }
+    }
+  ]
+}

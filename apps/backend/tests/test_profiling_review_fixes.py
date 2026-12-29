@@ -236,7 +236,7 @@ def test_renamed_catalog_entry_is_updated(synced) -> None:
 def test_profile_records_the_taxonomy_version(synced) -> None:
     ProfileAnalysisService(synced).run()
     stored = DeveloperProfile.objects.get(user=synced)
-    assert stored.analysis_config["taxonomy_version"] == TAXONOMY_VERSION == "2026.11.1"
+    assert stored.analysis_config["taxonomy_version"] == TAXONOMY_VERSION == "2026.12.1"
 
 
 def test_commented_out_readme_gives_no_interests() -> None:

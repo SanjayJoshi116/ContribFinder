@@ -23,6 +23,7 @@ export const AREA_KEYS: Record<DataArea, readonly QueryKey[]> = {
   github: [
     ['profile', 'github'],
     ['profile', 'repositories'],
+    ['profile', 'contributions'],
   ],
   profile: [developerProfileKey, skillsKey, interestsKey],
   recommendations: [

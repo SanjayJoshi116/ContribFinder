@@ -22,7 +22,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from urllib.parse import unquote
 
-TAXONOMY_VERSION = "2026.11.1"
+TAXONOMY_VERSION = "2026.12.1"
 
 LANGUAGE = "language"
 FRAMEWORK = "framework"
@@ -48,7 +48,6 @@ class SkillDef:
     topics: tuple[str, ...] = ()
     icons: tuple[str, ...] = ()
     deps: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    implies_interests: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -57,6 +56,9 @@ class InterestDef:
     name: str
     synonyms: tuple[str, ...]
     topics: tuple[str, ...]
+    # False: shown on the profile, but says the same about every project, so it is never used
+    # for searches, signals or reasons.
+    matched: bool = True
 
 
 def _s(
@@ -74,7 +76,6 @@ def _s(
     go: Iterable[str] = (),
     cargo: Iterable[str] = (),
     jvm: Iterable[str] = (),
-    interests: Iterable[str] = (),
     name_is_ambiguous: bool = False,
 ) -> SkillDef:
     alias_list = list(aliases)
@@ -101,7 +102,6 @@ def _s(
         topics=tuple(topics),
         icons=tuple(icons),
         deps=deps,
-        implies_interests=tuple(interests),
     )
 
 
@@ -147,7 +147,7 @@ SKILLS: tuple[SkillDef, ...] = (
     _s("ocaml", "OCaml", LANGUAGE, linguist=["OCaml"]),
     _s("fsharp", "F#", LANGUAGE, aliases=["fsharp"], linguist=["F#"]),
     _s("groovy", "Groovy", LANGUAGE, linguist=["Groovy"], name_is_ambiguous=True),
-    _s("solidity", "Solidity", LANGUAGE, linguist=["Solidity"], interests=["blockchain"],
+    _s("solidity", "Solidity", LANGUAGE, linguist=["Solidity"],
        name_is_ambiguous=True),
     _s("assembly", "Assembly", LANGUAGE, aliases=["x86 assembly"], ambiguous=["asm"],
        linguist=["Assembly"], name_is_ambiguous=True),
@@ -181,8 +181,7 @@ SKILLS: tuple[SkillDef, ...] = (
     _s("svelte", "Svelte", FRAMEWORK, aliases=["sveltekit"], linguist=["Svelte"],
        npm=["svelte", "@sveltejs/kit"]),
     _s("astro", "Astro", FRAMEWORK, npm=["astro"], name_is_ambiguous=True),
-    _s("react-native", "React Native", FRAMEWORK, npm=["react-native"],
-       interests=["mobile-development"]),
+    _s("react-native", "React Native", FRAMEWORK, npm=["react-native"]),
     _s("electron", "Electron", FRAMEWORK, npm=["electron"], name_is_ambiguous=True),
     _s("tauri", "Tauri", FRAMEWORK, npm=["@tauri-apps/api"], cargo=["tauri"]),
     _s("spring", "Spring", FRAMEWORK, aliases=["spring boot", "springboot", "spring framework"],
@@ -198,9 +197,9 @@ SKILLS: tuple[SkillDef, ...] = (
        topics=["gin-gonic"]),
     _s("actix", "Actix", FRAMEWORK, aliases=["actix-web"], cargo=["actix-web", "actix"]),
     _s("axum", "Axum", FRAMEWORK, cargo=["axum"]),
-    _s("flutter", "Flutter", FRAMEWORK, interests=["mobile-development"],
+    _s("flutter", "Flutter", FRAMEWORK,
        name_is_ambiguous=True),
-    _s("swiftui", "SwiftUI", FRAMEWORK, interests=["mobile-development"]),
+    _s("swiftui", "SwiftUI", FRAMEWORK),
     _s("qt", "Qt", FRAMEWORK, aliases=["pyqt", "pyside"], pypi=["pyqt5", "pyqt6", "pyside6"],
        name_is_ambiguous=True),
     _s("tailwindcss", "Tailwind CSS", FRAMEWORK, aliases=["tailwind", "tailwindcss"],
@@ -208,34 +207,37 @@ SKILLS: tuple[SkillDef, ...] = (
     _s("bootstrap", "Bootstrap", FRAMEWORK, npm=["bootstrap"], name_is_ambiguous=True),
     _s("phoenix", "Phoenix", FRAMEWORK, name_is_ambiguous=True),
     _s("unity", "Unity", FRAMEWORK, aliases=["unity3d"], topics=["unity3d"],
-       name_is_ambiguous=True, interests=["game-development"]),
+       name_is_ambiguous=True),
     _s("unreal-engine", "Unreal Engine", FRAMEWORK, aliases=["ue5", "ue4"], ambiguous=["unreal"],
-       icons=["unrealengine"], interests=["game-development"]),
-    _s("godot", "Godot", FRAMEWORK, aliases=["godot engine"], icons=["godotengine"],
-       interests=["game-development"]),
+       icons=["unrealengine"]),
+    _s("godot", "Godot", FRAMEWORK, aliases=["godot engine"], icons=["godotengine"]),
 
     # --- libraries -----------------------------------------------------------------------
+    _s("httpx", "HTTPX", LIBRARY, pypi=["httpx"]),
+    _s("aiohttp", "aiohttp", LIBRARY, pypi=["aiohttp"]),
+    _s("mcp", "Model Context Protocol", TOOL, ambiguous=["mcp"], topics=["mcp", "mcp-server"],
+       pypi=["mcp"], npm=["@modelcontextprotocol/sdk"]),
     _s("numpy", "NumPy", LIBRARY, pypi=["numpy"]),
-    _s("pandas", "pandas", LIBRARY, pypi=["pandas"], interests=["data-engineering"],
+    _s("pandas", "pandas", LIBRARY, pypi=["pandas"],
        name_is_ambiguous=True),
     _s("polars", "Polars", LIBRARY, pypi=["polars"], cargo=["polars"]),
-    _s("scipy", "SciPy", LIBRARY, pypi=["scipy"], interests=["scientific-computing"]),
+    _s("scipy", "SciPy", LIBRARY, pypi=["scipy"]),
     _s("scikit-learn", "scikit-learn", LIBRARY, aliases=["sklearn", "scikit learn"],
-       icons=["scikitlearn"], pypi=["scikit-learn"], interests=["ai-ml"]),
-    _s("pytorch", "PyTorch", LIBRARY, ambiguous=["torch"], pypi=["torch"], interests=["ai-ml"]),
+       icons=["scikitlearn"], pypi=["scikit-learn"]),
+    _s("pytorch", "PyTorch", LIBRARY, ambiguous=["torch"], pypi=["torch"]),
     _s("tensorflow", "TensorFlow", LIBRARY, pypi=["tensorflow", "tensorflow-*"],
-       npm=["@tensorflow/tfjs"], interests=["ai-ml"]),
-    _s("keras", "Keras", LIBRARY, pypi=["keras"], interests=["ai-ml"]),
+       npm=["@tensorflow/tfjs"]),
+    _s("keras", "Keras", LIBRARY, pypi=["keras"]),
     _s("hugging-face", "Hugging Face Transformers", LIBRARY,
        aliases=["hugging face", "huggingface"], topics=["transformers"],
-       pypi=["transformers", "datasets", "huggingface-hub"], interests=["ai-ml"]),
+       pypi=["transformers", "datasets", "huggingface-hub"]),
     _s("langchain", "LangChain", LIBRARY, pypi=["langchain", "langchain-*"],
-       npm=["langchain", "@langchain/*"], interests=["ai-ml"]),
+       npm=["langchain", "@langchain/*"]),
     _s("openai-sdk", "OpenAI API", LIBRARY, aliases=["openai api"], pypi=["openai"],
-       npm=["openai"], interests=["ai-ml"]),
-    _s("xgboost", "XGBoost", LIBRARY, pypi=["xgboost"], interests=["ai-ml"]),
+       npm=["openai"]),
+    _s("xgboost", "XGBoost", LIBRARY, pypi=["xgboost"]),
     _s("opencv", "OpenCV", LIBRARY, pypi=["opencv-python", "opencv-python-headless",
-       "opencv-contrib-python"], interests=["ai-ml"]),
+       "opencv-contrib-python"]),
     _s("matplotlib", "Matplotlib", LIBRARY, pypi=["matplotlib"]),
     _s("jupyter", "Jupyter", TOOL, aliases=["jupyter notebook", "jupyterlab", "ipython"],
        linguist=["Jupyter Notebook"], pypi=["jupyter", "jupyterlab", "notebook"]),
@@ -267,10 +269,10 @@ SKILLS: tuple[SkillDef, ...] = (
        npm=["socket.io", "socket.io-client"], pypi=["python-socketio"]),
     _s("spark", "Apache Spark", LIBRARY, aliases=["pyspark", "apache spark"],
        ambiguous=["spark"], topics=["spark", "apache-spark"], pypi=["pyspark"],
-       jvm=["org.apache.spark:*"], interests=["data-engineering"]),
+       jvm=["org.apache.spark:*"]),
     _s("airflow", "Apache Airflow", TOOL, aliases=["apache airflow"], ambiguous=["airflow"],
-       icons=["apacheairflow"], pypi=["apache-airflow"], interests=["data-engineering"]),
-    _s("dbt", "dbt", TOOL, pypi=["dbt-core"], interests=["data-engineering"]),
+       icons=["apacheairflow"], pypi=["apache-airflow"]),
+    _s("dbt", "dbt", TOOL, pypi=["dbt-core"]),
     _s("cuda", "CUDA", LIBRARY, linguist=["Cuda"], pypi=["cupy", "pycuda"]),
 
     # --- databases ------------------------------------------------------------------------
@@ -308,14 +310,13 @@ SKILLS: tuple[SkillDef, ...] = (
     _s("aws", "AWS", CLOUD, aliases=["amazon web services"],
        icons=["amazonaws", "amazonwebservices"],
        pypi=["boto3", "botocore", "aws-cdk-lib"], npm=["aws-sdk", "@aws-sdk/*", "aws-cdk-lib"],
-       go=["github.com/aws/aws-sdk-go*"], jvm=["software.amazon.awssdk:*", "com.amazonaws:*"],
-       interests=["infrastructure-cloud"]),
+       go=["github.com/aws/aws-sdk-go*"], jvm=["software.amazon.awssdk:*", "com.amazonaws:*"]),
     _s("gcp", "Google Cloud", CLOUD, aliases=["gcp", "google cloud platform"],
        icons=["googlecloud"], pypi=["google-cloud-*"], npm=["@google-cloud/*"],
-       go=["cloud.google.com/go*"], interests=["infrastructure-cloud"]),
+       go=["cloud.google.com/go*"]),
     _s("azure", "Azure", CLOUD, aliases=["microsoft azure"], name_is_ambiguous=True,
        icons=["microsoftazure"],
-       pypi=["azure-*"], npm=["@azure/*"], interests=["infrastructure-cloud"]),
+       pypi=["azure-*"], npm=["@azure/*"]),
     _s("firebase", "Firebase", CLOUD, pypi=["firebase-admin"],
        npm=["firebase", "firebase-admin"]),
     _s("heroku", "Heroku", CLOUD),
@@ -327,11 +328,11 @@ SKILLS: tuple[SkillDef, ...] = (
 
     # --- devops ------------------------------------------------------------------------------
     _s("docker", "Docker", DEVOPS, aliases=["dockerfile", "docker compose", "docker-compose"],
-       linguist=["Dockerfile"], interests=["devops"]),
+       linguist=["Dockerfile"]),
     _s("kubernetes", "Kubernetes", DEVOPS, aliases=["k8s"],
-       go=["k8s.io/client-go", "k8s.io/api"], pypi=["kubernetes"], interests=["devops"]),
+       go=["k8s.io/client-go", "k8s.io/api"], pypi=["kubernetes"]),
     _s("helm", "Helm", DEVOPS, name_is_ambiguous=True),
-    _s("terraform", "Terraform", DEVOPS, linguist=["HCL"], interests=["infrastructure-cloud"]),
+    _s("terraform", "Terraform", DEVOPS, linguist=["HCL"]),
     _s("pulumi", "Pulumi", DEVOPS, pypi=["pulumi", "pulumi-*"], npm=["@pulumi/*"]),
     _s("ansible", "Ansible", DEVOPS, pypi=["ansible", "ansible-core"]),
     _s("github-actions", "GitHub Actions", DEVOPS, icons=["githubactions"],
@@ -354,7 +355,7 @@ SKILLS: tuple[SkillDef, ...] = (
        go=["google.golang.org/grpc"], cargo=["tonic"], jvm=["io.grpc:*"]),
     _s("kafka", "Apache Kafka", TOOL, aliases=["apache kafka"], ambiguous=["kafka"],
        icons=["apachekafka"], pypi=["kafka-python", "confluent-kafka", "aiokafka"],
-       npm=["kafkajs"], jvm=["org.apache.kafka:*"], interests=["data-engineering"]),
+       npm=["kafkajs"], jvm=["org.apache.kafka:*"]),
     _s("rabbitmq", "RabbitMQ", TOOL, pypi=["pika", "aio-pika"], npm=["amqplib"]),
     _s("webpack", "webpack", TOOL, npm=["webpack"]),
     _s("vite", "Vite", TOOL, npm=["vite"], name_is_ambiguous=True),
@@ -413,6 +414,7 @@ INTERESTS: tuple[InterestDef, ...] = (
         "Open source",
         synonyms=("open source", "open-source", "oss", "foss", "free software"),
         topics=("open-source", "opensource", "hacktoberfest", "oss", "foss"),
+        matched=False,
     ),
     InterestDef(
         "web-development",
@@ -645,6 +647,8 @@ def _dependency_indexes() -> tuple[dict[tuple[str, str], str], list[tuple[str, s
 
 
 DEPENDENCY_INDEX, DEPENDENCY_PREFIXES = _dependency_indexes()
+
+UNMATCHED_INTERESTS = frozenset(i.slug for i in INTERESTS if not i.matched)
 
 INTEREST_TOPIC_INDEX: dict[str, str] = {}
 for _interest in INTERESTS:

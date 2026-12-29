@@ -354,6 +354,7 @@ EVIDENCE_WEIGHTS: dict[str, float] = env_mapping(
         "commit": 0.80,
         "pull_request": 0.90,
         "repeated_contribution": 1.00,
+        "contributed_topic": 0.30,
     },
 )
 # Each further piece of evidence from the same source counts `decay` times the previous one.
@@ -368,10 +369,12 @@ INTEREST_EVIDENCE_WEIGHTS: dict[str, float] = env_mapping(
         "readme": 0.30,
         "repo_description": 0.40,
         "topic": 0.50,
-        "contribution": 0.60,
+        "contribution": 0.30,
     },
 )
 INTEREST_MIN_STRENGTH = env.float("INTEREST_MIN_STRENGTH", default=0.35)
+# What a skill the user wants to learn counts for in the ranking, unless they have shown it more.
+LEARNING_GOAL_CONFIDENCE = env.float("LEARNING_GOAL_CONFIDENCE", default=0.40)
 # Per signal: [intermediate_from, experienced_from]. Internal matching signal only.
 EXPERIENCE_THRESHOLDS: dict[str, list[float]] = env_mapping(
     "EXPERIENCE_THRESHOLDS",
@@ -413,6 +416,8 @@ GITHUB_MANIFEST_EXCLUDED_DIRS = env_list(
 )
 GITHUB_CONTRIB_MAX_PRS = env.int("GITHUB_CONTRIB_MAX_PRS", default=200)
 GITHUB_CONTRIB_MAX_REPOS = env.int("GITHUB_CONTRIB_MAX_REPOS", default=20)
+# Merged pull requests whose changed files one sync reads; later syncs read the rest.
+GITHUB_CONTRIB_MAX_FILE_READS = env.int("GITHUB_CONTRIB_MAX_FILE_READS", default=50)
 
 # --- Repository discovery (Phase 4) ---
 # Search requests per discovery run (one query in one star band), split across strategies by

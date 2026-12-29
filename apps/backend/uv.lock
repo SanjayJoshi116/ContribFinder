@@ -306,7 +306,7 @@ wheels = [
 
 [[package]]
 name = "contribfinder-backend"
-version = "0.12.84"
+version = "0.12.85"
 source = { virtual = "." }
 dependencies = [
     { name = "celery" },

@@ -21,10 +21,10 @@ from services.discovery.developer import owned_names
 from services.discovery.service import DiscoveryService
 from services.errors import PermanentJobError
 from services.profiling.analysis import ProfileAnalysisService, build_input
-from services.profiling.choice import NotOwnRepositories, leave_out
+from services.profiling.choice import NotChoosable, leave_out
 
 from .factories import UserFactory
-from .profile_data import add_repo, synced  # noqa: F401  (fixture)
+from .profile_data import add_repo
 from .test_discovery_service import new_job as discovery_job
 from .test_github_sync import mock_github, repo_json, run, running_sync_job
 
@@ -105,13 +105,6 @@ def test_the_choice_survives_a_sync(user: User) -> None:
 # --- storing and jobs ------------------------------------------------------------------------
 
 
-@pytest.fixture
-def analyzed(synced) -> User:
-    ProfileAnalysisService(synced).run()
-    user: User = synced
-    return user
-
-
 def test_a_change_starts_one_analysis_and_the_same_choice_none(analyzed: User) -> None:
     ids = [pk("r1"), pk("r2")]
     assert leave_out(analyzed, ids) == sorted(ids)
@@ -127,7 +120,7 @@ def test_foreign_contributed_fork_and_unknown_change_nothing(analyzed: User) -> 
     add_repo(analyzed, 9)
     Repository.objects.filter(name="r9").update(is_fork=True)
     for bad in (pk("r8"), pk("r3"), pk("r9"), 10**30, -1):
-        with pytest.raises(NotOwnRepositories):
+        with pytest.raises(NotChoosable):
             leave_out(analyzed, [pk("r1"), bad])
     assert (left_out(analyzed), analyses(analyzed)) == (set(), [])
 
@@ -280,9 +273,8 @@ def test_put_refuses_a_foreign_repository(signed_in_client: APIClient, analyzed:
     assert left_out(analyzed) == set()
 
 
-def test_put_needs_a_session_and_a_csrf_token(analyzed: User) -> None:
+def test_put_needs_a_session_and_a_csrf_token(analyzed: User, csrf_client: APIClient) -> None:
     assert put(APIClient()).status_code == 401
-    client = APIClient(enforce_csrf_checks=True)
-    client.force_login(analyzed)
-    assert put(client, pk("r1")).status_code == 403
+    csrf_client.force_login(analyzed)
+    assert put(csrf_client, pk("r1")).status_code == 403
     assert left_out(analyzed) == set()

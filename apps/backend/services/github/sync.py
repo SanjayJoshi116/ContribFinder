@@ -20,7 +20,7 @@ from functools import partial
 from typing import Any
 
 from django.conf import settings
-from django.db.models import F
+from django.db.models import F, QuerySet
 from django.utils import timezone
 
 from accounts.models import User
@@ -33,6 +33,7 @@ from repositories.models import (
 from repositories.queries import owned_by
 from services.job_guard import heartbeat, job_write, merge_metadata, save_progress
 from services.profiling.analysis import ProfileAnalysisService
+from services.profiling.file_languages import file_kind
 
 from .client import GitHubClient, GitHubRepo, GitHubUser, PullRequestRef, PushRef, parse_dt
 from .errors import (
@@ -41,6 +42,7 @@ from .errors import (
     GitHubError,
     GitHubForbidden,
     GitHubNotFound,
+    GitHubUnavailableForLegalReasons,
 )
 from .retry import Fail, decide_for_job
 from .storage import (
@@ -312,7 +314,8 @@ class GitHubSyncService:
         known = {link.repository_id: link for link in links.select_related("repository")}
         # Pull requests outside the plan are unknown, not gone, when a limit or a search
         # that timed out cut the list off.
-        cut_off = self.job.metadata["contrib_prs_truncated"] or self.job.metadata["contrib_capped"]
+        truncated = self.job.metadata["contrib_prs_truncated"]
+        cut_off = truncated or self.job.metadata["contrib_capped"]
         outside = [link for pk, link in known.items() if pk not in by_pk]
         kept, removed = _keep_or_remove(outside, done, skipped, cut_off=cut_off)
         removed += self._check_kept(client, kept, login)
@@ -321,15 +324,21 @@ class GitHubSyncService:
             links.filter(repository_id__in=removed).delete()
             if not cut_off:  # the search is complete: it found no pull request in these
                 links.filter(repository_id__in=[link.repository_id for link in kept]).update(
-                    merged_pr_count=0
+                    merged_pr_count=0, merged_pr_files={}
                 )
             for pk, item in by_pk.items():
                 pr_count, push_count = item["prs"], item["pushes"]
                 last = parse_dt(item["last"])
+                files: dict[str, list[str] | None] = {}
                 if stored := known.get(pk):
+                    files = stored.merged_pr_files
+                    # A plan from before the numbers were kept has none: nothing to compare.
+                    if not truncated and "numbers" in item:
+                        listed = {str(number) for number in item["numbers"]}
+                        files = {n: kinds for n, kinds in files.items() if n in listed}
                     # The larger count, never the sum: two syncs may see the same push.
                     push_count = max(push_count, stored.push_count or 0)
-                    if self.job.metadata["contrib_prs_truncated"]:
+                    if truncated:
                         pr_count = max(pr_count, stored.merged_pr_count or 0)
                     last = max(filter(None, (last, stored.last_contributed_at)), default=None)
                 UserRepository.objects.update_or_create(
@@ -340,9 +349,53 @@ class GitHubSyncService:
                         "merged_pr_count": pr_count,
                         "push_count": push_count,
                         "last_contributed_at": last,
+                        "merged_pr_files": files,
                     },
                 )
+        # Last, so a failure in it leaves every contribution stored.
+        self._read_changed_files(client, links, by_pk)
         return Step.DONE
+
+    def _read_changed_files(
+        self,
+        client: GitHubClient,
+        links: QuerySet[UserRepository],
+        by_pk: Mapping[int, Mapping[str, Any]],
+    ) -> None:
+        """Store which kinds of file each planned pull request changed: once per pull request,
+        newest first within a repository, at most ``GITHUB_CONTRIB_MAX_FILE_READS`` a sync. Not
+        for forks, which never count for the profile."""
+        read: int = self.job.metadata.get("contrib_files_read", 0)
+        planned = links.filter(repository_id__in=by_pk).select_related("repository")
+        by_repository = {link.repository_id: link for link in planned}
+        for pk, item in by_pk.items():
+            link = by_repository[pk]
+            if link.repository.is_fork:
+                continue
+            files: dict[str, list[str] | None] = link.merged_pr_files
+            for number in item.get("numbers", ()):
+                if str(number) in files:
+                    continue
+                if read >= settings.GITHUB_CONTRIB_MAX_FILE_READS:
+                    return
+                self._check_cancelled()
+                try:
+                    paths, incomplete = client.list_pull_request_files(
+                        link.repository.full_name, number
+                    )
+                except SKIPPABLE as exc:
+                    # Stays unread: the next sync asks again.
+                    blocked = isinstance(exc, GitHubForbidden | GitHubUnavailableForLegalReasons)
+                else:
+                    blocked = False
+                    kinds = sorted({kind for path in paths if (kind := file_kind(path))})
+                    files[str(number)] = None if incomplete else kinds
+                    with job_write(self.job):
+                        UserRepository.objects.filter(pk=link.pk).update(merged_pr_files=files)
+                read += 1
+                merge_metadata(self.job, {"contrib_files_read": read})
+                if blocked:
+                    break  # the project's others would be refused too
 
     def _check_kept(
         self, client: GitHubClient, kept: list[UserRepository], login: str
@@ -405,17 +458,20 @@ class GitHubSyncService:
         """Group contributions by repository, drop the user's own repositories, and keep the
         top ``GITHUB_CONTRIB_MAX_REPOS`` by merged PRs, then pushes. JSON-serializable."""
         owned = {name.lower() for name in owned_by(self.user).values_list("full_name", flat=True)}
-        events = [(pr.repo_full_name, "prs", pr.merged_at) for pr in prs]
-        events += [(push.repo_full_name, "pushes", push.created_at) for push in pushes]
+        events = [(pr.repo_full_name, "prs", pr.merged_at, pr.number) for pr in prs]
+        events += [(push.repo_full_name, "pushes", push.created_at, 0) for push in pushes]
         grouped: dict[str, dict[str, Any]] = {}
-        for full_name, kind, when in events:
+        for full_name, kind, when, number in events:
             key = full_name.lower()
             if key in owned or key.split("/", 1)[0] == login.lower():
                 continue
             entry = grouped.setdefault(
-                key, {"full_name": full_name, "prs": 0, "pushes": 0, "last": None}
+                key,
+                {"full_name": full_name, "prs": 0, "pushes": 0, "last": None, "numbers": []},
             )
             entry[kind] += 1
+            if number:  # in the search's order, most recently updated first
+                entry["numbers"].append(number)
             last = parse_dt(entry["last"])
             if when and (last is None or when > last):
                 entry["last"] = when.isoformat()
@@ -539,6 +595,8 @@ def _merge_by_repository(
             continue
         merged["prs"] += item["prs"]
         merged["pushes"] += item["pushes"]
+        if "numbers" in item:  # a new list: the plan itself stays as stored
+            merged["numbers"] = [*merged.get("numbers", ()), *item["numbers"]]
         last, other = parse_dt(merged["last"]), parse_dt(item["last"])
         if other is not None and (last is None or other > last):
             merged["last"] = item["last"]

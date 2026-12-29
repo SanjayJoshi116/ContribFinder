@@ -2,14 +2,14 @@
 
 Gap analysis from 2026-10-20 (v0.12.4), with later rounds added 2026-10-21 to 2026-10-27
 (v0.12.7–v0.12.35), 2026-11-03 (v0.12.54, v0.12.57)
-and 2026-12-25 to 2026-12-28 (v0.12.81–v0.12.84, §19 and the module ideas). Nothing here is planned yet: each idea needs an
+and 2026-12-25 to 2026-12-29 (v0.12.81–v0.12.85, §19 and the module ideas). Nothing here is planned yet: each idea needs an
 OpenSpec change before work starts. Ranking-visible items (marked †) must win on the selection benchmark and not regress on
 a fresh holdout. Since 2026-10-28 they no longer wait for K-1 (judging real developers is
 optional; `Bug_Backlog.md`).
 
 Layout: the priority table, the module list, then the open ideas by when they can ship, then what has shipped.
 "Can ship now" (no ranking change) runs in the priority table's order: discovery and
-repository data, GitHub, freshness and client, platform and tooling, then evaluation. "Ranking-visible"
+repository data, freshness and client, platform and tooling, then evaluation. "Ranking-visible"
 holds the ranking-visible ideas (including what is left of §11 and §12, whose measurement and
 cleanup shipped) and the follow-ups of §4, whose ideas have shipped. Shipped ideas are listed
 only in "Shipped"; §7, §8, §10, §13, §17 and §19 shipped whole, so they have no section above. Section numbers
@@ -23,22 +23,22 @@ Open ideas only, in suggested order within each cell. † = changes what users a
 
 | | Cheap | Expensive |
 |---|---|---|
-| **High value** | significance gate for ranking changes (§3); opportunity qualifiers† (§6) | content-based `not_code`† (§11, needs a judged sample); responsiveness signals† (§2); user intent / preferences† (§1); upstream dependencies† (§6); `similar_repo` from saves† (§6) |
+| **High value** | significance gate for ranking changes (§3); opportunity qualifiers† (§6) | content-based `not_code`† (§11, needs a judged sample); responsiveness signals† (§2); user intent / preferences† (§1, goals shipped); upstream dependencies† (§6); `similar_repo` from saves† (§6) |
 | **Lower value** | IDF weighting† (§1); per-owner diversity cap† (§1) | discovery-recall metric (§3); second judge / κ (§3); server page clamping (§14, API change); stored activity (§16, migration); periodic resync (§9, budget); GitHub budget load model (§5, `github_usage_report` has the numbers); starred repos† (§6, privacy disclosure) |
 
 Not ranked yet: acting on the discovery yield report† (§12, needs runs), intervals on the
 feedback-report shares (§4, needs traffic), dismiss reasons against grades (§4, needs real-developer grades),
 label bands† (§4), time decay on skill evidence† (§1), pooling bias (§3), accessibility and
-observability (§5), interface revamp (§18, owner request; design direction first), what is left of
-the `github` module ("GitHub").
+observability (§5), interface revamp (§18, owner request; design direction first).
 
 ## Modules
 
-Every module of the project, as of 2026-12-28 (v0.12.84).
+Every module of the project, as of 2026-12-29 (v0.12.85).
 The numbered sections (§) are grouped by topic. Ideas found by exploring one module are listed
 after the tables, as P1 to P3: P1 = a gap in what the app does or promises today, P2 = clear value
 for users or operation, P3 = a larger bet or a small extra. ✅ = explored, and its P1 and P2 ideas
-shipped (details at the end of "Shipped"). So far explored: `accounts` ✅, `github` ✅ and `jobs` ✅.
+shipped (details at the end of "Shipped"). So far explored: `accounts` ✅, `github` ✅,
+`jobs` ✅ and `developers` ✅.
 
 **Backend apps** (`apps/backend/`)
 
@@ -47,7 +47,7 @@ shipped (details at the end of "Shipped"). So far explored: `accounts` ✅, `git
 | `accounts` ✅ | users, sign-in and session, audit events, data deletion endpoints |
 | `github` ✅ | GitHub account and profile, sync task |
 | `jobs` ✅ | tracked background jobs, sync status, data versions, job recovery |
-| `developers` | developer profile, skills, interests and their evidence |
+| `developers` ✅ | developer profile, skills, interests and their evidence |
 | `repositories` | shared repository data, candidate pool, discovery |
 | `issues` | shared issues and their analysis, recommended issues |
 | `recommendations` | scoring configurations, recommendations and reasons, keyword search |
@@ -112,44 +112,6 @@ Round 6 (2026-10-22), from the `performance-cleanup` review and `/simplify` pass
   v0.12.65 every reader computes the label when it reads (`features.current_activity`, SQL form
   `repositories.queries.with_current_activity`; `Bug_Backlog.md` MAT-1, CR5-2): store the counts
   and the capture time, never a label, and keep the parity test.
-
-## GitHub
-
-What is left of the `github` module, whose first P1 and P2 ideas shipped in v0.12.83 (see
-"Shipped"). Reviewed against the code on 2026-12-28: "Contribution history" was replaced by the two
-smaller ideas, shipped in v0.12.84 (why: "Module `github`"). † = changes what users are recommended. The benchmark
-cannot judge that one: it starts from finished skills, so profiles of a few real accounts are
-compared before and after by a person.
-
-Measured on 2026-12-27 (`github_usage_report`, one real account, nothing cached): a sync of 14
-repositories sent 52 requests in 40 s, the discovery after it 206 in 89 s for 39 repositories. That
-is 258 of the 5,000 requests an hour, with no rate limit. A second refresh four minutes later sent 24
-(22 of them answered 304, which cost no quota) in 13 s, and 20 searches in 39 s. Two ideas were
-dropped for that reason:
-
-- waiting for the hourly limit instead of failing: one user does not get near it;
-- skipping languages that did not change: it would save no quota, only a few seconds of background
-  work (14 of the 24 requests), and needs its own mark on the repository.
-
-Still open:
-
-- **P3: Look at what a pull request touched†.** A merged pull request counts for every language with
-  a share of 10% or more in the project, and for its topics: a documentation fix in a Rust project
-  becomes Rust evidence with a weight of 0.9, and three of them add the highest weight (1.0). In the
-  one real profile stored (2026-12-28) 16 of 111 pieces of evidence come this way, from 9 pull
-  requests in 2 projects.
-  - Feasible: `GET /repos/{owner}/{repo}/pulls/{number}/files` lists the file names. One request per
-    pull request (100 files a page), needed only once, since a merged pull request does not change.
-  - Needs: the pull request number (the search returns it, the sync drops it), a table with a row
-    per pull request, a map from file extensions to languages, deletion with the GitHub data and a
-    line on the privacy page. File names say nothing about topics and frameworks, and pushes keep
-    today's rule.
-  - Measured on 2026-12-28 with `pull_request_language_report` (v0.12.84) on 8 public accounts, 743
-    pull requests: 101 of 249 pairs of project and language (41%) were touched by none of the pull
-    requests read, and 233 pull requests (31%) touched none of the languages they count for. The limit
-    set before was 10%, so the correction is worth its own change. Limits of the number: all 8 are busy
-    maintainers, who send many configuration fixes, and only their latest 100 pull requests were read.
-    The five accounts with 30 pairs or more were all above the limit (18% to 64%).
 
 ## Freshness and client
 
@@ -492,8 +454,10 @@ Round 5 (2026-10-21), from the `dev-scripts-checks` review and cleanup pass.
   filling the top 10. Add a per-owner cap or MMR-style re-ranking as a separate stage after
   ranking (invariant §3.4).
 - **Use stated preferences / user intent.** `preferred_project_size` and
-  `preferred_issue_difficulty` are never read by any service. Users can't say "learn Rust" vs
-  "stay in my stack". This doubles as the cold-start answer for users with few public repos.
+  `preferred_issue_difficulty` are never read by any service. "I want to learn Rust" shipped in
+  v0.12.85 (learning goals). Left: skills the user says they already use ("You told us", never mixed
+  with observed ones), which is the cold-start answer for users with few public repos, and suggesting
+  a goal from README lines such as "currently learning Rust", which count as knowing Rust today.
 
 ### 2. Contribution-success signals
 
@@ -577,6 +541,14 @@ Newest first.
 
 | Idea | § | Shipped in |
 |---|---|---|
+| Learning goals | `developers` | v0.12.85 (up to three; stated skills stay open, §1; strength 0.40 not yet judged on a real discovery) |
+| Hide a skill or interest; leave out contributed projects | `developers` | v0.12.85 (undo for both) |
+| Interests that say something† | `developers` | v0.12.85 ("Open source" never matched; contribution weight 0.30; NDCG@10 0.9654 to 0.9661) |
+| Own languages and frameworks as filters, link from a skill | `developers` | v0.12.85 (interface only) |
+| Summary from well-evidenced skills, "last seen", experience level on the privacy page | `developers` | v0.12.85 (unused fields deleted) |
+| HTTPX, aiohttp and Model Context Protocol in the catalog† | `developers` | v0.12.85 (the benchmark has no project with them; released by the owner's decision) |
+| Topics of contributed projects as topics† | `github` | v0.12.85 (weight 0.30, compared on one real profile) |
+| Languages a pull request touched† | `github` | v0.12.85 (kinds of file only; 9 pull requests read once in a real sync, no confidence of that profile moved) |
 | Why a job waits and until when; "Waiting to start"; one list of failure hooks | `jobs` | v0.12.84 (checked with a stopped worker) |
 | User jobs before repository refreshes | `jobs` | v0.12.84 (priority; order checked on a real Redis) |
 | Progress inside a step | `jobs` | v0.12.84 (counts only) |
@@ -673,6 +645,45 @@ Considered and left out:
   - recent account activity, a deletion receipt and a notice when the privacy page changes: nobody
     asked, and each adds an endpoint, a stored version or a screen to maintain.
 
+## Module `developers` ✅ (v0.12.85)
+
+Explored and reviewed 2026-12-29 from the code (`services/profiling/`, the profile page), the specs
+(`developer-profile`, `skill-detection`, `interest-detection`), the backlog and the local database (one
+profile, 39 candidates, 1,252 stored projects). Of 17 ideas 8 were left, some of them merged; all
+shipped as seven changes (the `developers` rows above), except stated skills (§1). The benchmark cannot
+judge changes of the evidence, because it starts from finished skills: those were compared on the one
+real profile.
+
+Considered and left out:
+
+- removed in the review of 2026-12-29:
+  - noticing outdated profiles: `reanalyze_profiles` renews every profile without asking GitHub for the
+    analysis, and every sync does it too. It is a step after a release, not a feature. Reconsider with
+    many users;
+  - what changed since the last refresh: skills rarely change between two refreshes, and since v0.12.84
+    new recommendations are marked "New" and the page says when results are ready;
+  - interests that skills imply: in the real profile it would add none, and Docker or AWS in a project
+    does not show an interest in DevOps or cloud;
+  - a text to introduce oneself in a first comment: maintainers get many such copied comments, and one
+    more template would hurt the user's chances rather than help;
+  - what your matches ask for: in the 39 candidates the most common missing skill is Shell (21), then
+    Pydantic (6), and nothing else is in more than 4. The candidates are found through the user's own
+    skills, so they cannot show what is missing;
+  - neighbouring skills (Django and Flask): no candidate has only unknown frameworks, for the same
+    reason. It would first need searches for the neighbours; learning goals do that by the user's choice;
+  - reading "learning" in the README as an idea of its own: now part of the learning goals;
+- a history of all past profiles: each version is more personal data to keep, without a use;
+- a public profile page or badge: it turns a private matching aid into a claim of skill, which the product
+  avoids (evidence, not expertise);
+- showing the experience level: decided against in the specification;
+- counting several signs from one repository as one: only Celery in the real profile would move, from 0.78
+  to 0.64;
+- languages with very little code: 7 of 37 language entries are under 2 KB, and none of them passes the
+  10% rule, so none is evidence;
+- detecting skills with a language model: future scope (Phase 6);
+- already listed elsewhere: time decay and rare skills (§1), periodic resync (§9), starred repositories
+  (§6), the layout of the profile page (§18).
+
 ## Module `jobs` ✅ (v0.12.84)
 
 Explored and reviewed 2026-12-28 from the code (backend app, `services/jobs.py`,
@@ -710,11 +721,22 @@ Considered and left out:
   - about how long it takes: already in §18 (onboarding); a fixed sentence does it;
   - pausing all jobs together when GitHub is down: only with many users at once.
 
-## Module `github` ✅ (v0.12.83)
+## Module `github` ✅ (v0.12.83 to v0.12.85)
 
 Explored and reviewed 2026-12-26 from the code (backend app, `services/github/`), the
 `github-data-sync` spec, the backlog and GitHub's current API documentation. The shipped ideas are
-the `github` rows above; one stays open ("GitHub").
+the `github` rows above; the last two, on contributed topics and on the files of pull requests, were
+added in the review of 2026-12-29 and shipped in v0.12.85.
+
+Measured on 2026-12-27 (`github_usage_report`, one real account, nothing cached): a sync of 14
+repositories sent 52 requests in 40 s, the discovery after it 206 in 89 s for 39 repositories. That
+is 258 of the 5,000 requests an hour, with no rate limit. A second refresh four minutes later sent 24
+(22 of them answered 304, which cost no quota) in 13 s, and 20 searches in 39 s. Two ideas were
+dropped for that reason:
+
+- waiting for the hourly limit instead of failing: one user does not get near it;
+- skipping languages that did not change: it would save no quota, only a few seconds of background
+  work (14 of the 24 requests), and needs its own mark on the repository.
 
 Considered and left out:
 

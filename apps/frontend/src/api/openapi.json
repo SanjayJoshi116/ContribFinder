@@ -775,6 +775,134 @@
         }
       }
     },
+    "/api/v1/profile/contributions": {
+      "get": {
+        "operationId": "profile_contributions",
+        "description": "Projects the user contributed to, the most recent contribution first. Stored data only.\nContributions to forks never count for the profile and are not listed.",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "A page number within the paginated result set.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "required": false,
+            "in": "query",
+            "description": "Number of results to return per page.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "tags": ["profile"],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedContributionList"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/v1/profile/contributions/excluded": {
+      "put": {
+        "operationId": "profile_contributions_exclude",
+        "description": "Replace the set of contributed projects left out of the profile. A changed set starts\nan analysis of the stored data in the background.",
+        "tags": ["profile"],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExcludedRepositoriesRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/ExcludedRepositoriesRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ExcludedRepositoriesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExcludedRepositories"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
     "/api/v1/profile/github": {
       "get": {
         "operationId": "profile_github",
@@ -844,6 +972,174 @@
             "description": ""
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/v1/profile/goals": {
+      "put": {
+        "operationId": "profile_goals",
+        "description": "Replace the skills the user wants to learn. A changed list starts a search for\nprojects in the background.",
+        "tags": ["profile"],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningGoalsRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningGoalsRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningGoalsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningGoals"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/v1/profile/hidden": {
+      "put": {
+        "operationId": "profile_hidden",
+        "description": "Replace the set of skills and interests hidden from the profile. A changed set starts\nan analysis of the stored data in the background.",
+        "tags": ["profile"],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HiddenEntriesRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/HiddenEntriesRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/HiddenEntriesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HiddenEntries"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1203,6 +1499,7 @@
               "type": "string",
               "enum": [
                 "actix",
+                "aiohttp",
                 "airflow",
                 "angular",
                 "ansible",
@@ -1267,6 +1564,7 @@
                 "heroku",
                 "hibernate",
                 "html",
+                "httpx",
                 "hugging-face",
                 "java",
                 "javascript",
@@ -1287,6 +1585,7 @@
                 "mariadb",
                 "matlab",
                 "matplotlib",
+                "mcp",
                 "mongodb",
                 "mongoose",
                 "mysql",
@@ -1374,7 +1673,7 @@
                 "zig"
               ]
             },
-            "description": "Catalog skill slug the repository uses, e.g. django or react.\n\n* `actix` - actix\n* `airflow` - airflow\n* `angular` - angular\n* `ansible` - ansible\n* `assembly` - assembly\n* `astro` - astro\n* `aws` - aws\n* `axum` - axum\n* `azure` - azure\n* `bigquery` - bigquery\n* `bootstrap` - bootstrap\n* `bun` - bun\n* `c` - c\n* `cassandra` - cassandra\n* `celery` - celery\n* `clickhouse` - clickhouse\n* `clojure` - clojure\n* `cloudflare` - cloudflare\n* `cpp` - cpp\n* `crystal` - crystal\n* `csharp` - csharp\n* `css` - css\n* `cuda` - cuda\n* `cypress` - cypress\n* `d3` - d3\n* `dart` - dart\n* `dbt` - dbt\n* `deno` - deno\n* `digitalocean` - digitalocean\n* `django` - django\n* `django-rest-framework` - django-rest-framework\n* `docker` - docker\n* `dotnet` - dotnet\n* `dynamodb` - dynamodb\n* `elasticsearch` - elasticsearch\n* `electron` - electron\n* `elixir` - elixir\n* `elm` - elm\n* `erlang` - erlang\n* `eslint` - eslint\n* `express` - express\n* `fastapi` - fastapi\n* `figma` - figma\n* `firebase` - firebase\n* `flask` - flask\n* `flutter` - flutter\n* `fortran` - fortran\n* `fsharp` - fsharp\n* `gcp` - gcp\n* `gdscript` - gdscript\n* `gin` - gin\n* `git` - git\n* `github-actions` - github-actions\n* `gitlab-ci` - gitlab-ci\n* `go` - go\n* `godot` - godot\n* `grafana` - grafana\n* `graphql` - graphql\n* `groovy` - groovy\n* `grpc` - grpc\n* `haskell` - haskell\n* `helm` - helm\n* `heroku` - heroku\n* `hibernate` - hibernate\n* `html` - html\n* `hugging-face` - hugging-face\n* `java` - java\n* `javascript` - javascript\n* `jenkins` - jenkins\n* `jest` - jest\n* `jquery` - jquery\n* `julia` - julia\n* `junit` - junit\n* `jupyter` - jupyter\n* `kafka` - kafka\n* `keras` - keras\n* `kotlin` - kotlin\n* `kubernetes` - kubernetes\n* `langchain` - langchain\n* `laravel` - laravel\n* `linux` - linux\n* `lua` - lua\n* `mariadb` - mariadb\n* `matlab` - matlab\n* `matplotlib` - matplotlib\n* `mongodb` - mongodb\n* `mongoose` - mongoose\n* `mysql` - mysql\n* `neo4j` - neo4j\n* `nestjs` - nestjs\n* `netlify` - netlify\n* `nextjs` - nextjs\n* `nginx` - nginx\n* `nim` - nim\n* `nix` - nix\n* `nodejs` - nodejs\n* `numpy` - numpy\n* `nuxt` - nuxt\n* `objective-c` - objective-c\n* `ocaml` - ocaml\n* `openai-sdk` - openai-sdk\n* `openapi` - openapi\n* `opencv` - opencv\n* `pandas` - pandas\n* `perl` - perl\n* `phoenix` - phoenix\n* `php` - php\n* `playwright` - playwright\n* `polars` - polars\n* `postgresql` - postgresql\n* `postman` - postman\n* `powershell` - powershell\n* `prisma` - prisma\n* `prometheus` - prometheus\n* `pulumi` - pulumi\n* `pydantic` - pydantic\n* `pytest` - pytest\n* `python` - python\n* `pytorch` - pytorch\n* `qt` - qt\n* `r` - r\n* `rabbitmq` - rabbitmq\n* `rails` - rails\n* `react` - react\n* `react-native` - react-native\n* `redis` - redis\n* `redux` - redux\n* `ruby` - ruby\n* `rust` - rust\n* `sass` - sass\n* `scala` - scala\n* `scikit-learn` - scikit-learn\n* `scipy` - scipy\n* `selenium` - selenium\n* `serde` - serde\n* `shell` - shell\n* `snowflake` - snowflake\n* `socketio` - socketio\n* `solidity` - solidity\n* `spark` - spark\n* `spring` - spring\n* `sql` - sql\n* `sql-server` - sql-server\n* `sqlalchemy` - sqlalchemy\n* `sqlite` - sqlite\n* `storybook` - storybook\n* `streamlit` - streamlit\n* `supabase` - supabase\n* `svelte` - svelte\n* `swift` - swift\n* `swiftui` - swiftui\n* `symfony` - symfony\n* `tailwindcss` - tailwindcss\n* `tauri` - tauri\n* `tensorflow` - tensorflow\n* `terraform` - terraform\n* `threejs` - threejs\n* `tokio` - tokio\n* `typescript` - typescript\n* `unity` - unity\n* `unreal-engine` - unreal-engine\n* `vercel` - vercel\n* `vim` - vim\n* `vite` - vite\n* `vitest` - vitest\n* `vue` - vue\n* `webassembly` - webassembly\n* `webpack` - webpack\n* `xgboost` - xgboost\n* `zig` - zig"
+            "description": "Catalog skill slug the repository uses, e.g. django or react.\n\n* `actix` - actix\n* `aiohttp` - aiohttp\n* `airflow` - airflow\n* `angular` - angular\n* `ansible` - ansible\n* `assembly` - assembly\n* `astro` - astro\n* `aws` - aws\n* `axum` - axum\n* `azure` - azure\n* `bigquery` - bigquery\n* `bootstrap` - bootstrap\n* `bun` - bun\n* `c` - c\n* `cassandra` - cassandra\n* `celery` - celery\n* `clickhouse` - clickhouse\n* `clojure` - clojure\n* `cloudflare` - cloudflare\n* `cpp` - cpp\n* `crystal` - crystal\n* `csharp` - csharp\n* `css` - css\n* `cuda` - cuda\n* `cypress` - cypress\n* `d3` - d3\n* `dart` - dart\n* `dbt` - dbt\n* `deno` - deno\n* `digitalocean` - digitalocean\n* `django` - django\n* `django-rest-framework` - django-rest-framework\n* `docker` - docker\n* `dotnet` - dotnet\n* `dynamodb` - dynamodb\n* `elasticsearch` - elasticsearch\n* `electron` - electron\n* `elixir` - elixir\n* `elm` - elm\n* `erlang` - erlang\n* `eslint` - eslint\n* `express` - express\n* `fastapi` - fastapi\n* `figma` - figma\n* `firebase` - firebase\n* `flask` - flask\n* `flutter` - flutter\n* `fortran` - fortran\n* `fsharp` - fsharp\n* `gcp` - gcp\n* `gdscript` - gdscript\n* `gin` - gin\n* `git` - git\n* `github-actions` - github-actions\n* `gitlab-ci` - gitlab-ci\n* `go` - go\n* `godot` - godot\n* `grafana` - grafana\n* `graphql` - graphql\n* `groovy` - groovy\n* `grpc` - grpc\n* `haskell` - haskell\n* `helm` - helm\n* `heroku` - heroku\n* `hibernate` - hibernate\n* `html` - html\n* `httpx` - httpx\n* `hugging-face` - hugging-face\n* `java` - java\n* `javascript` - javascript\n* `jenkins` - jenkins\n* `jest` - jest\n* `jquery` - jquery\n* `julia` - julia\n* `junit` - junit\n* `jupyter` - jupyter\n* `kafka` - kafka\n* `keras` - keras\n* `kotlin` - kotlin\n* `kubernetes` - kubernetes\n* `langchain` - langchain\n* `laravel` - laravel\n* `linux` - linux\n* `lua` - lua\n* `mariadb` - mariadb\n* `matlab` - matlab\n* `matplotlib` - matplotlib\n* `mcp` - mcp\n* `mongodb` - mongodb\n* `mongoose` - mongoose\n* `mysql` - mysql\n* `neo4j` - neo4j\n* `nestjs` - nestjs\n* `netlify` - netlify\n* `nextjs` - nextjs\n* `nginx` - nginx\n* `nim` - nim\n* `nix` - nix\n* `nodejs` - nodejs\n* `numpy` - numpy\n* `nuxt` - nuxt\n* `objective-c` - objective-c\n* `ocaml` - ocaml\n* `openai-sdk` - openai-sdk\n* `openapi` - openapi\n* `opencv` - opencv\n* `pandas` - pandas\n* `perl` - perl\n* `phoenix` - phoenix\n* `php` - php\n* `playwright` - playwright\n* `polars` - polars\n* `postgresql` - postgresql\n* `postman` - postman\n* `powershell` - powershell\n* `prisma` - prisma\n* `prometheus` - prometheus\n* `pulumi` - pulumi\n* `pydantic` - pydantic\n* `pytest` - pytest\n* `python` - python\n* `pytorch` - pytorch\n* `qt` - qt\n* `r` - r\n* `rabbitmq` - rabbitmq\n* `rails` - rails\n* `react` - react\n* `react-native` - react-native\n* `redis` - redis\n* `redux` - redux\n* `ruby` - ruby\n* `rust` - rust\n* `sass` - sass\n* `scala` - scala\n* `scikit-learn` - scikit-learn\n* `scipy` - scipy\n* `selenium` - selenium\n* `serde` - serde\n* `shell` - shell\n* `snowflake` - snowflake\n* `socketio` - socketio\n* `solidity` - solidity\n* `spark` - spark\n* `spring` - spring\n* `sql` - sql\n* `sql-server` - sql-server\n* `sqlalchemy` - sqlalchemy\n* `sqlite` - sqlite\n* `storybook` - storybook\n* `streamlit` - streamlit\n* `supabase` - supabase\n* `svelte` - svelte\n* `swift` - swift\n* `swiftui` - swiftui\n* `symfony` - symfony\n* `tailwindcss` - tailwindcss\n* `tauri` - tauri\n* `tensorflow` - tensorflow\n* `terraform` - terraform\n* `threejs` - threejs\n* `tokio` - tokio\n* `typescript` - typescript\n* `unity` - unity\n* `unreal-engine` - unreal-engine\n* `vercel` - vercel\n* `vim` - vim\n* `vite` - vite\n* `vitest` - vitest\n* `vue` - vue\n* `webassembly` - webassembly\n* `webpack` - webpack\n* `xgboost` - xgboost\n* `zig` - zig"
           },
           {
             "in": "query",
@@ -2026,6 +2325,43 @@
         }
       }
     },
+    "/api/v1/skills": {
+      "get": {
+        "operationId": "skill_catalog",
+        "description": "Every skill of the catalog by name, in one answer: a fixed list from the code.",
+        "tags": ["skills"],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Skill"
+                  }
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
     "/api/v1/sync/status": {
       "get": {
         "operationId": "sync_status",
@@ -2262,10 +2598,74 @@
           "topics"
         ]
       },
+      "CatalogEntry": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": ["name", "slug"]
+      },
       "CategoryEnum": {
         "enum": ["language", "framework", "library", "database", "cloud", "devops", "tool"],
         "type": "string",
         "description": "* `language` - Language\n* `framework` - Framework\n* `library` - Library\n* `database` - Database\n* `cloud` - Cloud\n* `devops` - Devops\n* `tool` - Tool"
+      },
+      "Contribution": {
+        "type": "object",
+        "description": "A project the user contributed to. ``id`` is the repository's.",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "full_name": {
+            "type": "string",
+            "readOnly": true
+          },
+          "html_url": {
+            "type": "string",
+            "readOnly": true
+          },
+          "description": {
+            "type": "string",
+            "readOnly": true
+          },
+          "merged_pr_count": {
+            "type": "integer",
+            "readOnly": true,
+            "nullable": true
+          },
+          "push_count": {
+            "type": "integer",
+            "readOnly": true,
+            "nullable": true
+          },
+          "last_contributed_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "nullable": true
+          },
+          "counts_for_profile": {
+            "type": "boolean",
+            "readOnly": true
+          }
+        },
+        "required": [
+          "counts_for_profile",
+          "description",
+          "full_name",
+          "html_url",
+          "id",
+          "last_contributed_at",
+          "merged_pr_count",
+          "push_count"
+        ]
       },
       "ContributionTypeEnum": {
         "enum": [
@@ -2376,12 +2776,36 @@
           "interest_count": {
             "type": "integer",
             "readOnly": true
+          },
+          "hidden_skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntry"
+            },
+            "readOnly": true
+          },
+          "hidden_interests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntry"
+            },
+            "readOnly": true
+          },
+          "learning_goals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntry"
+            },
+            "readOnly": true
           }
         },
         "required": [
           "analyzed_at",
+          "hidden_interests",
+          "hidden_skills",
           "interest_count",
           "languages",
+          "learning_goals",
           "preferred_issue_difficulty",
           "preferred_project_size",
           "skill_count",
@@ -2636,7 +3060,7 @@
       },
       "ExcludedRepositories": {
         "type": "object",
-        "description": "The complete set of own repositories left out of the profile.",
+        "description": "The complete set of own repositories, or of contributed projects, left out of the profile.",
         "properties": {
           "repository_ids": {
             "type": "array",
@@ -2649,7 +3073,7 @@
       },
       "ExcludedRepositoriesRequest": {
         "type": "object",
-        "description": "The complete set of own repositories left out of the profile.",
+        "description": "The complete set of own repositories, or of contributed projects, left out of the profile.",
         "properties": {
           "repository_ids": {
             "type": "array",
@@ -2759,6 +3183,46 @@
         "enum": ["ok", "degraded"],
         "type": "string",
         "description": "* `ok` - ok\n* `degraded` - degraded"
+      },
+      "HiddenEntries": {
+        "type": "object",
+        "description": "The complete set of skills and interests hidden from the profile, as catalog slugs.",
+        "properties": {
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "interests": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["interests", "skills"]
+      },
+      "HiddenEntriesRequest": {
+        "type": "object",
+        "description": "The complete set of skills and interests hidden from the profile, as catalog slugs.",
+        "properties": {
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "interests": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": ["interests", "skills"]
       },
       "Interest": {
         "type": "object",
@@ -3161,6 +3625,35 @@
         },
         "required": ["language", "share"]
       },
+      "LearningGoals": {
+        "type": "object",
+        "description": "The complete list of skills the user wants to learn, as catalog slugs.",
+        "properties": {
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3
+          }
+        },
+        "required": ["skills"]
+      },
+      "LearningGoalsRequest": {
+        "type": "object",
+        "description": "The complete list of skills the user wants to learn, as catalog slugs.",
+        "properties": {
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "maxItems": 3
+          }
+        },
+        "required": ["skills"]
+      },
       "LifecycleEnum": {
         "enum": [
           "discovered",
@@ -3249,6 +3742,34 @@
           "issue_templates",
           "pull_request_template"
         ]
+      },
+      "PaginatedContributionList": {
+        "type": "object",
+        "required": ["count", "results"],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "example": 123
+          },
+          "next": {
+            "type": "string",
+            "nullable": true,
+            "format": "uri",
+            "example": "http://api.example.org/accounts/?page=4"
+          },
+          "previous": {
+            "type": "string",
+            "nullable": true,
+            "format": "uri",
+            "example": "http://api.example.org/accounts/?page=2"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Contribution"
+            }
+          }
+        }
       },
       "PaginatedDeveloperInterestList": {
         "type": "object",
@@ -4292,10 +4813,11 @@
           "dependency",
           "commit",
           "pull_request",
-          "repeated_contribution"
+          "repeated_contribution",
+          "contributed_topic"
         ],
         "type": "string",
-        "description": "* `readme` - Readme\n* `language` - Language\n* `topic` - Topic\n* `dependency` - Dependency\n* `commit` - Commit\n* `pull_request` - Pull Request\n* `repeated_contribution` - Repeated Contribution"
+        "description": "* `readme` - Readme\n* `language` - Language\n* `topic` - Topic\n* `dependency` - Dependency\n* `commit` - Commit\n* `pull_request` - Pull Request\n* `repeated_contribution` - Repeated Contribution\n* `contributed_topic` - Contributed Topic"
       },
       "SyncCoverage": {
         "type": "object",

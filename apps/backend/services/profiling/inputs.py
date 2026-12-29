@@ -39,6 +39,10 @@ class ContributionInput:
     merged_pr_count: int = 0
     push_count: int = 0
     last_contributed_at: datetime | None = None
+    # Kinds of file per merged pull request, only of those whose files are completely known.
+    changed_files: tuple[tuple[str, ...], ...] = ()
+    # Read, but GitHub's list was incomplete. The count above can miss some after a cut-off search.
+    unknown_files: int = 0
 
     @property
     def observed_at(self) -> datetime | None:
@@ -55,6 +59,9 @@ class ProfileInput:
     account_created_at: datetime | None = None
     owned: tuple[RepoInput, ...] = ()
     contributions: tuple[ContributionInput, ...] = ()
+    # Catalog slugs the user hid: never part of the result.
+    hidden_skills: frozenset[str] = frozenset()
+    hidden_interests: frozenset[str] = frozenset()
 
     @property
     def own_work(self) -> tuple[RepoInput, ...]:

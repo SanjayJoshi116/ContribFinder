@@ -12,7 +12,7 @@ from core.backoff import Backoff
 from github.models import GitHubAccount
 
 from .factories import GitHubAccountFactory
-from .profile_data import synced  # noqa: F401  (shared fixture)
+from .profile_data import analyzed, synced  # noqa: F401  (shared fixtures)
 
 
 @pytest.fixture(autouse=True)

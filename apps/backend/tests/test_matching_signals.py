@@ -198,3 +198,42 @@ def test_matching_key_lists_match_configuration_validation() -> None:
     assert {key for key, _ in signals.OPENNESS_FLAGS} == set(config.OPENNESS_KEYS)
     assert set(ActivityLabel.values) == set(config.ACTIVITY_KEYS)
     assert {DEPENDENCY_SOURCE, TOPIC_SOURCE} == set(config.TECH_SOURCE_KEYS)
+
+
+def test_open_source_is_not_a_shared_interest() -> None:
+    d = dev(interests={"open-source": ("Open source", 0.7), "security": ("Security", 0.5)})
+    both = repo(topics=("open-source", "security"), description="An open source scanner")
+    assert signals.interest_match(repo(topics=("hacktoberfest",)), d) == signals.ZERO
+    signal = signals.interest_match(both, d)
+    assert signal.value == 0.5
+    assert [item["slug"] for item in signal.evidence] == ["security"]
+
+
+RUST_REPO = repo(languages=(("Rust", 1000),), topics=("django",))
+
+
+def test_a_goal_counts_like_a_weak_skill() -> None:
+    learner = replace(PY_DEV, goals={"rust": 0.4, "django": 0.4})
+    t = techs(RUST_REPO)
+    assert signals.language_match(t, PY_DEV) == signals.ZERO
+    language = signals.language_match(t, learner)
+    assert (language.value, language.evidence[0]["goal"]) == (0.4, True)
+    python = repo(languages=(("Python", 1000),))
+    assert signals.language_match(techs(python), learner).value > language.value
+    # Django is shown more strongly than the goal counts.
+    framework = signals.framework_match(t, learner)
+    assert framework == signals.framework_match(t, PY_DEV)
+    assert "goal" not in framework.evidence[0]
+    assert learner.confidence("rust") == 0.0  # issues and marks: only what is shown
+
+
+def test_a_framework_goal_without_evidence() -> None:
+    signal = signals.framework_match(techs(RUST_REPO), replace(dev(), goals={"django": 0.4}))
+    assert signal.value == 0.4
+    assert signal.evidence[0] == {
+        "slug": "django",
+        "name": "Django",
+        "confidence": 0.4,
+        "repo_count": 0,
+        "goal": True,
+    }

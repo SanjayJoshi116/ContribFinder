@@ -683,3 +683,68 @@ describe('choosing repositories', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 })
+
+describe('choosing contributed projects', () => {
+  const PATH = '/api/v1/profile/contributions/excluded'
+  const PROJECT = {
+    id: 31,
+    full_name: 'acme/tool',
+    html_url: 'https://github.com/acme/tool',
+    description: 'A tool',
+    merged_pr_count: 2,
+    push_count: 1,
+    last_contributed_at: '2026-08-01T00:00:00Z',
+    counts_for_profile: true,
+  }
+  const LIST = {
+    'GET /api/v1/profile/contributions?page_size=100': () =>
+      page([PROJECT, { ...PROJECT, id: 32, full_name: 'acme/old', push_count: 0 }]),
+  }
+  const choose = async () =>
+    userEvent.click(await screen.findByRole('button', { name: 'Choose contributed projects' }))
+
+  it('lists them with their contributions and saves the set', async () => {
+    const fetchMock = mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      ...LIST,
+      [`PUT ${PATH}`]: () => json({ repository_ids: [31] }),
+    })
+    renderRoute('/app')
+    const list = await screen.findByRole('list', { name: 'Contributed projects' })
+    expect(within(list).getByText('2 merged pull requests · 1 push')).toBeInTheDocument()
+    expect(within(list).getByText('2 merged pull requests')).toBeInTheDocument()
+
+    await choose()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Count acme/tool for my profile' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('button', { name: 'Choose contributed projects' })).toHaveFocus()
+    expect(within(list).getAllByText('left out of your profile')).toHaveLength(1)
+    const [put] = callsTo(fetchMock, 'PUT', PATH)
+    expect(JSON.parse(String(put![1]!.body))).toEqual({ repository_ids: [31] })
+  })
+
+  it('keeps the draft when saving fails', async () => {
+    mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      ...LIST,
+      [`PUT ${PATH}`]: () => json({ error: { code: 'error', message: 'No.' } }, 500),
+    })
+    renderRoute('/app')
+    await choose()
+    const box = screen.getByRole('checkbox', { name: 'Count acme/tool for my profile' })
+    await userEvent.click(box)
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText(/could not save your choice/i)).toBeInTheDocument()
+    expect(box).not.toBeChecked()
+  })
+
+  it('has no section without contributions', async () => {
+    mockFetch({ ...ME_ROUTE, ...SYNCED_USER })
+    renderRoute('/app')
+    await screen.findByRole('button', { name: 'Choose repositories' })
+    expect(screen.queryByText(/projects you contributed to/i)).not.toBeInTheDocument()
+  })
+})

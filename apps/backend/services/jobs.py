@@ -478,12 +478,12 @@ def start_profile_analysis(user: User) -> tuple[SyncJob, bool]:
     return _start_job(user, ANALYSIS)
 
 
-# Sync metadata: the user changed which repositories count before this sync analyzed them.
+# Sync metadata: the user changed what counts for the profile before this sync analyzed them.
 CHOICE_WAITING = "choice_waiting"
 
 
 def analyze_new_choice(user: User, active: list[SyncJob]) -> None:
-    """Apply a changed choice of repositories to the profile. ``active``: the user's active jobs,
+    """Apply a changed choice of what counts for the profile. ``active``: the user's active jobs,
     locked by the caller. A sync that has yet to analyze reads the choice itself, and so does the
     first analysis of a user without a profile."""
     for job in active:
@@ -508,10 +508,6 @@ def analyze_waiting_choice(job: SyncJob) -> None:
         _reanalyze(job.user)
 
 
-# What a job type owes when it is FAILED for good, whether its task ended it or its worker died.
-ON_FAILED: dict[str, Callable[[SyncJob], None]] = {SYNC: analyze_waiting_choice}
-
-
 def cancel_active_syncs(user: User) -> int:
     return _end_jobs(
         SyncJob.objects.filter(user=user, status__in=SyncJob.ACTIVE_STATUSES), Status.CANCELLED
@@ -534,7 +530,7 @@ def start_discovery(user: User, *, rerun_if_running: bool = False) -> tuple[Sync
 
 def start_discovery_after(job: SyncJob) -> None:
     """``on_completed`` hook of profile sync and profile analysis jobs. A separate analysis
-    follows a changed choice of repositories, which a running discovery does not know."""
+    follows a changed choice of what counts, which a running discovery does not know."""
     start_discovery(job.user, rerun_if_running=job.job_type == ANALYSIS)
 
 
@@ -569,8 +565,16 @@ def start_recommendations(
 
 
 def start_recommendations_after(job: SyncJob) -> None:
-    """``on_completed`` hook of repository discovery jobs."""
+    """Hook of repository discovery jobs, completed or failed: the stored projects are ranked
+    also when no new ones were found, since the profile or the goals may have changed."""
     start_recommendations(job.user)
+
+
+# What a job type owes when it is FAILED for good, whether its task ended it or its worker died.
+ON_FAILED: dict[str, Callable[[SyncJob], None]] = {
+    SYNC: analyze_waiting_choice,
+    DISCOVERY: start_recommendations_after,
+}
 
 
 def start_keyword_search(user: User, keyword: str) -> SyncJob:

@@ -118,9 +118,9 @@ ContribFinder/
 │  │  │                     builders, also re-exported to tests; imports nothing from tests/);
 │  │  │                     installed only by config/settings/e2e.py, never in production
 │  │  ├─ embeddings/        (Phase 6, future)
-│  │  ├─ evaluation/        data only: benchmark-v1.json (seed benchmark), holdout-v1.json and
-│  │  │                     holdout-v2.json (acceptance only, never for choosing; both used, so
-│  │  │                     the next search adds holdout-v3), benchmark-v2.json (personas plus
+│  │  ├─ evaluation/        data only: benchmark-v1.json (seed benchmark), holdout-v1.json to
+│  │  │                     holdout-v3.json (acceptance only, never for choosing; all used, so
+│  │  │                     the next search adds holdout-v4), benchmark-v2.json (personas plus
 │  │  │                     judged real developers; selection benchmark once it exists),
 │  │  │                     baselines.json (format 4, keyed by dataset, top N each)
 │  │  └─ services/          crypto.py (token encryption), sessions.py (renewal), audit.py (+ retention), jobs.py (start/claim/finish
@@ -137,7 +137,7 @@ ContribFinder/
 │  │     │                  (requests per job), api_check.py (check_github_api); GitHubClient, GitHubSyncService (Phase 2),
 │  │     │                  storage.py (shared repository upserts, lock_repository), errors.py
 │  │     │                  (typed errors, API_VERSION, error_for_response)
-│  │     ├─ profiling/      choice (repositories left out), taxonomy, manifests, readme/collectors, confidence, interests,
+│  │     ├─ profiling/      choice (left-out projects, hidden entries), goals, file_languages, taxonomy, manifests, readme/collectors, confidence, interests,
 │  │     │                  experience, summary, analysis (Phase 3), pull_request_languages
 │  │     │                  (measurement only, never part of a profile)
 │  │     ├─ discovery/      queries, filters (prefilter/eligibility), ordering (pool order),
@@ -270,7 +270,7 @@ Local, no Docker (primary on this machine):
   `--write-baseline` and commit `baselines.json`, or the baseline test fails. Without `--dataset`
   it rewrites `benchmark-v1`, recorded datasets and the selection benchmark, merging per config
   (format 4, top N per dataset); it refuses `--min-score`. A new config also
-  must not regress on a fresh acceptance holdout (`holdout-v1`/`-v2` are used; add `holdout-v3`
+  must not regress on a fresh acceptance holdout (`holdout-v1` to `-v3` are used; add `holdout-v4`
   first; spec `recommendation-evaluation`). A config's own `min_score` wins over the setting;
   `--min-score` overrides it. Each candidate also gets a paired bootstrap block (95% interval per
   metric over developers, `*` when it excludes 0; `--resamples`, `--seed`, JSON `comparisons`):
@@ -294,7 +294,7 @@ Local, no Docker (primary on this machine):
 - `npm run manage -- pull_request_language_report --login <account>... [--limit N] [--json OUT]`
   (0.12.84): how often merged pull requests touch the languages they count for, on public accounts
   the owner names (token from `GITHUB_TOKEN`). Totals only, stores nothing. Measured 2026-12-28:
-  41% of the pairs of project and language not touched (`ideas.md` "GitHub").
+  41% of the pairs of project and language not touched, so evidence follows the files since 0.12.85.
 - `npm run manage -- check_github_api`: asks the real GitHub API (public repositories, token from
   `GITHUB_TOKEN`) whether every value the client relies on is still there and `API_VERSION` is still
   supported. Exit 0/1/2 (fine / difference / could not check); weekly in CI. Run it after changing
@@ -360,7 +360,7 @@ Frontend (`apps/frontend`, npm):
 
 ## 7. Status and roadmap
 
-Current: **v0.12.84**. Phases 1–5, 7, 8a, 8b shipped; MVP definition of done (SRS-2 §82) met
+Current: **v0.12.85**. Phases 1–5, 7, 8a, 8b shipped; MVP definition of done (SRS-2 §82) met
 in v0.6.0. The full per-release record (phase FRs, deviations as built, carry-overs, every fix
 release since 0.12.1) lives in **`CLAUDE_HISTORY.md`**: read the entry for an area before
 changing it. Per-release detail also in `CHANGELOG.md`; accepted behaviour in `openspec/specs/`.
@@ -370,17 +370,19 @@ verified findings and fix batches (review sweep workflow there).
 
 **Ranking changes** (owner decision 2026-10-28, K-1 no longer gates): need an OpenSpec change,
 must be an improvement on the selection benchmark (`benchmark-v1` until `benchmark-v2` holds a
-judged real developer), must not regress on a fresh holdout (add `holdout-v3` first), and end
+judged real developer), must not regress on a fresh holdout (add `holdout-v4` first), and end
 with `--write-baseline`. Judging `real-a-v2` / building `benchmark-v2` is optional.
 
 **Next** (`ideas.md`, each needs an OpenSpec change). The repository is public since 2026-11-16
 (PUB-3 done; `main` ruleset requires a pull request and the six CI checks, the owner bypasses).
 First: the open tasks of
 `expiring-github-tokens` (refused refresh and revoking an expired token with the owner's app; K-6),
-before an OAuth app registered from 2027-01-05 is used. Can ship now (no ranking change): the
+before an OAuth app registered from 2027-01-05 is used; and the last
+task of `learning-goals` (one goal with a real discovery: does 0.40 stay?), then archive it. Until then
+the rule that a failed discovery is followed by a generation is only in that change's specs. Can ship now (no ranking change): the
 interface revamp (§18, owner request: design direction first, one OpenSpec change per step),
-other §15/§5 platform items. Ranking-visible (†): languages a pull request touched (`ideas.md` "GitHub"), IDF weighting, diversity, stated
-preferences, contribution-success signals, opportunity qualifiers, upstream dependencies,
+other §15/§5 platform items. Ranking-visible (†): IDF weighting, diversity, stated
+preferences (goals shipped in 0.12.85), contribution-success signals, opportunity qualifiers, upstream dependencies,
 `similar_repo`, content-based `not_code`, moving the label bands. Whether a ranking change must
 also be significant is decided once real developers enlarge the benchmark.
 
@@ -397,6 +399,8 @@ Jobs and locking:
 - A job asked to run again while RUNNING (`_start_or_rerun`) is started again by `_follow_up` when it
   ends, completed or failed, instead of its hook; no task wires that itself. A discovery run keeps
   its plan over a retry, so its request also counts while RETRYING and survives a claim.
+- A discovery that fails for good is followed by a generation from the stored projects, as a completed
+  one is; a cancelled one is not.
 - What a job type owes when it fails for good goes in `ON_FAILED` (`services/jobs.py`), read for a
   failed task and for a job lost with its worker alike; never a hook passed by a task.
 - An upkeep task that fans out (many at once, for no waiting user) gets `priority=UPKEEP_PRIORITY`
@@ -443,6 +447,13 @@ GitHub and data:
   and what is missing from such an answer is unknown, never a reason to delete.
 - `storage.replace_dependencies` also sets `manifests_read_at`: pass it only after reading the whole
   repository, or the next sync skips a root-only result.
+- File names of pull requests are never stored, logged or cached: `list_pull_request_files` asks with
+  `store=False` (no ETag cache), and only `file_languages.file_kind` of a path is kept. A list that was
+  not read or is incomplete is unknown and counts for every language, never as "did not touch it".
+- Evidence of a contributed project never uses a source of the user's own repositories
+  (`contributed_topic`, not `topic`).
+- Hidden skills and interests, and goals, are catalog slugs on `DeveloperProfile`: anything new that
+  searches or matches leaves the hidden ones out. A goal is never shown or counted as a skill.
 - Own repositories: `repositories.queries.owned_by`; what builds a profile or its searches uses
   `counted_for_profile` (without those the user left out).
 - Keyword search never writes the candidate pool or recommendations, and never logs the keyword.
@@ -506,6 +517,8 @@ Frontend:
 - A mutation started from a component an optimistic update unmounts uses `mutateAsync`.
 - An unchanged poll answer does not render again: text that depends on a job's `retry_at` needs
   `useRetryTime`. Pipeline statuses take their interval from `pollInterval` (slower when hidden).
+- A save that changes a cached answer uses `patchQuery` (`src/app/patchQuery.ts`) and fetches again
+  when it interrupted a fetch.
 - "Last mutation in flight" is never `isMutating(...) === 1` in `onSettled` (a mutation stays
   pending until its `onSettled` finishes): count unanswered requests from the start of `onMutate`
   until the request is answered (`useDismiss`). Background refetches never replace an empty state with "Loading…".

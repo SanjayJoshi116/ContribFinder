@@ -275,6 +275,46 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/profile/contributions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * @description Projects the user contributed to, the most recent contribution first. Stored data only.
+     *     Contributions to forks never count for the profile and are not listed.
+     */
+    get: operations['profile_contributions']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/profile/contributions/excluded': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * @description Replace the set of contributed projects left out of the profile. A changed set starts
+     *     an analysis of the stored data in the background.
+     */
+    put: operations['profile_contributions_exclude']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/profile/github': {
     parameters: {
       query?: never
@@ -304,6 +344,46 @@ export interface paths {
     post?: never
     /** @description Delete everything derived from GitHub; the account and connection stay. */
     delete: operations['profile_github_data_delete']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/profile/goals': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * @description Replace the skills the user wants to learn. A changed list starts a search for
+     *     projects in the background.
+     */
+    put: operations['profile_goals']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/profile/hidden': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * @description Replace the set of skills and interests hidden from the profile. A changed set starts
+     *     an analysis of the stored data in the background.
+     */
+    put: operations['profile_hidden']
+    post?: never
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -529,6 +609,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/skills': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** @description Every skill of the catalog by name, in one answer: a fixed list from the code. */
+    get: operations['skill_catalog']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/sync/status': {
     parameters: {
       query?: never
@@ -638,6 +735,10 @@ export interface components {
       readonly topics: string[]
       license: string
     }
+    CatalogEntry: {
+      slug: string
+      name: string
+    }
     /**
      * @description * `language` - Language
      *     * `framework` - Framework
@@ -649,6 +750,18 @@ export interface components {
      * @enum {string}
      */
     CategoryEnum: 'language' | 'framework' | 'library' | 'database' | 'cloud' | 'devops' | 'tool'
+    /** @description A project the user contributed to. ``id`` is the repository's. */
+    Contribution: {
+      readonly id: number
+      readonly full_name: string
+      readonly html_url: string
+      readonly description: string
+      readonly merged_pr_count: number | null
+      readonly push_count: number | null
+      /** Format: date-time */
+      readonly last_contributed_at: string | null
+      readonly counts_for_profile: boolean
+    }
     /**
      * @description * `code` - Code
      *     * `documentation` - Documentation
@@ -691,6 +804,9 @@ export interface components {
       readonly analyzed_at: string
       readonly skill_count: number
       readonly interest_count: number
+      readonly hidden_skills: components['schemas']['CatalogEntry'][]
+      readonly hidden_interests: components['schemas']['CatalogEntry'][]
+      readonly learning_goals: components['schemas']['CatalogEntry'][]
     }
     /** @description ``confidence`` (0-1) drives ranking and bar width; the UI never prints it. */
     DeveloperSkill: {
@@ -814,11 +930,11 @@ export interface components {
       /** Format: date-time */
       last_observed_at: string | null
     }
-    /** @description The complete set of own repositories left out of the profile. */
+    /** @description The complete set of own repositories, or of contributed projects, left out of the profile. */
     ExcludedRepositories: {
       repository_ids: number[]
     }
-    /** @description The complete set of own repositories left out of the profile. */
+    /** @description The complete set of own repositories, or of contributed projects, left out of the profile. */
     ExcludedRepositoriesRequest: {
       repository_ids: number[]
     }
@@ -869,6 +985,16 @@ export interface components {
      * @enum {string}
      */
     HealthStatusEnum: 'ok' | 'degraded'
+    /** @description The complete set of skills and interests hidden from the profile, as catalog slugs. */
+    HiddenEntries: {
+      skills: string[]
+      interests: string[]
+    }
+    /** @description The complete set of skills and interests hidden from the profile, as catalog slugs. */
+    HiddenEntriesRequest: {
+      skills: string[]
+      interests: string[]
+    }
     Interest: {
       readonly slug: string
       readonly name: string
@@ -1022,6 +1148,14 @@ export interface components {
        */
       share: number
     }
+    /** @description The complete list of skills the user wants to learn, as catalog slugs. */
+    LearningGoals: {
+      skills: string[]
+    }
+    /** @description The complete list of skills the user wants to learn, as catalog slugs. */
+    LearningGoalsRequest: {
+      skills: string[]
+    }
     /**
      * @description * `discovered` - Discovered
      *     * `fetching` - Fetching
@@ -1067,6 +1201,21 @@ export interface components {
       pull_request_template: boolean | null
       good_first_issue: boolean | null
       help_wanted: boolean | null
+    }
+    PaginatedContributionList: {
+      /** @example 123 */
+      count: number
+      /**
+       * Format: uri
+       * @example http://api.example.org/accounts/?page=4
+       */
+      next?: string | null
+      /**
+       * Format: uri
+       * @example http://api.example.org/accounts/?page=2
+       */
+      previous?: string | null
+      results: components['schemas']['Contribution'][]
     }
     PaginatedDeveloperInterestList: {
       /** @example 123 */
@@ -1431,6 +1580,7 @@ export interface components {
      *     * `commit` - Commit
      *     * `pull_request` - Pull Request
      *     * `repeated_contribution` - Repeated Contribution
+     *     * `contributed_topic` - Contributed Topic
      * @enum {string}
      */
     SkillEvidenceSourceEnum:
@@ -1441,6 +1591,7 @@ export interface components {
       | 'commit'
       | 'pull_request'
       | 'repeated_contribution'
+      | 'contributed_topic'
     /**
      * @description What the last completed sync read. ``repositories_truncated``: GitHub's list was cut off,
      *     so the total is a minimum. ``contributions_incomplete``: GitHub's search for them timed out.
@@ -2119,6 +2270,87 @@ export interface operations {
       }
     }
   }
+  profile_contributions: {
+    parameters: {
+      query?: {
+        /** @description A page number within the paginated result set. */
+        page?: number
+        /** @description Number of results to return per page. */
+        page_size?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PaginatedContributionList']
+        }
+      }
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+    }
+  }
+  profile_contributions_exclude: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExcludedRepositoriesRequest']
+        'application/x-www-form-urlencoded': components['schemas']['ExcludedRepositoriesRequest']
+        'multipart/form-data': components['schemas']['ExcludedRepositoriesRequest']
+      }
+    }
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ExcludedRepositories']
+        }
+      }
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+    }
+  }
   profile_github: {
     parameters: {
       query?: never
@@ -2179,6 +2411,120 @@ export interface operations {
         }
       }
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+    }
+  }
+  profile_goals: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LearningGoalsRequest']
+        'application/x-www-form-urlencoded': components['schemas']['LearningGoalsRequest']
+        'multipart/form-data': components['schemas']['LearningGoalsRequest']
+      }
+    }
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['LearningGoals']
+        }
+      }
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+    }
+  }
+  profile_hidden: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['HiddenEntriesRequest']
+        'application/x-www-form-urlencoded': components['schemas']['HiddenEntriesRequest']
+        'multipart/form-data': components['schemas']['HiddenEntriesRequest']
+      }
+    }
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HiddenEntries']
+        }
+      }
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -2429,6 +2775,7 @@ export interface operations {
          * @description Catalog skill slug the repository uses, e.g. django or react.
          *
          *     * `actix` - actix
+         *     * `aiohttp` - aiohttp
          *     * `airflow` - airflow
          *     * `angular` - angular
          *     * `ansible` - ansible
@@ -2493,6 +2840,7 @@ export interface operations {
          *     * `heroku` - heroku
          *     * `hibernate` - hibernate
          *     * `html` - html
+         *     * `httpx` - httpx
          *     * `hugging-face` - hugging-face
          *     * `java` - java
          *     * `javascript` - javascript
@@ -2513,6 +2861,7 @@ export interface operations {
          *     * `mariadb` - mariadb
          *     * `matlab` - matlab
          *     * `matplotlib` - matplotlib
+         *     * `mcp` - mcp
          *     * `mongodb` - mongodb
          *     * `mongoose` - mongoose
          *     * `mysql` - mysql
@@ -2601,6 +2950,7 @@ export interface operations {
          */
         framework?:
           | 'actix'
+          | 'aiohttp'
           | 'airflow'
           | 'angular'
           | 'ansible'
@@ -2665,6 +3015,7 @@ export interface operations {
           | 'heroku'
           | 'hibernate'
           | 'html'
+          | 'httpx'
           | 'hugging-face'
           | 'java'
           | 'javascript'
@@ -2685,6 +3036,7 @@ export interface operations {
           | 'mariadb'
           | 'matlab'
           | 'matplotlib'
+          | 'mcp'
           | 'mongodb'
           | 'mongoose'
           | 'mysql'
@@ -3276,6 +3628,33 @@ export interface operations {
         }
       }
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+    }
+  }
+  skill_catalog: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Skill'][]
+        }
+      }
+      401: {
         headers: {
           [name: string]: unknown
         }

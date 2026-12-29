@@ -11,10 +11,18 @@ import { useSignedInUser } from '@/features/auth/api'
 import { SignInAgain } from '@/features/auth/SignInAgain'
 import { DiscoveryCard } from '@/features/discovery/DiscoveryCard'
 import { useDeveloperProfile, useInterests, useSkills } from '@/features/profile/api'
+import { GoalsForm } from '@/features/profile/GoalsForm'
 import { InterestList } from '@/features/profile/InterestList'
 import { SkillGroups } from '@/features/profile/SkillGroups'
 import { RecommendationList } from '@/features/recommendations/RecommendationList'
-import { useGitHubProfile, useRepositories, useStartSync, useSyncStatus } from '@/features/sync/api'
+import {
+  useContributions,
+  useGitHubProfile,
+  useRepositories,
+  useStartSync,
+  useSyncStatus,
+} from '@/features/sync/api'
+import { ContributionList } from '@/features/sync/ContributionList'
 import { coverageText, failureMessage, needsSignIn, startErrorText } from '@/features/sync/messages'
 import { usePipelineText } from '@/features/sync/pipeline'
 import { RepositoryList } from '@/features/sync/RepositoryList'
@@ -38,6 +46,7 @@ export function AppShell() {
   const synced = !!status.data?.last_synced_at
   const profile = useGitHubProfile(synced)
   const repositories = useRepositories(synced)
+  const contributions = useContributions(synced)
   const developer = useDeveloperProfile(synced)
   // From the data, not the last fetch: a failed refetch keeps the shown profile (ROUTE-3).
   const skills = useSkills(!!developer.data)
@@ -141,16 +150,26 @@ export function AppShell() {
               Skills
             </h2>
             <Loaded query={skills} failed={<LoadFailed what="skills" />}>
-              {(data) => <SkillGroups skills={data.results} />}
+              {(data) => (
+                <SkillGroups
+                  skills={data.results}
+                  languages={developer.data.languages}
+                  hidden={developer.data.hidden_skills}
+                />
+              )}
             </Loaded>
           </section>
+
+          <GoalsForm goals={developer.data.learning_goals} />
 
           <section className="space-y-3" aria-labelledby="interests-heading">
             <h2 id="interests-heading" className="font-medium">
               Interests
             </h2>
             <Loaded query={interests} failed={<LoadFailed what="interests" />}>
-              {(data) => <InterestList interests={data.results} />}
+              {(data) => (
+                <InterestList interests={data.results} hidden={developer.data.hidden_interests} />
+              )}
             </Loaded>
           </section>
 
@@ -176,6 +195,23 @@ export function AppShell() {
           {(data) => <RepositoryList repositories={data.results} />}
         </Loaded>
       </section>
+
+      {/* Without contributions there is no section, so nothing is shown while it loads. */}
+      {(contributions.data ? contributions.data.count > 0 : contributions.isError) && (
+        <section className="space-y-3" aria-labelledby="contributions-heading">
+          <h2 id="contributions-heading" className="font-medium">
+            Projects you contributed to{' '}
+            {contributions.data && (
+              <span className="text-muted-foreground font-normal">
+                ({contributions.data.count})
+              </span>
+            )}
+          </h2>
+          <Loaded query={contributions} failed={<LoadFailed what="contributed projects" />}>
+            {(data) => <ContributionList projects={data.results} />}
+          </Loaded>
+        </section>
+      )}
     </>
   )
 }

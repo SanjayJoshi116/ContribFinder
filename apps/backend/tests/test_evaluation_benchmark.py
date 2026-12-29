@@ -31,13 +31,17 @@ def test_holdout_loads() -> None:
     assert not benchmark_ids & {d.id for d in holdout.developers}
 
 
-def test_fresh_holdout_loads() -> None:
-    holdout = load(DATASETS_DIR / "holdout-v2.json")
-    assert holdout.name == "holdout-v2" and len(holdout.developers) >= 4
+@pytest.mark.parametrize(("name", "before"), [("holdout-v2", 1), ("holdout-v3", 2)])
+def test_later_holdouts_load(name: str, before: int) -> None:
+    holdout = load(DATASETS_DIR / f"{name}.json")
+    assert holdout.name == name and len(holdout.developers) >= 4
     assert any(d.features.experience_level == "beginner" for d in holdout.developers)
     earlier = {
         d.id
-        for path in (DEFAULT_DATASET, DATASETS_DIR / "holdout-v1.json")
+        for path in (
+            DEFAULT_DATASET,
+            *(DATASETS_DIR / f"holdout-v{n + 1}.json" for n in range(before)),
+        )
         for d in load(path).developers
     }
     assert not earlier & {d.id for d in holdout.developers}

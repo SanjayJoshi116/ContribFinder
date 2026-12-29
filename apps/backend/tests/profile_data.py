@@ -5,6 +5,7 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
+from accounts.models import User
 from github.models import GitHubProfile
 from repositories.models import (
     Repository,
@@ -13,6 +14,7 @@ from repositories.models import (
     RepositoryTopic,
     UserRepository,
 )
+from services.profiling.analysis import ProfileAnalysisService
 
 README = "## Tech Stack\nPython, Django, Docker\n\nI build developer tools."
 
@@ -55,4 +57,12 @@ def synced(user):
     add_repo(user, 1, topics=("developer-tools", "kubernetes"), deps=[("pypi", "django")])
     add_repo(user, 2, topics=("cli",))
     add_repo(user, 3, relation="contributor", languages={"Go": 500}, topics=("devops",))
+    return user
+
+
+@pytest.fixture
+def analyzed(synced) -> User:
+    """Owns r1 and r2, contributed to r3 (the only evidence for Go); GitHub is connected."""
+    ProfileAnalysisService(synced).run()
+    user: User = synced
     return user

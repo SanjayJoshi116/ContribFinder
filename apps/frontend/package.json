@@ -1,6 +1,6 @@
 {
   "name": "contribfinder-frontend",
-  "version": "0.12.84",
+  "version": "0.12.85",
   "private": true,
   "type": "module",
   "scripts": {

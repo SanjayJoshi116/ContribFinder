@@ -928,6 +928,8 @@ describe('privacy page', () => {
     expect(
       await screen.findByRole('heading', { name: 'Your data in ContribFinder' }),
     ).toBeInTheDocument()
+    expect(screen.getByText(/kinds of file it changed .* never file names/)).toBeInTheDocument()
+    expect(screen.getByText(/experience level .* the difficulty of issues/)).toBeInTheDocument()
     for (const category of [
       'GitHub account ID',
       'GitHub username, avatar and display name',

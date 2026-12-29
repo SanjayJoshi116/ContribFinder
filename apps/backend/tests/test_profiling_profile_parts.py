@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -141,3 +142,18 @@ def test_summary_ranks_languages_by_evidence_not_bytes() -> None:
     summary = analyze(p, AnalysisConfig.from_settings()).summary
     # Python has the most evidence; HTML is markup; Docker is only a README mention.
     assert summary.startswith("Works mostly in Python and TypeScript. Frequently uses React.")
+
+
+def test_summary_names_only_well_evidenced_skills() -> None:
+    from services.profiling.analysis import AnalysisConfig, analyze
+
+    config = AnalysisConfig.from_settings()
+    # One repository in a language gives exactly 0.5; one topic gives 0.3.
+    p = profile(owned=(repo(languages={"Python": 5000}, topics=("django",)),))
+    result = analyze(p, config)
+    found = {s.slug: s.confidence for s in result.skills}
+    assert found == pytest.approx({"python": 0.5, "django": 0.3})
+    assert result.summary == "Works mostly in Python."
+
+    just_below = replace(config, evidence_weights={**config.evidence_weights, "language": 0.49})
+    assert analyze(p, just_below).summary == SPARSE

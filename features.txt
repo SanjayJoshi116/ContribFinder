@@ -1,5 +1,5 @@
 ContribFinder - Feature list
-Version: 0.12.84 (2026-12-28)
+Version: 0.12.85 (2026-12-29)
 Legend: [x] shipped   [~] partial / carried over   [ ] planned
 FR IDs refer to "Software Requirements Specification - 2.txt" section 83.
 Phase details: CLAUDE.md section 7. Release notes: CHANGELOG.md. Unplanned ideas: ideas.md.
@@ -437,6 +437,34 @@ Browser tests
   [x] Review follow-ups Y-1..Y-5, Y-8: no "session ended" after your own sign-out, status
       never waits on its refresh, malformed hash and odd ids handled, failed dismiss keeps
       its page, browser tests ignore the local .env except DATABASE_URL
+
+============================================================================
+SHIPPED - v0.12.85 - A profile you can correct, evidence from what you changed
+============================================================================
+
+Profile evidence (OpenSpec contributed-topic-evidence, pull-request-language-evidence,
+specific-interests, catalog-httpx-aiohttp-mcp, honest-profile-texts; ideas.md modules github and
+developers)
+  [x] A merged pull request counts only for the languages it changed; kinds of file stored, no names
+  [x] Measured on a real sync: 9 pull requests read once, none again; compared on a real profile
+  [x] Topics of contributed projects as weak evidence of their own
+  [x] Their weight 0.30 confirmed by the owner after comparing a real profile
+  [x] "Open source" shown, never searched or matched; one contribution is no interest
+  [x] HTTPX, aiohttp and Model Context Protocol in the skill catalog
+  [x] Summary only from well-evidenced skills; "last seen"; privacy page names the experience level
+
+Correcting the profile (OpenSpec leave-out-contributions, hide-skills-and-interests)
+  [x] List of contributed projects, each can be left out
+  [x] Hide a skill or interest and show it again
+
+Learning goals and filters (OpenSpec learning-goals, own-stack-filters)
+  [x] Up to three technologies to learn: searches, ranking and reasons
+  [~] Strength 0.40 to be judged after a real discovery (learning-goals 5.2)
+  [x] A failed search still ranks the stored projects
+  [x] Own languages and frameworks first in the filters; skills link to matching projects
+
+Evaluation
+  [x] Fresh holdout holdout-v3; baselines rewritten (NDCG@10 0.9654 to 0.9661 on benchmark-v1)
 
 ============================================================================
 SHIPPED - v0.12.84 - Refreshes that say what they are doing, past contributions shown

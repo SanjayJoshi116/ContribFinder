@@ -2190,6 +2190,44 @@ change.
   refreshes queued earlier. The owner saw the tab title and the "New" mark in a browser.
 
 
+**A profile you can correct, evidence from what you changed**  v0.12.85
+
+Nine OpenSpec changes, eight archived on 2026-12-29. Open: `learning-goals` 5.2, a goal with a real
+discovery. The API only gains fields and endpoints (OpenAPI stays `2.0.0`). Migrations:
+`developers.0003` to `0006`, `repositories.0013`. No new scoring configuration.
+- `contributed-topic-evidence`: source `contributed_topic` (0.30), separate because `topic` counts as the
+  user's own repository in reasons. On the one real profile SQL disappears, FastAPI and SQLAlchemy go
+  from 0.99 to 0.30. 0.30 stays (owner decision 2026-12-29).
+- `pull-request-language-evidence`: `UserRepository.merged_pr_files` (kinds of file per pull request
+  number, `null` = incomplete list), at most `GITHUB_CONTRIB_MAX_FILE_READS` (50) reads a sync, forks
+  skipped, a project that refuses access skipped for the rest of the sync. Closes K-7.
+- `honest-profile-texts`: summary limit 0.5, "last seen", privacy page; `first_observed_at` and
+  `implies_interests` deleted.
+- `own-stack-filters`: interface only.
+- `specific-interests`: "Open source" in `UNMATCHED_INTERESTS`; contribution weight 0.60 to 0.30 (owner
+  decision 2026-12-29). NDCG@10 0.9654 to 0.9661 on `benchmark-v1`; `holdout-v3` added and used, no metric
+  worse on any holdout.
+- `catalog-httpx-aiohttp-mcp`: no benchmark project uses the three skills, so the benchmark shows nothing;
+  8 of the 39 scores of the real profile move. Released without a benchmark win (owner decision 2026-12-29).
+- `leave-out-contributions`, `hide-skills-and-interests`: stored choices, then an analysis of stored data.
+- `learning-goals`: `DeveloperProfile.learning_goals`, at most three, strength 0.40 in the ranking. A failed
+  discovery is now followed by a generation (owner decision 2026-12-29, for every failed discovery),
+  which reverses the rule of Phase 8a in `data-controls` and `recommendation-engine`.
+- Deviation from the ranking rule: the evidence changes (first two), the catalog and the goals have no
+  benchmark win, because the benchmark starts from finished skills and contains none of the new ones.
+- `/simplify`, `/code-review` and `/security-review` before the commit (Bug_Backlog batches 85 and 86).
+  The review found that pull request file names went into the Redis cache; `/simplify` had passed over it.
+- Checked: backend 2,607, frontend 372, script 43 (1 skipped) and browser 12 tests, lint, format, types,
+  OpenAPI drift, benchmark. The test run found one bug (focus lost after hiding an entry, CR12-11).
+  Tried on a temporary copy of the local database, without GitHub: migrations, `reanalyze_profiles`,
+  leaving out a project and hiding entries (both undone without a trace), the pages in a browser.
+  Then on the local database itself (backed up first): migrations and two refreshes. The first sync read
+  all 9 pull requests (39 requests, 24 s), the second none (24 requests, 13 s). The file rule corrects the
+  evidence (TypeScript in one project from 5 pull requests to 1) but moves no confidence of this profile;
+  the owner keeps it. The discovery after the changed profile took 485 requests, and 34 of 40
+  recommendations are new; a few are lists or course material (K-4).
+
+
 **Post-MVP**: personalized or feedback-based ranking, notifications, contribution tracking,
 contribution plans, similar repositories, observability dashboards (Sentry, Prometheus, Grafana).
 
@@ -2206,4 +2244,4 @@ series: bootstrap intervals (0.12.19), feedback report (0.12.20), label calibrat
 (0.12.21), dismiss reasons (0.12.23), setup readiness (0.12.24), discovery yield report (0.12.25), post-analysis pool cleanup (0.12.26),
 data versions (0.12.27), new seeds stored inactive (0.12.28),
 rank constraint (0.12.29, T-12), Content Security Policy (0.12.30), JSON report writer (0.12.33, T-14), dependency audit (0.12.34), labeled-issue fetch
-(0.12.35), released-name refresh (0.12.36), route-level id validation (0.12.37), browser tests on the production build (0.12.38), config review fixes (0.12.39), core review fixes (0.12.40), accounts review fixes (0.12.41), github review fixes (0.12.42), e2e seed review fixes (0.12.43), services review fixes (0.12.44), GitHub services review fixes (0.12.45), API client review fixes (0.12.46), auth review fixes (0.12.47), jobs review fixes (0.12.48), developers review fixes (0.12.49), repositories review fixes (0.12.50), issues review fixes (0.12.51), recommendations review fixes (0.12.52), feedback review fixes (0.12.53), profiling review fixes (0.12.54), app review fixes (0.12.55), routes review fixes (0.12.56), issue detail review fixes (0.12.57), e2e config review fixes (0.12.58), scripts review fixes (0.12.59), CI review fixes (0.12.60), public-release preparation (0.12.61), services/repositories review fixes (0.12.62), services/issues review fixes (0.12.63), services/discovery review fixes (0.12.64), services/matching review fixes (0.12.65), services/ranking review fixes (0.12.66), services/evaluation review fixes (0.12.67), recommendations view review fixes (0.12.68), fix-diff review of 0.12.66–0.12.68 (0.12.69), feedback interface review fixes (0.12.70), profile page review fixes (0.12.71), pipeline progress review fixes (0.12.72), shared components review fixes (0.12.73), root config review fixes (0.12.74; the full review sweep complete), fix-diff review of 0.12.70–0.12.74 (0.12.75), cache generation for data deletion (0.12.76), migration round trip (0.12.78), task dispatch and failure logs (0.12.79), feedback ids and signal enum (0.12.80), keyword search and the `accounts` P1 and P2 ideas (0.12.82), the `github` P1 and P2 ideas and the rest of `accounts` (0.12.83), the `jobs` ideas and what was left of `github` (0.12.84).
+(0.12.35), released-name refresh (0.12.36), route-level id validation (0.12.37), browser tests on the production build (0.12.38), config review fixes (0.12.39), core review fixes (0.12.40), accounts review fixes (0.12.41), github review fixes (0.12.42), e2e seed review fixes (0.12.43), services review fixes (0.12.44), GitHub services review fixes (0.12.45), API client review fixes (0.12.46), auth review fixes (0.12.47), jobs review fixes (0.12.48), developers review fixes (0.12.49), repositories review fixes (0.12.50), issues review fixes (0.12.51), recommendations review fixes (0.12.52), feedback review fixes (0.12.53), profiling review fixes (0.12.54), app review fixes (0.12.55), routes review fixes (0.12.56), issue detail review fixes (0.12.57), e2e config review fixes (0.12.58), scripts review fixes (0.12.59), CI review fixes (0.12.60), public-release preparation (0.12.61), services/repositories review fixes (0.12.62), services/issues review fixes (0.12.63), services/discovery review fixes (0.12.64), services/matching review fixes (0.12.65), services/ranking review fixes (0.12.66), services/evaluation review fixes (0.12.67), recommendations view review fixes (0.12.68), fix-diff review of 0.12.66–0.12.68 (0.12.69), feedback interface review fixes (0.12.70), profile page review fixes (0.12.71), pipeline progress review fixes (0.12.72), shared components review fixes (0.12.73), root config review fixes (0.12.74; the full review sweep complete), fix-diff review of 0.12.70–0.12.74 (0.12.75), cache generation for data deletion (0.12.76), migration round trip (0.12.78), task dispatch and failure logs (0.12.79), feedback ids and signal enum (0.12.80), keyword search and the `accounts` P1 and P2 ideas (0.12.82), the `github` P1 and P2 ideas and the rest of `accounts` (0.12.83), the `jobs` ideas and what was left of `github` (0.12.84), the `developers` ideas and two more of `github` (0.12.85).

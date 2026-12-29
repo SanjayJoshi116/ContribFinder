@@ -7,6 +7,57 @@ the minor version (`0.x.0`).
 
 ## [Unreleased]
 
+## [0.12.85] - 2026-12-29
+
+A profile you can correct, and evidence that says what you did (OpenSpec
+`contributed-topic-evidence`, `pull-request-language-evidence`, `honest-profile-texts`,
+`own-stack-filters`, `specific-interests`, `catalog-httpx-aiohttp-mcp`, `leave-out-contributions`,
+`hide-skills-and-interests`, `learning-goals`; ideas.md modules `github` and `developers`). The API
+only gains fields and endpoints (OpenAPI stays `2.0.0`). Migrations: `developers.0003` to `0006` and
+`repositories.0013`. No new scoring configuration, but profiles change, and with them what is
+recommended. After the update run `npm run manage -- reanalyze_profiles` once.
+
+### Added
+
+- Name up to three technologies you want to learn. Discovery also searches for them, and matching
+  projects are ranked and explained with "which you want to learn". Goals are never shown as skills
+  (`PUT /api/v1/profile/goals`, `GET /api/v1/skills`, setting `LEARNING_GOAL_CONFIDENCE`, 0.40).
+- Hide a skill or interest that is wrong, and show it again. A hidden one is used for no search,
+  match, reason or summary (`PUT /api/v1/profile/hidden`).
+- A list of the projects you contributed to, where you can leave some out of your profile
+  (`GET /api/v1/profile/contributions`, `PUT /api/v1/profile/contributions/excluded`).
+- The language and framework filters offer your own first, and a language or framework on your
+  profile links to the recommendations that use it.
+- Skills last seen more than a year ago say so ("last seen 2023").
+- HTTPX, aiohttp and the Model Context Protocol are recognized as skills.
+- The setting `GITHUB_CONTRIB_MAX_FILE_READS` (50): merged pull requests whose changed files one sync
+  reads; later syncs read the rest.
+- Benchmark holdout `holdout-v3`.
+
+### Changed
+
+- A merged pull request counts for a language only when it changed a file of that language. Only the
+  kinds of file are stored (such as `.py`), never file names. A pull request not read yet, or whose
+  file list is incomplete, counts as before.
+- Topics of a project you contributed to are weak evidence of their own (0.30) instead of counting as
+  much as the pull request (0.90), so skills known only that way drop or disappear.
+- "Open source" stays on the profile as an interest but is no longer searched or matched, since every
+  recommended project is open source.
+- One project you contributed to is no longer enough for an interest (weight 0.30 instead of 0.60).
+- The profile summary names only skills with good evidence (confidence of at least 0.5).
+- When a search for projects fails for good, the stored projects are ranked again with the current
+  profile and goals. Before, the old recommendations stayed.
+- The privacy page names the estimated experience level, the kinds of file, hidden entries and goals.
+
+### Removed
+
+- The stored first observation date of a skill, which nothing used. Rolling the migration back brings
+  the column back, not its values.
+
+### Fixed
+
+- Reasons spell interests as they are written: "AI" and "DevOps" instead of "ai" and "devops".
+
 ## [0.12.84] - 2026-12-28
 
 Refreshes that say what they are doing, and past contributions shown (OpenSpec `job-waiting-state`,

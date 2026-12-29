@@ -54,6 +54,7 @@ class SkillSource(models.TextChoices):
     COMMIT = "commit"
     PULL_REQUEST = "pull_request"
     REPEATED_CONTRIBUTION = "repeated_contribution"
+    CONTRIBUTED_TOPIC = "contributed_topic"
 
 
 class InterestSource(models.TextChoices):
@@ -79,6 +80,11 @@ class DeveloperProfile(models.Model):
     preferred_issue_difficulty = models.CharField(
         max_length=20, choices=IssueDifficulty.choices, default=IssueDifficulty.UNKNOWN
     )
+    # Catalog slugs the user hid. The analysis leaves them out, so no reader has to know them.
+    hidden_skills = models.JSONField(default=list, blank=True)
+    hidden_interests = models.JSONField(default=list, blank=True)
+    # Catalog slugs of skills the user wants to learn, in their order. Never evidence.
+    learning_goals = models.JSONField(default=list, blank=True)
     # [{name, bytes, share, repo_count}], ordered by bytes.
     languages = models.JSONField(default=list, blank=True)
     # Weights, thresholds and taxonomy version the profile was computed with.
@@ -107,7 +113,6 @@ class DeveloperSkill(models.Model):
     profile = models.ForeignKey(DeveloperProfile, on_delete=models.CASCADE, related_name="skills")
     skill = models.ForeignKey(Skill, on_delete=models.CASCADE, related_name="developer_skills")
     confidence = models.FloatField()
-    first_observed_at = models.DateTimeField(null=True, blank=True)
     last_observed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:

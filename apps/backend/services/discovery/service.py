@@ -364,6 +364,9 @@ class DiscoveryService:
             interests=interests,
             own_repository_topics=topics,
             now=self.now,
+            goals=tuple(self.profile.learning_goals),
+            hidden_skills=frozenset(self.profile.hidden_skills),
+            hidden_interests=frozenset(self.profile.hidden_interests),
         )
 
     def _record(self, repo: Repository, source: str, query: str, rank: int | None) -> None:

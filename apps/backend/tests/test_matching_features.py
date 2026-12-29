@@ -150,7 +150,11 @@ def test_repository_count_is_own_repositories_only(profile) -> None:
     SkillEvidence.objects.create(
         developer_skill=ds, source="dependency", repository=make_candidate_repo(1)
     )
-    for i, source in ((2, "pull_request"), (3, "repeated_contribution")):
+    for i, source in (
+        (2, "pull_request"),
+        (3, "repeated_contribution"),
+        (4, "contributed_topic"),
+    ):
         SkillEvidence.objects.create(
             developer_skill=ds, source=source, repository=make_candidate_repo(i)
         )

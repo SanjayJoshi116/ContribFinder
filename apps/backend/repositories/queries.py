@@ -50,6 +50,12 @@ def counted_for_profile(user: User) -> QuerySet[Repository]:
     )
 
 
+def choosable_links(user: User, relation: UserRepository.Relation) -> QuerySet[UserRepository]:
+    """The user's links of one relation that can count for their profile or be left out of it:
+    a fork never counts."""
+    return UserRepository.objects.filter(user=user, relation=relation, repository__is_fork=False)
+
+
 def contributed_by(user: User) -> Exists:
     """Annotation for rows with a ``repository``: the user has a stored merged pull request or
     public push there. A link that counts neither does not say so."""

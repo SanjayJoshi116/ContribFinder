@@ -4,9 +4,10 @@ database; everything downstream works on these frozen values."""
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
+from django.conf import settings
 from django.db.models import Count, Exists, Min, OuterRef, Q
 from django.utils import timezone
 
@@ -37,9 +38,17 @@ class DeveloperFeatures:
     interests: dict[str, tuple[str, float]]  # slug -> (name, strength)
     experience_level: str = "unknown"  # internal: issue difficulty fit only, never shown
 
+    goals: Mapping[str, float] = field(default_factory=dict)  # skill to learn -> its strength
+
     def confidence(self, slug: str) -> float:
+        """What the user has shown."""
         skill = self.skills.get(slug)
         return skill.confidence if skill else 0.0
+
+    def wanted(self, slug: str) -> tuple[float, bool]:
+        """What a technology counts for in the ranking, and whether that rests on a goal."""
+        shown, goal = self.confidence(slug), self.goals.get(slug, 0.0)
+        return (goal, True) if goal > shown else (shown, False)
 
 
 @dataclass(frozen=True)
@@ -87,6 +96,7 @@ def load_developer(profile: DeveloperProfile) -> DeveloperFeatures:
         },
         interests={i.interest.slug: (i.interest.name, i.strength) for i in interests},
         experience_level=profile.experience_level,
+        goals=dict.fromkeys(profile.learning_goals, settings.LEARNING_GOAL_CONFIDENCE),
     )
 
 

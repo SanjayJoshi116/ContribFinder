@@ -10,13 +10,14 @@ from rest_framework.views import APIView
 
 from core.authentication import current_user
 from core.serializers import error_responses
-from repositories.models import Repository
-from repositories.queries import owned_by
+from repositories.models import Repository, UserRepository
+from repositories.queries import choosable_links, owned_by
 from services import accounts
-from services.profiling.choice import NotOwnRepositories, leave_out
+from services.profiling.choice import NotChoosable, leave_out
 
 from .models import GitHubProfile
 from .serializers import (
+    ContributionSerializer,
     ExcludedRepositoriesSerializer,
     GitHubProfileSerializer,
     RepositorySerializer,
@@ -92,6 +93,16 @@ class RepositoryListView(ListAPIView[Repository]):
         return super().get(request, *args, **kwargs)
 
 
+def _leave_out(request: Request, relation: UserRepository.Relation, refusal: str) -> Response:
+    body = ExcludedRepositoriesSerializer(data=request.data)
+    body.is_valid(raise_exception=True)
+    try:
+        stored = leave_out(current_user(request), body.validated_data["repository_ids"], relation)
+    except NotChoosable:
+        raise ValidationError({"repository_ids": refusal}) from None
+    return Response(ExcludedRepositoriesSerializer({"repository_ids": stored}).data)
+
+
 class ExcludedRepositoriesView(APIView):
     @extend_schema(
         operation_id="profile_repositories_exclude",
@@ -101,12 +112,47 @@ class ExcludedRepositoriesView(APIView):
     def put(self, request: Request) -> Response:
         """Replace the set of own repositories left out of the profile. A changed set starts
         an analysis of the stored data in the background."""
-        body = ExcludedRepositoriesSerializer(data=request.data)
-        body.is_valid(raise_exception=True)
-        try:
-            stored = leave_out(current_user(request), body.validated_data["repository_ids"])
-        except NotOwnRepositories:
-            raise ValidationError(
-                {"repository_ids": "Only your own repositories that are not forks."}
-            ) from None
-        return Response(ExcludedRepositoriesSerializer({"repository_ids": stored}).data)
+        return _leave_out(
+            request,
+            UserRepository.Relation.OWNER,
+            "Only your own repositories that are not forks.",
+        )
+
+
+class ContributionListView(ListAPIView[UserRepository]):
+    """Projects the user contributed to, the most recent contribution first. Stored data only.
+    Contributions to forks never count for the profile and are not listed."""
+
+    serializer_class = ContributionSerializer
+    pagination_class = RepositoryPagination
+    filter_backends = []
+
+    def get_queryset(self) -> QuerySet[UserRepository]:
+        return (
+            choosable_links(current_user(self.request), UserRepository.Relation.CONTRIBUTOR)
+            .select_related("repository")
+            .order_by(F("last_contributed_at").desc(nulls_last=True), "repository__full_name")
+        )
+
+    @extend_schema(
+        operation_id="profile_contributions",
+        responses={200: ContributionSerializer(many=True), **error_responses(401)},
+    )
+    def get(self, request: Request, *args: object, **kwargs: object) -> Response:
+        return super().get(request, *args, **kwargs)
+
+
+class ExcludedContributionsView(APIView):
+    @extend_schema(
+        operation_id="profile_contributions_exclude",
+        request=ExcludedRepositoriesSerializer,
+        responses={200: ExcludedRepositoriesSerializer, **error_responses(400, 401, 403)},
+    )
+    def put(self, request: Request) -> Response:
+        """Replace the set of contributed projects left out of the profile. A changed set starts
+        an analysis of the stored data in the background."""
+        return _leave_out(
+            request,
+            UserRepository.Relation.CONTRIBUTOR,
+            "Only projects you contributed to that are not forks.",
+        )

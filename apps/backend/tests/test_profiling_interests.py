@@ -92,3 +92,14 @@ def test_repeated_across_repositories_included_and_ordered() -> None:
     assert "developer-tooling" in found
     assert next(iter(found)) == "developer-tooling"  # ordered by strength
     assert "security" not in found  # a single README phrase stays below the threshold
+
+
+def test_one_contributed_project_is_no_interest_two_are() -> None:
+    first, second = (contribution(prs=1, topics=("database",)) for _ in range(2))
+    assert detect(profile(contributions=(first,))) == {}
+    assert list(detect(profile(contributions=(first, second)))) == ["databases"]
+
+
+def test_open_source_is_still_detected() -> None:
+    p = profile(readme="I love open source.", owned=(repo(topics=("open-source",)),))
+    assert sorted(e.source for e in detect(p)["open-source"].evidence) == ["readme", "topic"]

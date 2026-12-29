@@ -453,7 +453,10 @@ class GitHubClient:
     def list_pull_request_files(self, full_name: str, number: int) -> tuple[list[str], bool]:
         """Paths of the files a pull request changed, and whether the list was cut off."""
         page = self._paginate(
-            f"/repos/{full_name}/pulls/{number}/files", {}, max_pages=PULL_FILES_MAX_PAGES
+            f"/repos/{full_name}/pulls/{number}/files",
+            {},
+            max_pages=PULL_FILES_MAX_PAGES,
+            store=False,  # file names and patches are never kept
         )
         return [str(item["filename"]) for item in page.items], page.truncated
 
@@ -598,9 +601,11 @@ class GitHubClient:
         *,
         items_key: str | None = None,
         max_pages: int | None = None,
+        store: bool = True,
     ) -> Page:
         """Follow ``Link: rel="next"`` up to ``max_pages`` (never more than
-        ``GITHUB_MAX_PAGES``). ``items_key`` selects the list in object responses (search)."""
+        ``GITHUB_MAX_PAGES``). ``items_key`` selects the list in object responses (search).
+        ``store``: see ``_get``."""
         limit = min(max_pages or settings.GITHUB_MAX_PAGES, settings.GITHUB_MAX_PAGES)
         url: str | None = f"{path}?{urlencode({**params, 'per_page': PER_PAGE})}"
         items: list[dict[str, Any]] = []
@@ -609,7 +614,7 @@ class GitHubClient:
         while url is not None:
             if pages >= limit:
                 return Page(items=items, truncated=True, incomplete=incomplete)
-            response = self._get(url)
+            response = self._get(url, store=store)
             data = response.json()
             items.extend(data[items_key] if items_key else data)
             incomplete |= bool(items_key and data.get("incomplete_results"))
@@ -624,11 +629,14 @@ class GitHubClient:
         digest = hashlib.sha256(parts.encode()).hexdigest()
         return f"github:etag:{self._scope}:{digest}"
 
-    def _get(self, url: str, *, accept: str = JSON, cut: int | None = None) -> _Response:
+    def _get(
+        self, url: str, *, accept: str = JSON, cut: int | None = None, store: bool = True
+    ) -> _Response:
         """GET ``url``. With ``cut``, a body above that many bytes is cut there; without, one
-        above ``GITHUB_MAX_RESPONSE_BYTES`` raises ``GitHubResponseTooLarge``."""
+        above ``GITHUB_MAX_RESPONSE_BYTES`` raises ``GitHubResponseTooLarge``. Without ``store``
+        the answer never enters the ETag cache."""
         key = self._cache_key(url, accept, cut)
-        cached: dict[str, Any] | None = _cached(cache.get, key)
+        cached: dict[str, Any] | None = _cached(cache.get, key) if store else None
         headers = {"Accept": accept, "Authorization": self._auth}
         if cached:
             headers["If-None-Match"] = cached["etag"]
@@ -652,7 +660,7 @@ class GitHubClient:
             result = _Response(200, response.text, response.headers.get("Link", ""))
             # A body above the cap is served but not cached: Redis also holds the broker (GHS-8).
             etag = response.headers.get("ETag")
-            if etag and len(response.content) <= settings.GITHUB_ETAG_MAX_BYTES:
+            if store and etag and len(response.content) <= settings.GITHUB_ETAG_MAX_BYTES:
                 _cached(
                     cache.set,
                     key,

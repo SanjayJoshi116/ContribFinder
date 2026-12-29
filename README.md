@@ -3,10 +3,12 @@
 Finds open-source repositories and issues that match a developer's demonstrated skills and
 interests. It builds an evidence-backed profile from GitHub and explains every recommendation.
 
-**Version 0.12.84** (refresh progress and waiting times, new projects marked, past contributions shown; MVP+). After signing in with
+**Version 0.12.85** (learning goals, a profile you can correct, evidence from what pull requests changed; MVP+). After signing in with
 GitHub, your public profile, README, repositories, dependencies and contributions are synced in
 the background and turned into an evidence-backed profile: skills (with the evidence behind each),
-interests and languages. You choose which of your repositories count. From that profile ContribFinder finds and analyzes candidate projects,
+interests and languages. You choose which of your repositories and
+contributions count, hide skills or interests that are wrong, and can name up to three technologies
+you want to learn. From that profile ContribFinder finds and analyzes candidate projects,
 then ranks them with deterministic, versioned scoring and shows each recommendation with a match
 label (Strong, Good, Partial) and the reasons behind it, never a percentage. You can save or
 dismiss projects (optionally saying why: not my stack, too big, inactive, already know it),
@@ -153,7 +155,10 @@ npm run manage -- reanalyze_profiles   # rebuild profiles from stored data (no G
 ```
 
 Profile scoring is configurable in `.env` (`EVIDENCE_WEIGHTS` and friends, see `.env.example`).
-Run `reanalyze_profiles` after changing it. Repository discovery budgets, filters, staleness and
+Run `reanalyze_profiles` after changing it, and once after updating to 0.12.85, which changes what
+counts as evidence. What a learning goal counts for is `LEARNING_GOAL_CONFIDENCE` (default 0.40). A sync
+reads the changed files of at most `GITHUB_CONTRIB_MAX_FILE_READS` merged pull requests (default 50),
+later syncs the rest. Repository discovery budgets, filters, staleness and
 activity thresholds (`DISCOVERY_*`, `REPO_*`, `ACTIVITY_THRESHOLDS`) are configured the same way.
 Every search query runs once per star band (`DISCOVERY_STAR_BANDS`, default `DISCOVERY_MIN_STARS`–999
 and 1000+), so the pool holds smaller projects as well as the most popular ones;
@@ -164,7 +169,7 @@ manifest dependencies.
 A keyword search on GitHub analyzes at most `KEYWORD_SEARCH_MAX_REPOSITORIES` projects (default 20)
 and can be started once per `KEYWORD_SEARCH_COOLDOWN_SECONDS` (default 300) per user.
 A completed sync or re-analysis starts a discovery run automatically, and a completed discovery
-starts a recommendation generation. Ranking limits and sizes (`RECOMMENDATION_*`,
+starts a recommendation generation (also one that failed for good: it ranks the stored projects). Ranking limits and sizes (`RECOMMENDATION_*`,
 `RECOMMENDATIONS_TOP_N`, `REPO_SIZE_THRESHOLDS`) and the view de-duplication window
 (`FEEDBACK_VIEW_DEDUP_MINUTES`) are in `.env.example` too, as are the issue fetch budget and
 difficulty thresholds (`ISSUES_MAX_PAGES`, `ISSUE_*`). When a repository has more open issues
@@ -238,12 +243,12 @@ contribution, with a merged pull request, came after they saved or opened the pr
 feedback; that does not show the feedback caused it. The number is a minimum: contributions after the
 user's last sync, or without a click in the app, are not known.
 
-Holdout datasets (`evaluation/holdout-v1.json`, `holdout-v2.json`, four other personas each)
+Holdout datasets (`evaluation/holdout-v1.json` to `holdout-v3.json`, four other personas each)
 guard against tuning to the benchmark: pass one with `--dataset`. A new configuration replaces the
 active one only when it is an improvement over every stored configuration on `benchmark-v1` and
 does not regress on the current acceptance holdout by more than the tolerance; a holdout never
 chooses between candidates. Once a search has recorded results on a holdout, it cannot accept a
-later search's candidate: both existing holdouts are used, so the next search adds `holdout-v3`.
+later search's candidate: all three holdouts are used, so the next search adds `holdout-v4`.
 
 Configurations can opt into these scoring options (no stored configuration uses them yet):
 `params.issues.difficulty_fit_mode: "weighted"` (difficulty fit grows with the number and quality
@@ -322,7 +327,8 @@ npm run manage -- pull_request_language_report --login <account> --login <accoun
 Measures whether the languages a merged pull request counts for are the ones it touched. It reads the
 public merged pull requests of the accounts you name (`--limit`, 100 each) with the token in
 `GITHUB_TOKEN`, about one request per pull request, and prints totals only: no account, repository or
-file name. It changes no profile. `--json OUT` writes the totals.
+file name. It changes no profile. Since 0.12.85 a pull request counts only for languages it touched;
+the report shows how much that rule removes. `--json OUT` writes the totals.
 
 ### Discovery yield report
 

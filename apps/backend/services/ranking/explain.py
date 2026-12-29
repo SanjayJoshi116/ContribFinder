@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from services.matching.signals import Signal
-from services.text import join_names
+from services.text import in_sentence, join_names
 
 ORDER = (
     "skill",
@@ -62,8 +62,30 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
+def _names(items: Sequence[Mapping[str, Any]]) -> str:
+    return join_names([i["name"] for i in items])
+
+
+def _split_goals(
+    items: Sequence[Mapping[str, Any]],
+) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+    """What the user has shown, and what rests on a learning goal: never named together."""
+    return [i for i in items if not i.get("goal")], [i for i in items if i.get("goal")]
+
+
+def _to_learn(goals: Sequence[Mapping[str, Any]]) -> str:
+    return f"{_names(goals)}, which you want to learn"
+
+
+def _also_to_learn(goals: Sequence[Mapping[str, Any]]) -> str:
+    return f"; also uses {_to_learn(goals)}" if goals else ""
+
+
 def _skill(items: Sequence[Mapping[str, Any]]) -> str:
-    return f"Shares {join_names([i['name'] for i in items])} with your profile"
+    shown, goals = _split_goals(items)
+    if not shown:
+        return f"Uses {_to_learn(goals)}"
+    return f"Shares {_names(shown)} with your profile{_also_to_learn(goals)}"
 
 
 def _language(items: Sequence[Mapping[str, Any]]) -> str:
@@ -71,16 +93,19 @@ def _language(items: Sequence[Mapping[str, Any]]) -> str:
     share = first["share"] or 0.0
     how = "mainly" if share >= 0.5 else "partly"
     confidence = first["confidence"]
-    if confidence >= 0.7:
+    if first.get("goal"):
+        known = "which you want to learn"
+    elif confidence >= 0.7:
         known = "one of your strongest languages"
     elif confidence >= 0.4:
         known = "a language you use"
     else:
         known = "a language you have touched"
     text = f"Written {how} in {first['name']}, {known}"
-    if rest:
-        text += f"; also uses {join_names([i['name'] for i in rest])}"
-    return text
+    shown, goals = _split_goals(rest)
+    if shown:
+        text += f"; also uses {_names(shown)}"
+    return text + _also_to_learn(goals)
 
 
 def _your_repositories(n: int) -> str:
@@ -88,23 +113,26 @@ def _your_repositories(n: int) -> str:
 
 
 def _framework(items: Sequence[Mapping[str, Any]]) -> str:
-    first = items[0]
-    text = f"Uses {join_names([i['name'] for i in items])}"
+    shown, goals = _split_goals(items)
+    if not shown:
+        return f"Uses {_to_learn(goals)}"
+    first = shown[0]
+    text = f"Uses {_names(shown)}"
     if first["repo_count"]:
         where = _your_repositories(first["repo_count"])
-        if len(items) == 1:
+        if len(shown) == 1:
             text += f", which appears in {where}"
         else:
             text += f"; {first['name']} appears in {where}"
-    return text
+    return text + _also_to_learn(goals)
 
 
 def _interest(items: Sequence[Mapping[str, Any]]) -> str:
     first = items[0]
     via = f'topic "{first["match"]}"' if first["via"] == "topic" else f'mentions "{first["match"]}"'
-    text = f"Matches your interest in {first['name'].lower()} ({via})"
+    text = f"Matches your interest in {in_sentence(first['name'])} ({via})"
     if len(items) > 1:
-        text += f"; also {join_names([i['name'].lower() for i in items[1:]])}"
+        text += f"; also {join_names([in_sentence(i['name']) for i in items[1:]])}"
     return text
 
 
