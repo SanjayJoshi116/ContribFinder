@@ -392,6 +392,20 @@ def post(client: APIClient, rec: Recommendation, payload: dict[str, Any]):
     return client.post(f"{RECS}/{rec.pk}/feedback", payload, format="json")
 
 
+def test_opened_issue_says_what_it_was_after_it_closed(
+    signed_in_client: APIClient, user, generated
+) -> None:
+    issue = Issue.objects.get(number=1)
+    post(signed_in_client, generated["django"], {"action": "opened_issue", "issue_id": issue.pk})
+    issue.delete()
+    event = RecommendationFeedback.objects.get(user=user)
+    assert (event.issue, event.issue_contribution_type, event.issue_difficulty) == (
+        None,
+        "documentation",
+        "beginner",
+    )
+
+
 def test_opened_issue_recorded_with_snapshot(signed_in_client: APIClient, user, generated) -> None:
     rec = generated["django"]
     issue = Issue.objects.get(number=2)

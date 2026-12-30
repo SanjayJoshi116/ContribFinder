@@ -10,7 +10,7 @@ from django.conf import settings
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from issues.models import ContributionType, Difficulty, RecommendedIssue
+from issues.models import ContributionType, Difficulty, Issue, RecommendedIssue
 from jobs.models import JobStatus
 from jobs.serializers import SyncJobSerializer
 from repositories.models import ActivityLabel, IssueLanguage, Repository, RepositorySnapshot
@@ -20,6 +20,7 @@ from services.matching.features import current_activity
 from services.profiling.text import plain_text
 
 from .models import (
+    RESTORED,
     KeywordSearch,
     KeywordSearchResult,
     MatchLabel,
@@ -330,6 +331,16 @@ class KeywordSearchStartSerializer(serializers.Serializer[dict[str, Any]]):
         return keyword
 
 
+class SearchIssueSerializer(serializers.ModelSerializer[Issue]):
+    url = serializers.URLField(source="html_url", read_only=True)
+    contribution_type = serializers.ChoiceField(choices=ContributionType.choices, read_only=True)
+
+    class Meta:
+        model = Issue
+        fields = ["number", "title", "contribution_type", "url"]
+        read_only_fields = fields
+
+
 class KeywordSearchResultSerializer(serializers.ModelSerializer[KeywordSearchResult]):
     repository_id = serializers.IntegerField(read_only=True)
     repository = CandidateRepositorySerializer(read_only=True)
@@ -340,6 +351,14 @@ class KeywordSearchResultSerializer(serializers.ModelSerializer[KeywordSearchRes
         allow_blank=True,
         read_only=True,
         help_text="Empty when the repository's activity is unknown.",
+    )
+    saved = serializers.BooleanField(read_only=True)
+    issues = SearchIssueSerializer(
+        source="open_issues",  # issues.queries.attach_open_issues
+        many=True,
+        read_only=True,
+        help_text="Relevant issues that are still open, best first. Empty for a search from "
+        "before they were stored, whatever `relevant_issue_count` says.",
     )
 
     class Meta:
@@ -352,6 +371,8 @@ class KeywordSearchResultSerializer(serializers.ModelSerializer[KeywordSearchRes
             "reasons",
             "activity_label",
             "relevant_issue_count",
+            "issues",
+            "saved",
         ]
         read_only_fields = fields
 
@@ -373,9 +394,16 @@ class KeywordSearchSerializer(serializers.Serializer[KeywordSearch | dict[str, A
     outcome = serializers.SerializerMethodField(
         help_text="Of a completed search for one project; null for a keyword."
     )
+    hidden_count = serializers.IntegerField(
+        help_text="Results left out because the user has dismissed them."
+    )
     results = KeywordSearchResultSerializer(many=True, help_text="Best first.")
 
-    @extend_schema_field(serializers.ChoiceField(choices=SearchOutcome.choices, allow_null=True))
+    @extend_schema_field(
+        serializers.ChoiceField(
+            choices=[*SearchOutcome.choices, (RESTORED, "Restored")], allow_null=True
+        )
+    )
     def get_outcome(self, obj: KeywordSearch | dict[str, Any]) -> str | None:
         if isinstance(obj, dict) or obj.job.status != JobStatus.COMPLETED:
             return None  # a rule may already be recorded while the job runs

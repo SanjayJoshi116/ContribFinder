@@ -9,7 +9,7 @@ from django.test import Client, override_settings
 from rest_framework.test import APIClient
 
 from core.checks import content_security_policy_check
-from core.csp import HEADER, ContentSecurityPolicyMiddleware, is_json
+from core.csp import HEADER, ResponseHeadersMiddleware, is_json
 
 from .checks_helpers import ids
 
@@ -50,13 +50,13 @@ def test_a_views_own_policy_is_kept() -> None:
         response[HEADER] = "default-src 'self' https://example.com"
         return response
 
-    response = ContentSecurityPolicyMiddleware(view)(HttpRequest())
+    response = ResponseHeadersMiddleware(view)(HttpRequest())
     assert response[HEADER] == "default-src 'self' https://example.com"
 
 
 def test_policy_follows_the_media_type() -> None:
-    json = ContentSecurityPolicyMiddleware(lambda request: JsonResponse({}))(HttpRequest())
-    html = ContentSecurityPolicyMiddleware(lambda request: HttpResponse("<p>"))(HttpRequest())
+    json = ResponseHeadersMiddleware(lambda request: JsonResponse({}))(HttpRequest())
+    html = ResponseHeadersMiddleware(lambda request: HttpResponse("<p>"))(HttpRequest())
     assert json[HEADER] == API_POLICY
     assert "default-src 'self'" in html[HEADER]
 
@@ -87,3 +87,35 @@ def test_empty_policy_is_refused(name: str, value: object) -> None:
 
 def test_default_policies_pass_the_check() -> None:
     assert content_security_policy_check() == []
+
+
+# --- Answers are not stored (change no-stored-answers) ---------------------------------------
+
+
+def test_personal_data_is_not_stored(signed_in_client: Client) -> None:
+    response = signed_in_client.get("/api/v1/auth/me")
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "private, no-store"
+
+
+@pytest.mark.parametrize(
+    ("path", "status"), [("/api/v1/auth/me", 401), ("/api/v1/no-such-endpoint", 404)]
+)
+def test_errors_are_not_stored(api_client: APIClient, path: str, status: int) -> None:
+    response = api_client.get(path)
+    assert response.status_code == status
+    assert response.headers["Cache-Control"] == "private, no-store"
+
+
+def test_a_views_own_cache_control_is_kept() -> None:
+    def view(request: HttpRequest) -> HttpResponse:
+        return JsonResponse({}, headers={"Cache-Control": "max-age=60"})
+
+    assert ResponseHeadersMiddleware(view)(HttpRequest())["Cache-Control"] == "max-age=60"
+
+
+def test_html_gets_no_cache_control_of_ours(admin_client: Client) -> None:
+    html = ResponseHeadersMiddleware(lambda request: HttpResponse("<p>"))(HttpRequest())
+    assert "Cache-Control" not in html
+    # The admin's own header, as Django's never_cache writes it.
+    assert "max-age=0" in admin_client.get("/admin/").headers["Cache-Control"]

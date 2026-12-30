@@ -178,6 +178,10 @@ class SearchOutcome(models.TextChoices):
     UNCHECKED = "unchecked"
 
 
+# In answers only, never stored: hidden when the search ran, restored since, so not compared.
+RESTORED = "restored"
+
+
 class KeywordSearch(models.Model):
     """A developer's latest keyword search on GitHub; a new one replaces it. Its results are
     separate from the candidate pool and the recommendations. The counts are set with the
@@ -218,6 +222,8 @@ class KeywordSearchResult(models.Model):
     technologies = models.JSONField(default=list, blank=True)
     activity_label = models.CharField(max_length=20, choices=ActivityLabel.choices, blank=True)
     relevant_issue_count = models.PositiveSmallIntegerField(default=0)
+    # Best first. An issue closed since is deleted, so an id may lead nowhere.
+    issue_ids = models.JSONField(default=list, blank=True)
     reasons = models.JSONField(default=list, blank=True)  # [{type, text, detail}], best first
 
     class Meta:

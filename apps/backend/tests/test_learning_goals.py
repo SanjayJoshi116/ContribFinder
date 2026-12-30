@@ -152,7 +152,8 @@ def test_the_catalog(signed_in_client: APIClient) -> None:
 
 
 def item(name: str, *, goal: bool = False, **kw: Any) -> dict[str, Any]:
-    base = {"name": name, "share": 0.8, "confidence": 0.8, "repo_count": 0, **kw}
+    base = {"slug": name.lower(), "name": name, "share": 0.8, "confidence": 0.8, "repo_count": 0}
+    base |= kw
     return {**base, "goal": True} if goal else base
 
 

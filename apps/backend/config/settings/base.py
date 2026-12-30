@@ -100,7 +100,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    "core.csp.ContentSecurityPolicyMiddleware",
+    "core.csp.ResponseHeadersMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -556,7 +556,7 @@ ISSUE_DIFFICULTY: dict[str, int] = env_mapping(
     },
 )
 
-CELERY_BEAT_SCHEDULE = {
+CELERY_BEAT_SCHEDULE: dict[str, dict[str, Any]] = {
     "recover-stale-jobs": {
         "task": "jobs.recover_stale_jobs",
         "schedule": float(JOB_RECOVERY_INTERVAL_SECONDS),

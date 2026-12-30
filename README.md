@@ -3,7 +3,7 @@
 Finds open-source repositories and issues that match a developer's demonstrated skills and
 interests. It builds an evidence-backed profile from GitHub and explains every recommendation.
 
-**Version 0.12.87** (all fitting issues in one list, fewer false issue matches; MVP+). After signing in with
+**Version 0.12.88** (saved, hidden and searched projects that lead somewhere; MVP+). After signing in with
 GitHub, your public profile, README, repositories, dependencies and contributions are synced in
 the background and turned into an evidence-backed profile: skills (with the evidence behind each),
 interests and languages. You choose which of your repositories and
@@ -11,7 +11,8 @@ contributions count, hide skills or interests that are wrong, and can name up to
 you want to learn. From that profile ContribFinder finds and analyzes candidate projects,
 then ranks them with deterministic, versioned scoring and shows each recommendation with a match
 label (Strong, Good, Partial) and the reasons behind it, never a percentage. You can save or
-dismiss projects (optionally saying why: not my stack, too big, inactive, already know it),
+dismiss projects (optionally saying why: not my stack, too big, inactive, already know it), also those a
+GitHub search found; saved projects keep showing whether they still match. You can
 refresh everything, and delete your GitHub data or your account at any time
 (see the in-app privacy page). Each recommendation also lists the open issues that fit you, with
 their contribution type and an estimated difficulty (or "Not enough evidence"), and what was
@@ -211,6 +212,17 @@ do not read them. The seed is fixed, so reruns print the same numbers; `--resamp
 `--seed N` change them, and `--json` writes them under `comparisons`. On `benchmark-v1`, v2's
 NDCG@10 +0.0195 has the interval [-0.0023, +0.0501] (not better in 8.2% of resamples).
 
+### Previewing a configuration on a real list
+
+```bash
+npm run manage -- preview_config --user-id 1 --config-file my-config.json --json ../../reports/preview.json
+```
+
+Ranks one user's stored projects with a new configuration (`--config` or `--config-file`) and with
+the active one (or `--against VERSION`), and prints which projects would enter, leave, change their
+label or move by five places or more, each with the signal whose contribution changed most. It reads
+stored data only and gives no verdict: one list never shows that a configuration is better.
+
 ### Feedback report
 
 ```bash
@@ -220,7 +232,8 @@ npm run manage -- feedback_report --since 90
 Reads the stored feedback events (saves, dismissals, GitHub clicks, views) and reports them per
 scoring configuration version and rank bucket (1-5, 6-10, 11-20, 21+): the count of each action,
 the number of users, and the **positive share**, saved and opened (repository or issue) out of
-those plus dismissed. There is no "shown" event, so it is a share of what users decided, not a
+those plus dismissed. A project dismissed as "already know it" counts neither way, because that
+says nothing against the match. There is no "shown" event, so it is a share of what users decided, not a
 click-through rate. Each configuration also gets a **position-adjusted** share, its bucket shares
 weighted by one bucket mix common to every configuration in the report, so acting on
 higher-ranked items does not by itself make a configuration look better. Groups with fewer than
@@ -238,7 +251,8 @@ the label bands is a ranking change and goes through `evaluate_ranking`.
 
 Each configuration with dismissals also gets a **dismiss reasons** line, for example
 `dismiss reasons: inactive 6, not_my_stack 3, none 4` (`none` = dismissed without a reason;
-JSON `dismiss_reasons`). Reasons change no share and never affect ranking: "inactive" points at
+JSON `dismiss_reasons`). No reason other than `already_know` changes a share, and none
+affects ranking: "inactive" points at
 the activity signal, "not my stack" at the technology signals, for a later ranking change to
 check on the benchmark. Dismissals without a recommendation snapshot get their own reasons line
 under "Without a recommendation snapshot" (JSON `unattributed_dismiss_reasons`).
@@ -448,14 +462,20 @@ volume, so after a frontend dependency change rebuild with
 ## Deploying behind a proxy
 
 Production settings (`config.settings.production`) refuse to start the web server, Celery
-worker or beat when a system check reports an error (for example empty `TOKEN_ENCRYPTION_KEYS`).
+worker or beat when a system check reports an error (for example empty `TOKEN_ENCRYPTION_KEYS`),
+and while the database lacks a migration of the new version. Nothing migrates by itself: run
+`python manage.py migrate` before you start a new version. A database that is ahead does not block
+the start, so the previous version can be started again.
 Set `NUM_PROXIES` to the number of proxies you control in front of Django (usually 1 for a
 TLS-terminating load balancer). With `0`, forwarded headers are ignored: every client behind the
 proxy shares one throttle bucket and HTTPS detection fails, so the SSL redirect loops (system
 check `core.W002` warns about this). `/api/v1/health/` is never throttled or redirected, so
-probes can use plain HTTP. Its `background_work` field says whether the scheduler and a worker ran
-lately (`ok`, `late` after three missed runs, `unknown`, or `not_configured` without Redis). It is
-information for monitoring only: a stopped worker never causes a 503.
+probes can use plain HTTP. Route traffic by its status code: 503 means that the database is not
+reachable. Without Redis the app still answers, so the code stays 200 and `status` is `degraded`.
+Let monitoring read two fields: `status` (`ok` or `degraded`), and `background_work`, which says
+whether the periodic tasks succeeded lately (`ok`, `late` when one missed three of its runs,
+`unknown`, or `not_configured` without Redis). The worker's log names a late task. `background_work`
+never changes `status` or the status code.
 
 ### Content Security Policy
 

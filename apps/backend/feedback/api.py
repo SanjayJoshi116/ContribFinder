@@ -20,13 +20,15 @@ from rest_framework.views import APIView
 from core.authentication import current_user
 from core.pagination import ListPagination
 from core.serializers import error_responses
-from recommendations.models import Recommendation
+from issues.queries import attach_open_issues
+from recommendations.models import KeywordSearchResult, Recommendation
 from repositories.queries import contributed_by, latest_snapshot
 from services import feedback
 
 from .models import DismissedRepository, SavedRepository
 from .serializers import (
     DismissedRepositorySerializer,
+    DismissReasonSerializer,
     DismissSerializer,
     FeedbackSerializer,
     SavedRepositorySerializer,
@@ -245,6 +247,14 @@ class SavedListView(ListAPIView[SavedRepository]):
             )
         )  # SavedPagination orders
 
+    def paginate_queryset(
+        self, queryset: QuerySet[SavedRepository, Any] | Sequence[Any]
+    ) -> list[Any] | None:
+        page = super().paginate_queryset(queryset)
+        # A recommended project shows no match, so its issues are not needed.
+        attach_open_issues(s for s in page or [] if not s.repository.user_recommendations)
+        return page
+
     @extend_schema(
         operation_id="saved_list",
         responses={200: SavedRepositorySerializer(many=True), **error_responses(400, 401)},
@@ -254,6 +264,20 @@ class SavedListView(ListAPIView[SavedRepository]):
 
 
 class SavedDetailView(APIView):
+    @extend_schema(
+        operation_id="saved_create",
+        description="Save a result of the user's latest keyword search; 404 for any other "
+        "repository.",
+        request=None,
+        responses={200: SaveResultSerializer, **error_responses(401, 403, 404)},
+    )
+    def post(self, request: Request, repository_id: int) -> Response:
+        try:
+            feedback.save_result(current_user(request), repository_id)
+        except KeywordSearchResult.DoesNotExist:
+            raise Http404 from None
+        return Response(SaveResultSerializer({"saved": True}).data)
+
     @extend_schema(
         operation_id="saved_delete",
         responses={204: _NO_CONTENT, **error_responses(401, 403)},
@@ -288,6 +312,41 @@ class DismissedListView(ListAPIView[DismissedRepository]):
 
 
 class DismissedDetailView(APIView):
+    @extend_schema(
+        operation_id="dismissed_create",
+        description="Hide a result of the user's latest keyword search; 404 for any other "
+        "repository.",
+        request=DismissSerializer,
+        responses={204: _NO_CONTENT, **error_responses(400, 401, 403, 404)},
+    )
+    def post(self, request: Request, repository_id: int) -> Response:
+        body = DismissSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        try:
+            feedback.dismiss_result(
+                current_user(request), repository_id, body.validated_data.get("reason", "")
+            )
+        except KeywordSearchResult.DoesNotExist:
+            raise Http404 from None
+        return Response(status=204)
+
+    @extend_schema(
+        operation_id="dismissed_reason",
+        description="Say why a hidden repository is hidden; 404 when the user has not hidden it.",
+        request=DismissReasonSerializer,
+        responses={204: _NO_CONTENT, **error_responses(400, 401, 403, 404)},
+    )
+    def patch(self, request: Request, repository_id: int) -> Response:
+        body = DismissReasonSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        try:
+            feedback.set_dismiss_reason(
+                current_user(request), repository_id, body.validated_data["reason"]
+            )
+        except DismissedRepository.DoesNotExist:
+            raise Http404 from None
+        return Response(status=204)
+
     @extend_schema(
         operation_id="dismissed_restore",
         responses={204: _NO_CONTENT, **error_responses(401, 403)},

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from services.matching.signals import Signal
+from services.profiling.taxonomy import MARKUP
 from services.text import in_sentence, join_names
 
 ORDER = (
@@ -73,6 +74,11 @@ def _split_goals(
     return [i for i in items if not i.get("goal")], [i for i in items if i.get("goal")]
 
 
+def _without_markup(items: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """HTML and CSS are in nearly every web project: named only when nothing else is."""
+    return [i for i in items if i["slug"] not in MARKUP]
+
+
 def _to_learn(goals: Sequence[Mapping[str, Any]]) -> str:
     return f"{_names(goals)}, which you want to learn"
 
@@ -83,6 +89,9 @@ def _also_to_learn(goals: Sequence[Mapping[str, Any]]) -> str:
 
 def _skill(items: Sequence[Mapping[str, Any]]) -> str:
     shown, goals = _split_goals(items)
+    named = _without_markup(shown)
+    if goals or named:
+        shown = named
     if not shown:
         return f"Uses {_to_learn(goals)}"
     return f"Shares {_names(shown)} with your profile{_also_to_learn(goals)}"
@@ -103,7 +112,7 @@ def _language(items: Sequence[Mapping[str, Any]]) -> str:
         known = "a language you have touched"
     text = f"Written {how} in {first['name']}, {known}"
     shown, goals = _split_goals(rest)
-    if shown:
+    if shown := _without_markup(shown):
         text += f"; also uses {_names(shown)}"
     return text + _also_to_learn(goals)
 
@@ -199,6 +208,11 @@ TEMPLATES: dict[str, Callable[[Sequence[Mapping[str, Any]]], str]] = {
     "issue_availability": _issue_availability,
     "difficulty": _difficulty,
 }
+
+
+def as_json(found: Sequence[Reason]) -> list[dict[str, Any]]:
+    """Reasons kept on a row that has no recommendation (search result, saved project)."""
+    return [{"type": r.type, "text": r.text, "detail": r.detail} for r in found]
 
 
 def reasons(signals: Mapping[str, Signal], parts: Mapping[str, float]) -> list[Reason]:

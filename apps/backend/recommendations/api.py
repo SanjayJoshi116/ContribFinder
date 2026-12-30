@@ -14,11 +14,10 @@ from rest_framework.views import APIView
 from core.authentication import current_user
 from core.pagination import ListPagination
 from core.serializers import error_responses
-from feedback.models import SavedRepository
 from issues.models import KNOWN_CONTRIBUTION_TYPES, Difficulty, RecommendedIssue
 from jobs.models import SyncJob
 from repositories.models import ActivityLabel, RepositoryLanguage, RepositoryTopic
-from repositories.queries import contributed_by, latest_snapshot
+from repositories.queries import contributed_by, latest_snapshot, saved_by
 from services.jobs import RECOMMENDATIONS
 from services.profiling.taxonomy import LINGUIST_INDEX, SKILLS_BY_SLUG
 from services.ranking.freshness import newly_recommended
@@ -106,9 +105,8 @@ class RecommendationFilter(filters.FilterSet):  # type: ignore[misc]
 
 def _user_recommendations(request: Request) -> QuerySet[Recommendation]:
     user = current_user(request)
-    saved = SavedRepository.objects.filter(user=user, repository=OuterRef("repository"))
     return Recommendation.objects.filter(developer__user=user).annotate(
-        saved=Exists(saved), is_new=newly_recommended(user), contributed=contributed_by(user)
+        saved=saved_by(user), is_new=newly_recommended(user), contributed=contributed_by(user)
     )
 
 

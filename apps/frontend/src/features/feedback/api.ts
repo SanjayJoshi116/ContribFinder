@@ -22,6 +22,7 @@ import {
   recommendationsRootKey,
   recommendationStatusKey,
 } from '@/features/recommendations/api'
+import { keywordSearchKey } from '@/features/search/api'
 
 // Under ['profile'], so delete-data removes them; the `recommendations` data version
 // refetches the saved list (src/app/dataVersions.ts).
@@ -124,7 +125,6 @@ function listOf(key: readonly unknown[]): string {
 
 export interface DismissVariables {
   id: number
-  reason?: DismissReason
   /** The page visit it was started in (``usePageVisit``); never sent. */
   visit?: string
 }
@@ -135,13 +135,9 @@ export function useDismiss() {
   const queryClient = useQueryClient()
   return useMutation<unknown, ApiError, DismissVariables, Removed>({
     mutationKey: dismissMutationKey,
-    // A body only with a reason: a plain dismiss is the same request as before reasons.
-    mutationFn: async ({ id, reason }) => {
+    mutationFn: async ({ id }) => {
       try {
-        return await apiFetch(
-          `/recommendations/${id}/dismiss`,
-          reason ? { method: 'POST', json: { reason } } : { method: 'POST' },
-        )
+        return await apiFetch(`/recommendations/${id}/dismiss`, { method: 'POST' })
       } finally {
         answered(queryClient)
       }
@@ -209,6 +205,44 @@ export function useDismiss() {
   })
 }
 
+/** Save, unsave or hide a search result: not optimistic, so nothing is rolled back. The action
+ * is pending until the search shows it; one that failed fetches nothing, so its card (perhaps
+ * of a search replaced meanwhile) stays to say so. */
+function useResultAction<V>(mutationFn: (variables: V) => Promise<unknown>) {
+  const queryClient = useQueryClient()
+  return useMutation<unknown, ApiError, V>({
+    mutationFn,
+    onSuccess: () =>
+      Promise.all(
+        [keywordSearchKey, savedKey, dismissedKey, recommendationsRootKey].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      ),
+  })
+}
+
+export const useSaveResult = () =>
+  useResultAction(({ repositoryId, saved }: { repositoryId: number; saved: boolean }) =>
+    saved ? apiFetch(`/saved/${repositoryId}`, { method: 'POST' }) : unsaveRepository(repositoryId),
+  )
+
+export const useDismissResult = () =>
+  useResultAction((repositoryId: number) =>
+    apiFetch(`/dismissed/${repositoryId}`, { method: 'POST' }),
+  )
+
+/** Say why a project was hidden, after hiding it. One request after the other: a select can
+ * change again before the first is answered, and the last choice must win. */
+export function useDismissReason() {
+  const queryClient = useQueryClient()
+  return useMutation<unknown, ApiError, { repositoryId: number; reason: DismissReason }>({
+    scope: { id: 'dismiss-reason' },
+    mutationFn: ({ repositoryId, reason }) =>
+      apiFetch(`/dismissed/${repositoryId}`, { method: 'PATCH', json: { reason } }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: dismissedKey }),
+  })
+}
+
 /** Undo a dismissal. The server starts a generation, which brings the project back. */
 export function useRestore() {
   const queryClient = useQueryClient()
@@ -217,9 +251,11 @@ export function useRestore() {
     onSettled: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: dismissedKey }),
+        queryClient.invalidateQueries({ queryKey: savedKey }), // the save comes back too
         queryClient.invalidateQueries({ queryKey: recommendationsRootKey }),
         // Shows the generation the restore started.
         queryClient.invalidateQueries({ queryKey: recommendationStatusKey }),
+        queryClient.invalidateQueries({ queryKey: keywordSearchKey }),
       ]),
   })
 }

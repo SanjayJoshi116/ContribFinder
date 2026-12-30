@@ -1,5 +1,5 @@
 ContribFinder - Feature list
-Version: 0.12.87 (2026-12-30)
+Version: 0.12.88 (2026-12-30)
 Legend: [x] shipped   [~] partial / carried over   [ ] planned
 FR IDs refer to "Software Requirements Specification - 2.txt" section 83.
 Phase details: CLAUDE.md section 7. Release notes: CHANGELOG.md. Unplanned ideas: ideas.md.
@@ -437,6 +437,37 @@ Browser tests
   [x] Review follow-ups Y-1..Y-5, Y-8: no "session ended" after your own sign-out, status
       never waits on its refresh, malformed hash and odd ids handled, failed dismiss keeps
       its page, browser tests ignore the local .env except DATABASE_URL
+
+============================================================================
+SHIPPED - v0.12.88 - Saved, hidden and searched projects; stricter production start
+============================================================================
+
+Recommendations and search (OpenSpec distinct-card-reasons, act-on-search-results,
+preview-config-on-stored-list; ideas.md module recommendations)
+  [x] Three different reasons on a card, matching issues among them
+  [x] Save and hide results of the latest GitHub search; their matching issues listed
+  [x] preview_config: what a configuration would change in one user's list
+  [~] Dashboard screenshot, comparison of the cards on a real list
+
+Saved and hidden projects (OpenSpec saved-projects-keep-match, issues-of-saved-projects,
+undo-keeps-saves, reason-after-hiding; ideas.md module feedback)
+  [x] Saved projects outside the recommendations keep label, reasons and cause
+  [x] Matching issues of saved projects
+  [x] Undo and Restore bring a save back; "Remove" asks when it cannot be undone
+  [x] Reason asked after hiding, changeable in the hidden list
+  [x] Time of a generation with 200 saved projects: 1.4 s (limit 5 s)
+
+Feedback report (OpenSpec already-known-is-no-miss, feedback-event-context)
+  [x] "Already know it" counts neither way
+  [x] Events keep signal values, type and difficulty; more ways to GitHub recorded
+
+Platform (OpenSpec startup-checks-limits-and-schema, health-by-database-only,
+no-stored-answers, readable-error-logs; ideas.md module core)
+  [x] Production refuses wrong request limits and a database without all migrations
+  [x] Worker and scheduler stop on invalid settings instead of only logging them
+  [x] Health status code by database only; every periodic task watched
+  [x] API answers are never stored by browsers or proxies
+  [x] Error number in the answer and the log; passwords in addresses masked
 
 ============================================================================
 SHIPPED - v0.12.87 - Issues that fit you, in one list
@@ -1486,6 +1517,8 @@ PLANNED - MVP+ / FUTURE
   [ ] Phase 6  Semantic matching (embeddings, pgvector; AI provider not chosen)
   [ ]          Issue-level evaluation
   [ ]          Personalized ranking, notifications, contribution tracking
+  [ ] Admin sign-in through GitHub (OpenSpec admin-through-github, owner decision open)
+  [ ] Hide an issue (OpenSpec hide-issue, after K-9 and issue-list)
   [ ] ideas.md  Unplanned, ordered by when they can ship. Now (no ranking change):
                 interface revamp (§18). Ranking-visible (win on the benchmark): IDF weighting, diversity, preferences,
                 contribution-success signals, retrieval sources,

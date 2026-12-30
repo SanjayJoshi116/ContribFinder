@@ -106,6 +106,13 @@ def test_missing_author_association_is_named(answers: dict[str, Any]) -> None:
     assert code == 1 and "no issue author associations" in message
 
 
+def test_missing_guide_address_is_named(answers: dict[str, Any]) -> None:
+    community = {name: {"url": "x"} for name in FILES}
+    answers[f"{FLASK}/community/profile"].respond(200, json={"files": community})
+    code, message = failure()
+    assert code == 1 and message == "pallets/flask: no contributing guide address"
+
+
 def test_a_removed_address_is_a_difference(answers: dict[str, Any]) -> None:
     answers[f"{FLASK}/languages"].respond(404)
     code, message = failure()

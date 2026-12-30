@@ -15,7 +15,12 @@ from django.conf import settings
 from django.utils import timezone
 
 from developers.models import DeveloperProfile
-from feedback.models import DismissedRepository
+from feedback.models import (
+    DismissedRepository,
+    FeedbackAction,
+    RecommendationFeedback,
+    SavedRepository,
+)
 from issues.models import Issue, RecommendedIssue
 from jobs.models import SyncJob
 from recommendations.models import (
@@ -32,13 +37,14 @@ from services.matching.features import (
     RepoData,
     load_candidates,
     load_developer,
+    load_repositories,
 )
 from services.matching.issues import load_issues
 from services.matching.issues import snapshot as issue_snapshot
 from services.matching.technologies import Tech
 
 from . import config as scoring_config
-from .explain import reasons
+from .explain import as_json, reasons
 from .pipeline import rank_pool
 from .score import Scored
 
@@ -136,12 +142,19 @@ class RecommendationService:
             dev = load_developer(profile)
             # Only matched issues can make an attempt fail, so candidates are loaded once.
             candidates = load_candidates(profile, now=now)
+            # Ranked apart, so a saved project never enters the recommendations by itself.
+            outside = self._saved_outside(profile.user_id, candidates, now)
+            outside_ranked = rank_stored(dev, outside, config, now) if outside else []
             for _ in range(MAX_ATTEMPTS):
                 self._check_cancelled()
                 # Uncut: dismissals made while ranking are dropped before the top N is taken.
                 ranked = rank_stored(dev, candidates, config, now)
+                compared: dict[int, Scored | None] = dict.fromkeys(
+                    repo.id for repo in (*candidates, *outside)
+                )
+                compared.update((s.repo.id, s) for s in (*ranked, *outside_ranked))
                 try:
-                    kept = self._persist(profile, config, dev, ranked, now)
+                    kept = self._persist(profile, config, dev, ranked, compared, now)
                     break
                 except IssuesChanged:
                     continue
@@ -168,10 +181,12 @@ class RecommendationService:
         config: ScoringConfig,
         dev: DeveloperFeatures,
         ranked: list[Scored],
+        compared: dict[int, Scored | None],
         now: datetime,
     ) -> list[Scored]:
         """Write the top N of ``ranked`` that the user has not dismissed (also while this run
-        worked) and return them. Raises ``IssuesChanged``, writing nothing, when a matched
+        worked) and return them, and the match of the saved projects among ``compared`` (None: does
+        not match). Raises ``IssuesChanged``, writing nothing, when a matched
         issue no longer exists or was re-analyzed: every stored number and reason comes from
         the stored issues."""
         sizes = settings.REPO_SIZE_THRESHOLDS
@@ -185,6 +200,7 @@ class RecommendationService:
                     "repository_id", flat=True
                 )
             )
+            self._store_saved(profile.user_id, compared, now)
             kept = [s for s in ranked if s.repo.id not in dismissed][
                 : settings.RECOMMENDATIONS_TOP_N
             ]
@@ -204,6 +220,14 @@ class RecommendationService:
             )
             if stored != matched:
                 raise IssuesChanged()
+            # The user has seen what they hid and restored: it is not marked as new.
+            restored = set(
+                RecommendationFeedback.objects.filter(
+                    user_id=profile.user_id,
+                    action=FeedbackAction.UNDISMISSED,
+                    repository_id__in=[s.repo.id for s in kept if s.repo.id not in existing],
+                ).values_list("repository_id", flat=True)
+            )
             to_create: list[Recommendation] = []
             to_update: list[Recommendation] = []
             for position, s in enumerate(kept, start=1):
@@ -230,7 +254,7 @@ class RecommendationService:
                         Recommendation(
                             developer=profile,
                             repository_id=s.repo.id,
-                            first_recommended_at=now,
+                            first_recommended_at=None if s.repo.id in restored else now,
                             **fields,
                         )
                     )
@@ -265,6 +289,35 @@ class RecommendationService:
                 for position, matched_issue in enumerate(s.issues.issues, start=1)
             )
         return kept
+
+    @staticmethod
+    def _saved_outside(user_id: int, candidates: list[RepoData], now: datetime) -> list[RepoData]:
+        """The user's saved projects that can be ranked and are not candidates."""
+        pooled = {repo.id for repo in candidates}
+        saved = SavedRepository.objects.filter(user_id=user_id).values_list(
+            "repository_id", flat=True
+        )
+        outside: dict[int, int | None] = dict.fromkeys(pk for pk in saved if pk not in pooled)
+        return load_repositories(user_id, outside, now=now) if outside else []
+
+    @staticmethod
+    def _store_saved(user_id: int, compared: dict[int, Scored | None], now: datetime) -> None:
+        """Whether each saved project matches. One saved while this run worked and not compared
+        keeps what it was saved with. Matched issues are not checked again (design D6)."""
+        saved = [
+            row
+            for row in SavedRepository.objects.filter(user_id=user_id)
+            if row.repository_id in compared or row.saved_at < now
+        ]
+        for row in saved:
+            match = compared.get(row.repository_id)
+            row.match_label = match.label if match else ""
+            row.match_reasons = as_json(reasons(match.signals, match.parts)) if match else []
+            row.matched_at = now if row.repository_id in compared else None
+            row.issue_ids = [m.issue.id for m in match.issues.issues] if match else []
+        SavedRepository.objects.bulk_update(
+            saved, ["match_label", "match_reasons", "matched_at", "issue_ids"]
+        )
 
     def _check_cancelled(self) -> None:
         heartbeat(self.job)  # raises JobCancelled when cancelled, deleted or reclaimed

@@ -89,10 +89,10 @@ ContribFinder/
 │  │  ├─ manage.py
 │  │  ├─ config/            settings/{base,development,test,production}.py, urls.py, celery.py,
 │  │  │                     exceptions.py (error envelope)
-│  │  ├─ core/              health (with `background_work`, information only), auth class, CSRF/400/403/404 JSON views, log redaction, checks,
-│  │  │                     startup (production check gate), throttling (cache-outage fallback),
-│  │  │                     backoff (per-process skip after a cache error), pagination (ListPagination), csp (Content-Security-
-│  │  │                     Policy middleware), reports (JSON files written by commands), admin (NoAddDeleteAdmin, ViewOnlyAdmin)
+│  │  ├─ core/              health (503 only without the database; `background_work` is information only), auth class, CSRF/400/403/404 JSON views, log redaction, checks,
+│  │  │                     startup (production gate: checks, missing migrations), throttling (cache-outage fallback),
+│  │  │                     backoff (per-process skip after a cache error), pagination (ListPagination), csp (`ResponseHeadersMiddleware`:
+│  │  │                     Content-Security-Policy, JSON never stored), reports (JSON files written by commands), admin (NoAddDeleteAdmin, ViewOnlyAdmin)
 │  │  ├─ accounts/          User, AuditEvent, auth views, session, data deletion
 │  │  ├─ github/            GitHubAccount, GitHubProfile, sync task (tasks.py), profile API
 │  │  ├─ jobs/              SyncJob (generic tracked jobs), sync status and data versions API,
@@ -281,9 +281,12 @@ Local, no Docker (primary on this machine):
   action since 0.12.18, its change page shows this command): refused unless an improvement over
   the active one on the selection benchmark (pinned baseline min score and top N), audited
   (`scoring_config_activated`, `via: "command"`). It does not read a holdout.
+- `npm run manage -- preview_config --user-id N (--config V | --config-file PATH) [--against V]
+  [--json OUT]`: what a configuration would change in one user's stored list (enter, leave, label,
+  moves of 5 places or more). Read-only and no verdict: `evaluate_ranking` decides.
 - `npm run manage -- feedback_report [--since DAYS] [--config V] [--minimum N] [--json OUT]`
   reports feedback events per config version and rank bucket: positive share (saved + opened out
-  of those + dismissed), a position-adjusted share, per-label rows, a calibration verdict
+  of those + dismissed, `already_know` in neither), a position-adjusted share, per-label rows, a calibration verdict
   (0.12.21) and projects where a merged pull request followed (0.12.84, in no share). Aggregates only, read-only (0.12.20). `--json` outputs go in the gitignored
   `reports/` (`../../reports/...` from `apps/backend`).
 - `npm run manage -- discovery_report [--since DAYS] [--json OUT]` (0.12.25): discovery search
@@ -364,7 +367,7 @@ Frontend (`apps/frontend`, npm):
 
 ## 7. Status and roadmap
 
-Current: **v0.12.87**. Phases 1–5, 7, 8a, 8b shipped; MVP definition of done (SRS-2 §82) met
+Current: **v0.12.88**. Phases 1–5, 7, 8a, 8b shipped; MVP definition of done (SRS-2 §82) met
 in v0.6.0. The full per-release record (phase FRs, deviations as built, carry-overs, every fix
 release since 0.12.1) lives in **`CLAUDE_HISTORY.md`**: read the entry for an area before
 changing it. Per-release detail also in `CHANGELOG.md`; accepted behaviour in `openspec/specs/`.
@@ -389,7 +392,11 @@ blind judging (K-8). Then the five open ones of 0.12.87 (`offers-on-issues` is a
 `issues-not-ready-to-start` wait for the owner's blind issue sheet (K-9; write it with `issue_sheet`
 **before** any refresh or generation runs the new code, so before `npm start`, but after `migrate`,
 whose columns it reads); `issue-kind-and-opener` needs the
-`check_github_api` run and `issue-list` its housekeeping and new screenshots, then archive both. Until `learning-goals` is archived
+`check_github_api` run and `issue-list` its housekeeping and new screenshots, then archive both. Then the
+two open ones of 0.12.88 (eleven archived 2026-12-30; all suites passed that day): `distinct-card-reasons` (cards on a
+real list and dashboard screenshot) and `preview-config-on-stored-list` (one `preview_config` run on the local
+profile), both after the sheet of K-9. Then archive them. Specified but not built: `admin-through-github` (owner: "not now") and `hide-issue` (after K-9 and
+`issue-list`). Until `learning-goals` is archived
 the rule that a failed discovery is followed by a generation is only in that change's specs. Can ship now (no ranking change): the
 interface revamp (§18, owner request: design direction first, one OpenSpec change per step),
 other §15/§5 platform items. Ranking-visible (†): IDF weighting, diversity, stated
@@ -440,6 +447,11 @@ Jobs and locking:
   `after_commit(..., robust=True)` where committed work must never fail (token revocation).
 - A final job or task failure is logged through `services.errors.log_failure`: `internal_error`
   at ERROR with traceback, anything else at WARNING with the exception type only.
+- Saved entries and search results keep the ids of their matched issues (`issue_ids`), written only by the
+  server; load them through `issues.queries.attach_open_issues` (open ones only, one query per page).
+- Saved and hidden lists serialize projects with `ListedRepositorySerializer`: a released name (`owner/name~id`) is
+  shown as the former name without a link, because that address may belong to another project.
+- Saving or hiding by repository id works only for the user's own latest search; anything else is the same 404.
 - Feedback events never reference a recommendation that may be gone; services read what they
   snapshot under their locks (`_current`). Feedback services take ids (`record`/`save` a
   recommendation id, `dismiss`/`unsave`/`restore` a repository id), never a model instance.
@@ -516,8 +528,14 @@ GitHub and data:
   `PrivacyPage.tsx` (`test_privacy_coverage.py`).
 
 Backend conventions:
+- `/health` answers 503 only when the database is down. A periodic task in `CELERY_BEAT_SCHEDULE` is watched by
+  itself (last success, `task_success` signal): nothing to add for a new one.
+- An unexpected error answers with `details.error_id`, which is also in the log line; never put the exception's text
+  in an answer.
 - Settings: comma lists `env_list`, JSON `env_json`/`env_mapping` (never bare `env.list`/`env.json`).
-  A new numeric setting needs a system check (`core/checks.py`). A new setting read from the
+  `tests/test_config_checks.py` fails for a numeric or structured setting without a system check
+  (`core/checks.py`). A Celery signal handler that must stop the process raises `SystemExit`: Celery
+  only logs any other error. A new setting read from the
   environment goes in `.env.example` too (`tests/test_env_example.py`).
 - Every migration is reversible: each `RunPython`/`RunSQL` has a reverse (`noop` when nothing to
   undo). A test that goes back to an older schema creates its rows before, and migrates forward in a
@@ -542,6 +560,7 @@ Frontend:
 - Skills and interests are keyed by catalog slug, never row id: each analysis recreates the rows.
   Lists on one page have distinct accessible names.
 - A detail route wraps its page in `RouteId`. Lazy components only via `src/app/lazyLoaders.ts`.
+- `mockFetch` matches the exact address, query string included, and `page()` is already a response.
 - A list link into a detail page passes `listState(location.search)`; the page returns
   through `listPath(location.state)` (`features/recommendations/navigation.ts`).
 - `apiFetch` JSON callers use `json:` (never a hand-built header). External links use
@@ -569,6 +588,8 @@ Scripts and CI:
   only Node built-ins and `./*.mjs`.
 - A new npm tree goes in `env.mjs` `NPM_TREES` and `ci.yml`. Every `uses:` pinned to a 40-hex
   sha with `# vX.Y.Z`; checkouts `persist-credentials: false`. CI runs `uv sync --locked`.
+- `openspec archive` stops when a MODIFIED requirement lacks a scenario of the main spec. When the change replaces it on
+  purpose, remove that scenario from the main spec, then archive; else add it to the change.
 - Shell heredocs in Claude Code's Bash here turn `\\` into `\`: write backslash content with
   Edit/Write.
 

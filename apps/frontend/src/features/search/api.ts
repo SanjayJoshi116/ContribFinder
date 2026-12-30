@@ -5,8 +5,9 @@ import type { KeywordSearch, SyncJob } from '@/api/types'
 import { isActive } from '@/app/jobTransitions'
 
 // Under ['jobs'], so delete-data removes it. It holds the results too: they change only with
-// the job, so no data version covers them.
-const keywordSearchKey = ['jobs', 'keyword-search'] as const
+// the job and with what the user saves or hides (features/feedback/api.ts), so no data version
+// covers them.
+export const keywordSearchKey = ['jobs', 'keyword-search'] as const
 const SEARCH_POLL_INTERVAL_MS = 2000
 
 /** The latest keyword search with its results. Polls while it runs. */
@@ -36,6 +37,7 @@ export function useStartKeywordSearch() {
         unchecked_count: 0,
         incomplete: false,
         outcome: null,
+        hidden_count: 0,
         results: [],
       })
     },

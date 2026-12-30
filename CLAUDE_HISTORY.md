@@ -2296,6 +2296,45 @@ values and `GET /api/v1/issues` (OpenAPI stays `2.0.0`). Migrations: `issues.000
   types, lint, format and build. Still open: `check_github_api`, screenshots.
 
 
+**Saved, hidden and searched projects; stricter production start**  v0.12.88
+
+Thirteen OpenSpec changes from the modules `recommendations`, `feedback` and `core` of `ideas.md`. Eleven were archived
+2026-12-30; `distinct-card-reasons` and `preview-config-on-stored-list` wait for the sheet of K-9. Two more are specified but not built: `admin-through-github` (owner, 2026-12-30: "not now") and
+`hide-issue` (after K-9 and `issue-list`). The API only gains fields, values and endpoints
+(`POST /saved/{repository_id}`, `POST` and `PATCH /dismissed/{repository_id}`; OpenAPI stays `2.0.0`). Migrations:
+`feedback.0007` to `0010`, `recommendations.0011`. No ranking change.
+- `distinct-card-reasons`: `features/recommendations/cardReasons.ts` chooses three reasons; score, order and
+  stored reasons stay.
+- `saved-projects-keep-match`, `issues-of-saved-projects`: each generation also ranks saved projects outside
+  the pool; label, reasons and issue ids are kept on `SavedRepository`.
+- `act-on-search-results`: save and hide by repository id, only from the user's latest search;
+  `KeywordSearchResult.issue_ids`.
+- `preview-config-on-stored-list`: command `preview_config`, no verdict.
+- `undo-keeps-saves`: `DismissedRepository.saved_at`; `reason-after-hiding`: the menu next to Dismiss is gone;
+  `already-known-is-no-miss`; `feedback-event-context`: `signal_scores` and issue facts on the event, never
+  returned by the API.
+- `startup-checks-limits-and-schema`: check `core.E061`, refusal while migrations are missing. A database that is
+  ahead is allowed, one that cannot be reached only gives a warning. Found on the way: Celery only logs an error raised by a
+  signal handler, so worker and beat had started with invalid settings; they now stop with `SystemExit`.
+- `health-by-database-only`: 200 and `degraded` without Redis; last success of every periodic task.
+- `no-stored-answers`: `ResponseHeadersMiddleware` (was `ContentSecurityPolicyMiddleware`).
+- `readable-error-logs`: `details.error_id`; `code` and `state` are masked only as whole or OAuth names.
+- `/simplify` (batch 92), `/code-review` (batch 93, all fixed) and `/security-review` (batch 94, no findings). Owner
+  decisions: a project whose name was taken shows its old name without a link; a check from before a
+  restore asks to search again.
+- Known limits: `DB_CONN_MAX_AGE` has no system check; the note "Renamed or deleted on GitHub" can stay for good on
+  a hidden project that is in no pool; searches from before the fix keep the old "you hid it" text; the log
+  filter does not fully mask a password in an address that contains an unescaped `/`, `@` or quote.
+- Checked when this entry was written: ruff, mypy, migration check, OpenAPI sync, frontend types, lint and format,
+  `openspec validate --strict`. Full test run afterwards, 2026-12-30 (batch 95): backend 3,012, frontend 432 and browser
+  14 passed, frontend build fine; one wrong test fixed. Not run: `check_github_api`. Screenshots not retaken.
+- Measured on a migrated copy of the local database: a generation with 200 saved projects outside the pool 1.4 s
+  (0.4 s without); ranking 168 stored projects in a discovery 0.5 s (`stored-projects-as-candidates` 1.4). At its limit of
+  2,000 projects that ranking could take about 6 s.
+- `openspec archive` stopped for `health-by-database-only` and would have for `reason-after-hiding`, because each replaces
+  a scenario; the old scenario was removed from the main spec first.
+
+
 **Post-MVP**: personalized or feedback-based ranking, notifications, contribution tracking,
 contribution plans, similar repositories, observability dashboards (Sentry, Prometheus, Grafana).
 

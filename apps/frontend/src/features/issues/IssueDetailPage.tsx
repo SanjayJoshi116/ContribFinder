@@ -64,7 +64,12 @@ function IssueView({ issue }: { issue: IssueDetail }) {
               About this project
             </Link>
           )}
-          {project.contributing_url && <ContributingGuideLink url={project.contributing_url} />}
+          {project.contributing_url && (
+            <ContributingGuideLink
+              url={project.contributing_url}
+              recommendationId={recommendation.id}
+            />
+          )}
         </div>
         <IssueNotes issue={github} className="text-sm" />
       </header>

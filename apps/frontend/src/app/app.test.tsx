@@ -417,7 +417,8 @@ describe('ended session', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /log out/i }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/your session ended/i)
+    // Not the first alert: the failed logout can be shown for a moment before it.
+    expect(await screen.findByText(/your session ended/i)).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/')
   })
 })

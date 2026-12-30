@@ -110,10 +110,32 @@ def test_redact_masks_secrets(line: str) -> None:
         ("Authorization: token abc123", "Authorization: token [REDACTED]"),
         ("Authorization: abc123", "Authorization: [REDACTED]"),
         ("{'state': 'xyz789'}", "{'state': '[REDACTED]'}"),
+        ("?code=abc123&state=xyz789", "?code=[REDACTED]&state=[REDACTED]"),
+        ("code_verifier=abc123", "code_verifier=[REDACTED]"),
+        ("oauth_state='xyz789'", "oauth_state='[REDACTED]'"),
+        ('{"auth_code": "abc123"}', '{"auth_code": "[REDACTED]"}'),
+        ("GITHUB_CLIENT_SECRET=s3cr3t", "GITHUB_CLIENT_SECRET=[REDACTED]"),
+        ("postgres://user:s3cr3t@host/db", "postgres://user:[REDACTED]@host/db"),
+        ("redis://:s3cr3t@host:6379/1", "redis://:[REDACTED]@host:6379/1"),
     ],
 )
 def test_redact_keeps_the_key_visible(line: str, expected: str) -> None:
     assert redact(line) == expected
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "error_code=rate_limited status_code=404 exit_code=1",
+        "error_code='rate_limited'",
+        "{'status_code': '404', \"job_state\": \"RUNNING\"}",
+        "https://github.com:443/a/b",
+        "redis://host:6379/1",
+        "postgres://user@host:5432/db",
+    ],
+)
+def test_redact_keeps_harmless_values(line: str) -> None:
+    assert redact(line) == line
 
 
 def test_malformed_log_call_does_not_raise() -> None:

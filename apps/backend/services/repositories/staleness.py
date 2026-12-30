@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 
 from django.conf import settings
+from django.db.models import Q
 
 from repositories.models import Repository
 
@@ -26,6 +27,16 @@ RELEASED_MARK = "~"
 
 def is_released_name(full_name: str) -> bool:
     return RELEASED_MARK in full_name
+
+
+def former_name(full_name: str) -> str:
+    """The name a repository had before it gave it up; any other name unchanged."""
+    return full_name.partition(RELEASED_MARK)[0]
+
+
+def released_name() -> Q:
+    """``is_released_name`` as a condition for rows with a ``repository``."""
+    return Q(repository__full_name__contains=RELEASED_MARK)
 
 
 def part_timestamps(repo: Repository) -> dict[str, datetime | None]:

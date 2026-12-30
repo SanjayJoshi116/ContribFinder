@@ -38,7 +38,6 @@ test('saves a project and lists it on the saved page', async ({ page, signInAs }
 test('dismisses a project and brings it back with Undo', async ({ page, signInAs }) => {
   await dashboard(page, signInAs, 'e2e-dismiss')
   const card = page.getByRole('article', { name: 'project-07' })
-  // Exact: "Dismiss with a reason" is a second button on the card.
   await card.getByRole('button', { name: 'Dismiss', exact: true }).click()
   await expect(card).toBeHidden()
   const notice = page.getByRole('status').filter({ hasText: 'Hidden seed-org/project-07' })
@@ -49,6 +48,25 @@ test('dismisses a project and brings it back with Undo', async ({ page, signInAs
   await expect(page.getByRole('article', { name: 'project-07' })).toBeVisible()
   await page.goto('/app/saved')
   await expect(page.getByText('No hidden projects.')).toBeVisible()
+})
+
+test('saves one search result, hides another and undoes it', async ({ page, signInAs }) => {
+  await signInAs('e2e-search')
+  await page.goto('/app/search')
+  const kept = page.getByRole('article', { name: 'found-org/tool-1' })
+  await kept.getByRole('button', { name: 'Save' }).click()
+  await expect(kept.getByRole('button', { name: 'Saved' })).toBeEnabled()
+
+  const other = page.getByRole('article', { name: 'found-org/tool-2' })
+  await other.getByRole('button', { name: 'Dismiss', exact: true }).click()
+  await expect(other).toBeHidden()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(other).toBeVisible()
+
+  await page.goto('/app/saved')
+  await expect(page.getByRole('article', { name: 'found-org/tool-1' })).toContainText(
+    'Matches your profile, but is not in your current recommendations.',
+  )
 })
 
 test('filters the list of issues, opens one and comes back', async ({ page, signInAs }) => {
@@ -69,7 +87,7 @@ test('filters the list of issues, opens one and comes back', async ({ page, sign
 test('the relevant-issues link lands on the issues', async ({ page, signInAs }) => {
   await dashboard(page, signInAs)
   const card = page.getByRole('article', { name: 'project-01' })
-  await card.getByRole('link', { name: /relevant issues/ }).click()
+  await card.getByRole('link', { name: /open issues?/ }).click()
 
   const heading = page.getByRole('heading', { name: 'Relevant issues' })
   await expect(heading).toBeFocused()

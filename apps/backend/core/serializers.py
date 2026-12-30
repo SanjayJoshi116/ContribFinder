@@ -20,7 +20,8 @@ class HealthSerializer(serializers.Serializer[dict[str, object]]):
     )
     background_work = serializers.ChoiceField(
         choices=["ok", "late", "unknown", "not_configured"],
-        help_text="Whether the scheduler and a worker ran lately. Never changes the status.",
+        help_text="Whether every periodic background task succeeded lately. Never changes the "
+        "status.",
     )
 
 

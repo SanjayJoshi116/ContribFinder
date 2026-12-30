@@ -26,7 +26,7 @@ from django.db.models.expressions import Combinable
 from django.db.models.functions import Cast, Ceil, ExtractDay, Greatest
 
 from accounts.models import User
-from feedback.models import DismissedRepository
+from feedback.models import DismissedRepository, SavedRepository
 
 from .models import ActivityLabel, Repository, RepositorySnapshot, UserRepository
 
@@ -74,6 +74,11 @@ def dismissed_by(user: User | int | OuterRef, repository: str = "repository") ->
     """Condition for rows with a ``repository`` (``"pk"`` for repository rows): the user has
     dismissed it."""
     return Exists(DismissedRepository.objects.filter(user=user, repository=OuterRef(repository)))
+
+
+def saved_by(user: User) -> Exists:
+    """Annotation for rows with a ``repository``: the user has saved it."""
+    return Exists(SavedRepository.objects.filter(user=user, repository=OuterRef("repository")))
 
 
 def latest_snapshot(prefix: str = "") -> Prefetch[str, QuerySet[RepositorySnapshot], str]:

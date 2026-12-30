@@ -195,11 +195,13 @@ export interface paths {
     }
     get?: never
     put?: never
-    post?: never
+    /** @description Hide a result of the user's latest keyword search; 404 for any other repository. */
+    post: operations['dismissed_create']
     delete: operations['dismissed_restore']
     options?: never
     head?: never
-    patch?: never
+    /** @description Say why a hidden repository is hidden; 404 when the user has not hidden it. */
+    patch: operations['dismissed_reason']
     trace?: never
   }
   '/api/v1/health/': {
@@ -619,7 +621,8 @@ export interface paths {
     }
     get?: never
     put?: never
-    post?: never
+    /** @description Save a result of the user's latest keyword search; 404 for any other repository. */
+    post: operations['saved_create']
     delete: operations['saved_delete']
     options?: never
     head?: never
@@ -921,7 +924,7 @@ export interface components {
     }
     DismissedRepository: {
       readonly repository_id: number
-      readonly repository: components['schemas']['CandidateRepository']
+      readonly repository: components['schemas']['ListedRepository']
       /** Format: date-time */
       readonly dismissed_at: string
       /** @description The reason given, or null when none. */
@@ -991,7 +994,7 @@ export interface components {
         [key: string]: 'ok' | 'unavailable' | 'not_configured'
       }
       /**
-       * @description Whether the scheduler and a worker ran lately. Never changes the status.
+       * @description Whether every periodic background task succeeded lately. Never changes the status.
        *
        *     * `ok` - ok
        *     * `late` - late
@@ -1222,6 +1225,8 @@ export interface components {
       /** @description Of a completed search for one project; null for a keyword. */
       readonly outcome:
         (components['schemas']['OutcomeEnum'] | components['schemas']['NullEnum']) | null
+      /** @description Results left out because the user has dismissed them. */
+      hidden_count: number
       /** @description Best first. */
       results: components['schemas']['KeywordSearchResult'][]
     }
@@ -1241,6 +1246,9 @@ export interface components {
       readonly activity_label:
         components['schemas']['ActivityLabelEnum'] | components['schemas']['BlankEnum']
       readonly relevant_issue_count: number
+      /** @description Relevant issues that are still open, best first. Empty for a search from before they were stored, whatever `relevant_issue_count` says. */
+      readonly issues: components['schemas']['SearchIssue'][]
+      readonly saved: boolean
     }
     KeywordSearchStartRequest: {
       /** @description A keyword, or one project as owner/name or as its GitHub address. */
@@ -1283,6 +1291,25 @@ export interface components {
       | 'refreshing'
       | 'failed'
     /**
+     * @description A repository that stays listed after another one took its name on GitHub: its stored
+     *     address then opens the other one.
+     */
+    ListedRepository: {
+      readonly full_name: string
+      owner: string
+      readonly name: string
+      readonly description: string
+      /**
+       * Format: uri
+       * @description Null while its name on GitHub belongs to another repository.
+       */
+      readonly html_url: string | null
+      readonly primary_language: string
+      readonly stars: number
+      readonly topics: string[]
+      license: string
+    }
+    /**
      * @description * `strong` - Strong
      *     * `good` - Good
      *     * `partial` - Partial
@@ -1297,6 +1324,17 @@ export interface components {
       readonly avatar_url: string | null
       readonly github_connected: boolean
     }
+    /** @enum {string} */
+    NotRecommendedReasonEnum:
+      | 'matches'
+      | 'no_match'
+      | 'archived'
+      | 'fork'
+      | 'inactive'
+      | 'no_license'
+      | 'not_code'
+      | 'unavailable'
+      | 'unknown'
     /** @enum {unknown} */
     NullEnum: null
     /** @description Observable contribution affordances; null means not yet known. */
@@ -1321,6 +1359,7 @@ export interface components {
       | 'not_code'
       | 'dismissed'
       | 'unchecked'
+      | 'restored'
     PaginatedContributionList: {
       /** @example 123 */
       count: number
@@ -1455,6 +1494,17 @@ export interface components {
        */
       previous?: string | null
       results: components['schemas']['SavedRepository'][]
+    }
+    PatchedDismissReasonRequest: {
+      /**
+       * @description Replaces the reason given before, if any.
+       *
+       *     * `not_my_stack` - Not my stack
+       *     * `too_big` - Too big
+       *     * `inactive` - Inactive
+       *     * `already_know` - Already know it
+       */
+      reason?: components['schemas']['DismissReasonEnum']
     }
     PoolCounts: {
       total: number
@@ -1707,23 +1757,43 @@ export interface components {
     SaveResult: {
       saved: boolean
     }
+    SavedMatch: {
+      readonly match_label: components['schemas']['MatchLabelEnum']
+      readonly reasons: components['schemas']['Reason'][]
+      /** @description Relevant issues that are still open, best first. */
+      readonly issues: components['schemas']['SearchIssue'][]
+    }
     SavedRecommendation: {
       readonly id: number
       readonly match_label: components['schemas']['MatchLabelEnum']
       readonly reasons: components['schemas']['Reason'][]
+      readonly relevant_issue_count: number
     }
     SavedRepository: {
       readonly repository_id: number
-      readonly repository: components['schemas']['CandidateRepository']
+      readonly repository: components['schemas']['ListedRepository']
       /** Format: date-time */
       readonly saved_at: string
       /** @description Current activity label; empty when unknown. */
       readonly activity_label:
         components['schemas']['ActivityLabelEnum'] | components['schemas']['BlankEnum']
-      /** @description The current recommendation, or null when it is no longer recommended. */
+      /** @description The current recommendation, or null when it is not recommended. */
       readonly recommendation: components['schemas']['SavedRecommendation'] | null
+      /** @description Null when it is recommended. */
+      readonly not_recommended_reason:
+        | (components['schemas']['NotRecommendedReasonEnum'] | components['schemas']['NullEnum'])
+        | null
+      /** @description How it matched at the last generation; only with the reason `matches`. */
+      readonly match: components['schemas']['SavedMatch'] | null
       /** @description A merged pull request or push of the user there is stored. */
       readonly contributed: boolean
+    }
+    SearchIssue: {
+      readonly number: number
+      readonly title: string
+      readonly contribution_type: components['schemas']['ContributionTypeEnum']
+      /** Format: uri */
+      readonly url: string
     }
     /**
      * @description Setup facts seen at the repository root: true found, false not found there, null not
@@ -2228,6 +2298,64 @@ export interface operations {
       }
     }
   }
+  dismissed_create: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        repository_id: number
+      }
+      cookie?: never
+    }
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['DismissRequest']
+        'application/x-www-form-urlencoded': components['schemas']['DismissRequest']
+        'multipart/form-data': components['schemas']['DismissRequest']
+      }
+    }
+    responses: {
+      /** @description Done. */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+    }
+  }
   dismissed_restore: {
     parameters: {
       query?: never
@@ -2255,6 +2383,64 @@ export interface operations {
         }
       }
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+    }
+  }
+  dismissed_reason: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        repository_id: number
+      }
+      cookie?: never
+    }
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['PatchedDismissReasonRequest']
+        'application/x-www-form-urlencoded': components['schemas']['PatchedDismissReasonRequest']
+        'multipart/form-data': components['schemas']['PatchedDismissReasonRequest']
+      }
+    }
+    responses: {
+      /** @description Done. */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -4182,6 +4368,51 @@ export interface operations {
         }
       }
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+    }
+  }
+  saved_create: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        repository_id: number
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SaveResult']
+        }
+      }
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      404: {
         headers: {
           [name: string]: unknown
         }

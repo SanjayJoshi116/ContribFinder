@@ -1,6 +1,7 @@
 import type { Recommendation } from '@/api/types'
 import { ExternalLink } from '@/components/ExternalLink'
 import { Fact } from '@/components/Fact'
+import { recordFeedback } from '@/features/feedback/api'
 
 import { SETUP_LABELS, UNAVAILABLE } from './messages'
 
@@ -26,9 +27,19 @@ export function SetupFacts({ setup }: { setup: Recommendation['setup'] }) {
   )
 }
 
-export function ContributingGuideLink({ url }: { url: string }) {
+export function ContributingGuideLink({
+  url,
+  recommendationId,
+}: {
+  url: string
+  recommendationId: number
+}) {
   return (
-    <ExternalLink href={url} className="underline-offset-2 hover:underline">
+    <ExternalLink
+      href={url}
+      className="underline-offset-2 hover:underline"
+      onOpen={() => recordFeedback(recommendationId, 'opened_repository')}
+    >
       Read the contributing guide
     </ExternalLink>
   )

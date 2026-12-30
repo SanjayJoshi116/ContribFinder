@@ -1,3 +1,4 @@
+import re
 from unittest.mock import patch
 
 import pytest
@@ -56,6 +57,40 @@ def test_throttled_envelope_and_retry_after(api_client: APIClient) -> None:
     assert "Retry-After" in response.headers
 
 
+def _error_number(client: APIClient, path: str, caplog: pytest.LogCaptureFixture) -> str:
+    """The answer's number, after checking that one log entry holds it and the traceback."""
+    caplog.clear()
+    client.raise_request_exception = False
+    response = client.get(path)
+    assert response.status_code == 500
+    assert "secret internal detail" not in response.content.decode()
+    number = response.json()["error"]["details"]["error_id"]
+    assert re.fullmatch(r"[0-9a-f]{8}", number)
+    [entry] = [r for r in caplog.records if number in r.getMessage()]
+    assert entry.exc_info
+    assert isinstance(entry.exc_info[1], RuntimeError)
+    return str(number)
+
+
+@pytest.mark.parametrize("path", ["/api/v1/_test/boom/", "/api/v1/_test/broken/"])
+def test_an_error_number_leads_to_the_traceback(
+    api_client: APIClient, caplog: pytest.LogCaptureFixture, path: str
+) -> None:
+    first = _error_number(api_client, path, caplog)
+    assert _error_number(api_client, path, caplog) != first
+
+
+def test_an_expected_error_has_no_number(api_client: APIClient) -> None:
+    for path in ("/api/v1/_test/protected/", "/api/v1/_test/denied/", "/api/v1/no-such/"):
+        assert "error_id" not in api_client.get(path).content.decode()
+
+
+def test_an_unhandled_error_still_rolls_back(api_client: APIClient) -> None:
+    with patch("config.exceptions.set_rollback") as rollback:
+        api_client.get("/api/v1/_test/boom/")
+    rollback.assert_called_once_with()
+
+
 def test_unhandled_error_hides_internals(api_client: APIClient) -> None:
     response = api_client.get("/api/v1/_test/boom/")
     assert response.status_code == 500
@@ -88,8 +123,9 @@ def test_health_degraded_when_redis_down(api_client: APIClient, settings) -> Non
     with patch("core.health.redis.Redis.from_url") as from_url:
         from_url.return_value.ping.side_effect = ConnectionError("redis://:pw@host")
         response = api_client.get("/api/v1/health/")
-    assert response.status_code == 503
+    assert response.status_code == 200  # the app answers without Redis
     body = response.json()
+    assert body["status"] == "degraded"
     assert body["checks"] == {"database": "ok", "redis": "unavailable"}
     assert "redis://" not in response.content.decode()
 
@@ -103,14 +139,16 @@ def test_health_reuses_one_redis_client(api_client: APIClient, settings) -> None
     assert from_url.return_value.ping.call_count == 2
 
 
-def test_health_degraded_when_database_down(api_client: APIClient) -> None:
+@pytest.mark.parametrize("redis", ["ok", "unavailable"])
+def test_health_degraded_when_database_down(api_client: APIClient, redis: str) -> None:
     with (
-        patch("core.health.check_redis", return_value="ok"),
+        patch("core.health.check_redis", return_value=redis),
         patch("core.health.connection.cursor", side_effect=Exception("db down")),
     ):
         response = api_client.get("/api/v1/health/")
     assert response.status_code == 503
-    assert response.json()["checks"]["database"] == "unavailable"
+    assert response.json()["status"] == "degraded"
+    assert response.json()["checks"] == {"database": "unavailable", "redis": redis}
 
 
 def test_security_headers_present(api_client: APIClient) -> None:

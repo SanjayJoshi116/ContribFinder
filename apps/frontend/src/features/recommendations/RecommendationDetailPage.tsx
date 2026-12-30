@@ -258,7 +258,9 @@ function RecommendationView({
                 value={yesNo(rec.openness[key])}
                 note={
                   key === 'contributing' &&
-                  rec.contributing_url && <ContributingGuideLink url={rec.contributing_url} />
+                  rec.contributing_url && (
+                    <ContributingGuideLink url={rec.contributing_url} recommendationId={rec.id} />
+                  )
                 }
               />
             ))}

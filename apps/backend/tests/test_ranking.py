@@ -127,6 +127,46 @@ def test_reason_texts() -> None:
     }
 
 
+def tech(slug: str, name: str, goal: bool = False) -> dict[str, object]:
+    return {"slug": slug, "name": name, "share": 0.4, "confidence": 0.8, "goal": goal}
+
+
+HTML, CSS, PYTHON = tech("html", "HTML"), tech("css", "CSS"), tech("python", "Python")
+
+
+@pytest.mark.parametrize(
+    ("evidence", "text"),
+    [
+        ((HTML, PYTHON, tech("django", "Django")), "Shares Python and Django with your profile"),
+        ((HTML, CSS), "Shares HTML and CSS with your profile"),
+        (
+            (PYTHON, tech("css", "CSS", goal=True)),
+            "Shares Python with your profile; also uses CSS, which you want to learn",
+        ),
+        ((HTML, tech("rust", "Rust", goal=True)), "Uses Rust, which you want to learn"),
+    ],
+)
+def test_skill_reason_leaves_markup_out_when_it_names_something_else(evidence, text) -> None:
+    reason = next(
+        r
+        for r in reasons_for(all_signals(skill=Signal(0.6, evidence)), V1_WEIGHTS)
+        if r.type == "skill"
+    )
+    assert reason.text == text
+    assert reason.detail == {"items": [dict(item) for item in evidence]}  # nothing hidden
+
+
+def test_language_reason_leaves_markup_out_of_the_further_languages() -> None:
+    def text(*evidence: dict[str, object]) -> str:
+        found = reasons_for(all_signals(language=Signal(0.6, evidence)), V1_WEIGHTS)
+        return next(r.text for r in found if r.type == "language")
+
+    main = "Written partly in Python, one of your strongest languages"
+    assert text(PYTHON, HTML, CSS) == main
+    assert text(PYTHON, HTML, tech("go", "Go")) == f"{main}; also uses Go"
+    assert text(HTML) == "Written partly in HTML, one of your strongest languages"
+
+
 def test_zero_signal_gives_no_reason() -> None:
     reasons = reasons_for(all_signals(interest=ZERO), V1_WEIGHTS)
     assert "interest" not in {r.type for r in reasons}

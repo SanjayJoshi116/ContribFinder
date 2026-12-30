@@ -58,7 +58,7 @@ def test_unknown_difficulties_still_zero_in_weighted_mode() -> None:
     assert match.issue_fit.value > 0 and match.difficulty_fit.value == 0
 
 
-PY = {"name": "Python", "share": 0.9, "confidence": 0.9, "repo_count": 3}
+PY = {"slug": "python", "name": "Python", "share": 0.9, "confidence": 0.9, "repo_count": 3}
 SIGNALS = {
     "skill": Signal(0.8, (PY,)),
     "language": Signal(0.8, (PY,)),

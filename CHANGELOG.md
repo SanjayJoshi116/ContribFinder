@@ -7,6 +7,67 @@ the minor version (`0.x.0`).
 
 ## [Unreleased]
 
+## [0.12.88] - 2026-12-30
+
+Saved, hidden and searched projects that lead somewhere, and a stricter production start (OpenSpec
+`distinct-card-reasons`, `saved-projects-keep-match`, `act-on-search-results`,
+`preview-config-on-stored-list`, `undo-keeps-saves`, `already-known-is-no-miss`, `reason-after-hiding`,
+`feedback-event-context`, `issues-of-saved-projects`, `startup-checks-limits-and-schema`,
+`health-by-database-only`, `no-stored-answers`, `readable-error-logs`; ideas.md modules
+`recommendations`, `feedback` and `core`). The API only gains fields, values and endpoints (OpenAPI
+stays `2.0.0`), but the health answer has another status code without Redis. Migrations: `feedback.0007` to `0010` and
+`recommendations.0011`. The ranking does not change. Backend, frontend and browser tests pass. Measured on a copy
+of the local database: a generation with 200 saved projects outside the pool takes 1.4 s, ranking the stored
+projects during a discovery 0.5 s.
+
+**Before updating a production installation:** run `python manage.py migrate` first. The web server,
+worker and scheduler no longer start on a database that lacks a migration, and the worker and scheduler no
+longer start with invalid settings.
+
+### Added
+
+- Results of your latest GitHub search can be saved and hidden, with the same reasons and undo as
+  recommendations, and list their matching issues with links to GitHub.
+- Saved projects that are not recommended show whether they still match, with label and reasons, or why
+  they are left out (for example because they are archived).
+- Saved projects show their matching issues.
+- Hidden projects show their description, when you hid them and a link to GitHub. The reason can be
+  added or changed at any time.
+- "Remove" on the saved page asks first when the project could not be saved again.
+- An unexpected error shows a short number that also stands in the log next to its cause.
+- `preview_config` shows what a scoring configuration would change in one user's stored list.
+- Production refuses to start when a request limit is not a positive number per second, minute, hour or
+  day, and while migrations are not applied.
+
+### Changed
+
+- A card shows three reasons that differ, among them the matching issues, which link to the list. HTML
+  and CSS are no longer named next to other technologies.
+- The reason for hiding a project is asked in the notice after hiding it, not in a menu before.
+- "Already know it" counts neither for nor against a configuration in `feedback_report`.
+- Feedback events keep the signal values of the recommendation, and an opened issue its type and
+  difficulty. Opening the contributing guide or a saved project on GitHub is recorded while the project is
+  recommended. The privacy page says so.
+- **Monitoring:** without Redis `/api/v1/health/` answers 200 with `status: degraded` instead of 503. Only an
+  unreachable database gives 503.
+- `background_work` is `late` when any periodic task missed three of its runs, not only the job recovery.
+  The log names the task.
+
+### Fixed
+
+- Undo and Restore save a project again that was saved when it was hidden, with its first save time, and do not
+  mark it as new.
+- The production worker and scheduler only logged invalid settings and started anyway.
+- A saved or hidden project whose name on GitHub now belongs to another project no longer links to that one.
+- `feedback_report` recognizes an undo after the project was renamed.
+- Checking a project no longer says that you hid it after you restored it.
+
+### Security
+
+- Browsers and proxies are told not to store API answers (`Cache-Control: private, no-store`).
+- The log filter masks passwords inside addresses. It no longer masks harmless values such as
+  `status_code` and `error_code`.
+
 ## [0.12.87] - 2026-12-30
 
 Issues that fit you, in one list, with fewer false matches (OpenSpec `match-issues-by-content`,

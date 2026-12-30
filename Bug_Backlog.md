@@ -1,7 +1,7 @@
 # Bug Backlog
 
 Findings from the codebase sweep on 2026-10-19 (v0.12.0, `main` @ 50acbb8) and the reviews of
-each fix release since; current through 0.12.87. Order: the full review sweep (top priority),
+each fix release since; current through 0.12.88. Order: the full review sweep (top priority),
 open items and known gaps, the release index, the fix-batch plan
 (nearly all shipped), the totals, then the review history (oldest first) with every row as
 verified.
@@ -100,7 +100,7 @@ review sweep is complete (2026-11-15). Fix-diff review of 0.12.70–0.12.74: bat
 0.12.75. 0.12.83: one `/simplify` (batch 80), one `/code-review` with older bugs (batch 81; CR10-1…CR10-5
 fixed) and one `/security-review` (no findings), all before commit. 0.12.85: one `/simplify` (batch 85), one
 `/code-review` with older bugs (batch 86, all fixed) and one `/security-review` (no findings), all before commit. 0.12.86 and 0.12.87 together: one `/simplify`
-(batch 87), one `/code-review` with older bugs (batch 88, all fixed) and one `/security-review` (batch 89, two notes, fixed), then a second `/code-review` (batch 90, all fixed) and `/security-review` (batch 91, no findings, two notes), all before commit; tests pass (2026-12-30). 0.12.78–0.12.80: one `/simplify` (batch 77; SIM6-9…SIM6-14 skipped) and one fix-diff
+(batch 87), one `/code-review` with older bugs (batch 88, all fixed) and one `/security-review` (batch 89, two notes, fixed), then a second `/code-review` (batch 90, all fixed) and `/security-review` (batch 91, no findings, two notes), all before commit; tests pass (2026-12-30). 0.12.88: one `/simplify` (batch 92), one `/code-review` with older bugs (batch 93, all fixed) and one `/security-review` (batch 94, no findings), then the first full test run (batch 95, one wrong test, fixed), all before commit; tests pass (2026-12-30). 0.12.78–0.12.80: one `/simplify` (batch 77; SIM6-9…SIM6-14 skipped) and one fix-diff
 `/code-review` (batch 78; CR9-1…CR9-8 fixed, CR9-9, CR9-10 rejected), all before commit.
 Batches 44–46 (0.12.55–0.12.57): one `/simplify` (batch 51; SIM2-9…SIM2-12 skipped, SIM2-9 then
 fixed as CR-1) and one fix-diff `/code-review` (batch 52, all fixed) over their combined diff.
@@ -262,6 +262,10 @@ later reviews). Every verified row is in exactly one batch (A-10 dropped). All s
 | 89 | **Security review of 0.12.86 and 0.12.87** | SEC2-1, SEC2-2 | `/security-review` after batch 88, 2026-12-29: no HIGH or MEDIUM findings, two notes. Both fixed in 0.12.87. |
 | 90 | **Second review of 0.12.87** | CR14-1…CR14-7 | `/code-review` (high, older bugs included) of the uncommitted code after batch 89, 2026-12-30. All fixed in 0.12.87. |
 | 91 | **Second security review of 0.12.87** | SEC3-1, SEC3-2 | `/security-review` after batch 90, 2026-12-30: no findings, two notes. SEC3-1 fixed in 0.12.87, SEC3-2 not needed. |
+| 92 | **`/simplify` of 0.12.88** | SIM11-1…SIM11-4 | Four cleanup agents over the uncommitted 0.12.88 code, 2026-12-30. All fixed in 0.12.88. |
+| 93 | **Review of 0.12.88** | CR15-1…CR15-5 | `/code-review` (older bugs included) after batch 92, 2026-12-30. All fixed in 0.12.88. |
+| 94 | **Security review of 0.12.88** | none | `/security-review` after batch 93, 2026-12-30: no findings. |
+| 95 | **First full test run of 0.12.88** | TST-88-1 | Backend, frontend and browser tests after batch 94, 2026-12-30. One wrong test, fixed in 0.12.88. |
 
 Shipped: batch 1 in 0.12.1, 2 in 0.12.2, 3 in 0.12.3, 4 in 0.12.4, 5 and 12 in 0.12.5, 6 (with
 W-1…W-10) in 0.12.6, 7 and 13 in 0.12.7, 9 and 14 in 0.12.8, 10 and 15 in 0.12.9, 11 and 17 in
@@ -2327,3 +2331,44 @@ Batch 91. Source: `/security-review` after batch 90: no findings. Two notes.
 |---|---|---|---|---|
 | SEC3-1 | hardening | `services/github/client.py` | A GitHub answer without the `private` field was taken as public. | fixed: an invalid response; test |
 | SEC3-2 | privacy | stored repositories | Private rows stored before 0.12.87 with a wider token scope would stay until their refresh. | not needed: no installation ever ran with `GITHUB_OAUTH_SCOPES` set (owner) |
+
+## `/simplify` of 0.12.88 (2026-12-30)
+
+Batch 92. Source: four review agents (reuse, simplification, efficiency, altitude) over the uncommitted code.
+Fixes grouped here.
+
+| ID | Type | Where | Finding | Status |
+|---|---|---|---|---|
+| SIM11-1 | reuse | saved, search and recommendation serializers | Stored issue ids were turned into open issues in more than one place. | fixed: `issues.queries.attach_open_issues` |
+| SIM11-2 | reuse | `repositories/queries.py`, `services/repositories/staleness.py` | Repeated queries for saved projects and released names. | fixed: `saved_by`, `released_name` |
+| SIM11-3 | simplification | `services/feedback.py`, `services/ranking/explain.py` | Repeated lookup of the latest event and wording of skills. | fixed: `_latest_event`, `_skill` |
+| SIM11-4 | reuse | `DisconnectSection.tsx`, `messages.ts` files | Own copy of the button that asks first; untidy texts. | fixed: `ConfirmButton` |
+
+## Review of 0.12.88 (2026-12-30)
+
+Batch 93. Source: `/code-review --include-pre-existing` after batch 92. Its agent also ran tests, before the fixes.
+
+| ID | Type | Where | Finding → failure | Status |
+|---|---|---|---|---|
+| CR15-1 | bug | saved and hidden lists | A project whose name was taken on GitHub linked to the project that has the name now, or showed `owner/name~id`. | fixed (owner's decision): former name without a link; tests |
+| CR15-2 | bug | `services/evaluation/feedback_report.py` | An undo after a rename was not matched to its dismissal or save. | fixed: grouped by repository id, by name only without one; test |
+| CR15-3 | bug | `services/keyword_search/service.py` | A check of one project still said "you hid it" after a restore. | fixed (owner's decision): outcome `restored`, asks to search again; test |
+| CR15-4 | test | `test_feedback.py` | `test_restored_projects_cost_no_query_each` failed (30 instead of 29 queries). | fixed; passes in batch 95 |
+| CR15-5 | test | `app.test.tsx` | The sign-out test failed at random. | fixed: waits for the message; passes in batch 95 |
+
+## Security review of 0.12.88 (2026-12-30)
+
+Batch 94. Source: `/security-review` after batch 93, by reading only: no findings. Known limit: the log filter does not fully
+mask a password in an address that contains an unescaped `/`, `@` or quote; before 0.12.88 it masked none.
+
+## First full test run of 0.12.88 (2026-12-30)
+
+Batch 95. Backend 3,012 passed, ruff and mypy clean; frontend 431 of 432 passed, then all 432 after the fix; browser
+tests 14 passed. The dashboard, issue list, search and saved pages were also looked at with seeded users at 1280 and 375 px:
+no page errors, nothing wider than the screen.
+
+| ID | Type | Where | Finding | Status |
+|---|---|---|---|---|
+| TST-88-1 | test | `feedback.test.tsx` | "links no project whose name on GitHub belongs to another one" answered addresses without `?page_size=50` and wrapped `page()` in `json()`, so the page showed its error text. The app was right. | fixed |
+
+Also added: a test that `check_github_api` names a missing address of the contributing guide.

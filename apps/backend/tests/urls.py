@@ -67,12 +67,18 @@ def denied_view(request: HttpRequest) -> HttpResponse:
     raise PermissionDenied
 
 
+def broken_view(request: HttpRequest) -> HttpResponse:
+    """A plain Django view (not DRF) with a fault."""
+    raise RuntimeError("secret internal detail")
+
+
 test_api = [
     path("validate/", ValidateView.as_view()),
     path("protected/", ProtectedView.as_view()),
     path("throttled/", ThrottledView.as_view()),
     path("boom/", BoomView.as_view()),
     path("denied/", denied_view),
+    path("broken/", broken_view),
 ]
 
 urlpatterns = [path("api/v1/_test/", include(test_api)), *app_urlpatterns]

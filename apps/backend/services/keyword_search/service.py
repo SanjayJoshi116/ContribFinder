@@ -21,7 +21,7 @@ from django.utils import timezone
 from accounts.models import User
 from feedback.models import DismissedRepository
 from jobs.models import SyncJob
-from recommendations.models import KeywordSearch, KeywordSearchResult, SearchOutcome
+from recommendations.models import RESTORED, KeywordSearch, KeywordSearchResult, SearchOutcome
 from repositories.models import Repository
 from services.discovery.developer import github_login, owned_names, skill_signals
 from services.discovery.filters import (
@@ -47,7 +47,7 @@ from services.job_guard import heartbeat, job_write, merge_metadata, save_progre
 from services.jobs import KEYWORD_SEARCH_STEPS
 from services.locks import lock_developer
 from services.matching.features import load_developer, load_repositories
-from services.ranking.explain import reasons
+from services.ranking.explain import as_json, reasons
 from services.ranking.service import active_config, rank_stored, technologies_json
 from services.repositories.batch import analyze_batch, needs_analysis
 from services.repositories.lifecycle import recheck_eligibility
@@ -59,6 +59,17 @@ Step = SyncJob.StepState
 
 class SearchRefused(PermanentJobError):
     code = "search_refused"
+
+
+def current_outcome(search: KeywordSearch) -> str:
+    """The stored outcome, unless the project was hidden then and is not any more."""
+    github_id = search.job.metadata.get("project_github_id")
+    if search.outcome != SearchOutcome.DISMISSED or github_id is None:
+        return search.outcome
+    hidden = DismissedRepository.objects.filter(
+        user_id=search.job.user_id, repository__github_id=github_id
+    )
+    return search.outcome if hidden.exists() else RESTORED
 
 
 class KeywordSearchService:
@@ -171,10 +182,8 @@ class KeywordSearchService:
                     technologies=technologies_json(dict(s.techs), dev),
                     activity_label=s.repo.snapshot.activity_label if s.repo.snapshot else "",
                     relevant_issue_count=len(s.issues.issues),
-                    reasons=[
-                        {"type": reason.type, "text": reason.text, "detail": reason.detail}
-                        for reason in reasons(s.signals, s.parts)
-                    ],
+                    issue_ids=[m.issue.id for m in s.issues.issues],
+                    reasons=as_json(reasons(s.signals, s.parts)),
                 )
                 for position, s in enumerate(ranked, start=1)
             )
@@ -206,7 +215,9 @@ class KeywordSearchService:
             if gh is not None and not outcome:
                 chosen = [(self._store([gh])[gh.github_id].pk, 1)]
             KeywordSearch.objects.filter(pk=self.search.pk).update(outcome=outcome)
-            merge_metadata(self.job, {"chosen": chosen})
+            # The project itself: its name may change before `current_outcome` asks for it.
+            project_id = gh.github_id if gh is not None else None
+            merge_metadata(self.job, {"chosen": chosen, "project_github_id": project_id})
         self.search.outcome = outcome
 
     def _store(self, repos: list[GitHubRepo]) -> dict[int, Repository]:

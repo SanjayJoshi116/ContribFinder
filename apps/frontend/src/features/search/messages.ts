@@ -1,5 +1,6 @@
 import type { ApiError } from '@/api/client'
 import type { KeywordSearch, SearchOutcome, SyncJob } from '@/api/types'
+import { RULE_TEXT } from '@/features/recommendations/messages'
 import {
   GITHUB_FAILURES,
   STALLED_NOTICE,
@@ -64,19 +65,23 @@ const PROJECT_TEXT: Record<SearchOutcome, (name: string) => string> = {
   no_match: (name) => `${name} does not match your public profile.`,
   not_found: (name) => `No public project named ${name} was found on GitHub. Check the spelling.`,
   own_repository: notRecommended('it is your own'),
-  archived: notRecommended('it is archived'),
-  fork: notRecommended('it is a fork of another project'),
-  inactive: notRecommended('nothing was pushed to it for a long time'),
-  no_license: notRecommended('it has no license'),
-  not_code: notRecommended('it is a list or documentation, not a code project'),
+  archived: notRecommended(RULE_TEXT.archived),
+  fork: notRecommended(RULE_TEXT.fork),
+  inactive: notRecommended(RULE_TEXT.inactive),
+  no_license: notRecommended(RULE_TEXT.no_license),
+  not_code: notRecommended(RULE_TEXT.not_code),
   dismissed: notRecommended('you hid it. You can restore it from your hidden projects'),
+  restored: (name) => `You restored ${name}. Search again to see whether it matches your profile.`,
   unchecked: (name) => `${name} could not be checked. Try again later.`,
 }
 
 /** The outcome of a completed search in words. */
 export function outcomeText(search: KeywordSearch): string {
-  if (search.outcome) return PROJECT_TEXT[search.outcome](search.keyword ?? '')
-  const { keyword, results, left_out_count, unchecked_count, incomplete } = search
+  const { keyword, results, left_out_count, unchecked_count, incomplete, hidden_count } = search
+  if (search.outcome) {
+    const hiddenSince = search.outcome === 'match' && hidden_count > 0
+    return PROJECT_TEXT[hiddenSince ? 'dismissed' : search.outcome](keyword ?? '')
+  }
   const leftOut =
     left_out_count > 0
       ? ` ${projects(left_out_count)} found on GitHub ${left_out_count === 1 ? 'was' : 'were'} left out because they do not fit your profile.`
@@ -88,8 +93,19 @@ export function outcomeText(search: KeywordSearch): string {
   const partly = incomplete
     ? ' GitHub answered only in part, so projects may be missing. Try again later.'
     : ''
+  if (hidden_count > 0 && results.length === 0) {
+    const all =
+      hidden_count === 1
+        ? `You hid the project for “${keyword}” that matches your profile. You can restore it from your hidden projects.`
+        : `You hid all ${projects(hidden_count)} for “${keyword}” that match your profile. You can restore them from your hidden projects.`
+    return `${all}${leftOut}${unchecked}${partly}`
+  }
+  const hidden =
+    hidden_count > 0
+      ? ` ${projects(hidden_count)} you hid ${hidden_count === 1 ? 'is' : 'are'} not shown.`
+      : ''
   if (results.length === 0) {
     return `No project found for “${keyword}” matches your profile.${leftOut}${unchecked}${partly || ' Try another keyword.'}`
   }
-  return `${projects(results.length)} for “${keyword}” ${results.length === 1 ? 'matches' : 'match'} your profile.${leftOut}${unchecked}${partly}`
+  return `${projects(results.length)} for “${keyword}” ${results.length === 1 ? 'matches' : 'match'} your profile.${hidden}${leftOut}${unchecked}${partly}`
 }

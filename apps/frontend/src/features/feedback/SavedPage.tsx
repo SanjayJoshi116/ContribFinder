@@ -1,20 +1,50 @@
 import { Link } from 'react-router'
 
-import type { DismissedRepository, SavedRepository } from '@/api/types'
+import type { DismissedRepository, DismissReason, SavedRepository } from '@/api/types'
+import { ConfirmButton } from '@/components/ConfirmButton'
 import { ExternalLink } from '@/components/ExternalLink'
 import { Loaded } from '@/components/Loaded'
 import { Button } from '@/components/ui/button'
+import { IssueLinks } from '@/features/recommendations/IssueLinks'
 import { ACTIVITY_TEXT } from '@/features/recommendations/messages'
 import { MatchBadge, PastContribution } from '@/features/recommendations/RecommendationCard'
-import { formatDate } from '@/lib/format'
+import { countOf, formatDate } from '@/lib/format'
 
-import { useDismissed, useRestore, useSaved, useUnsaveRepository } from './api'
-import { DISMISS_REASON_TEXT, FAILED_TEXT } from './messages'
+import {
+  recordFeedback,
+  useDismissed,
+  useDismissReason,
+  useRestore,
+  useSaved,
+  useUnsaveRepository,
+} from './api'
+import { DISMISS_REASON_TEXT, DISMISS_REASONS, FAILED_TEXT, NOT_RECOMMENDED_TEXT } from './messages'
 import { Failed } from './RecommendationActions'
+
+/** No link while another project has the name: the stored address opens that one. */
+function ProjectLink({
+  repository,
+  onOpen,
+}: {
+  repository: SavedRepository['repository']
+  onOpen?: () => void
+}) {
+  if (!repository.html_url) return <span>Renamed or deleted on GitHub</span>
+  return (
+    <ExternalLink
+      href={repository.html_url}
+      className="text-foreground underline-offset-2 hover:underline"
+      onOpen={onOpen}
+    >
+      Open on GitHub
+    </ExternalLink>
+  )
+}
 
 function SavedEntry({ entry }: { entry: SavedRepository }) {
   const unsave = useUnsaveRepository()
-  const { repository, recommendation } = entry
+  const { repository, recommendation, not_recommended_reason: why } = entry
+  const match = recommendation ?? entry.match
   const headingId = `saved-${entry.repository_id}`
   return (
     <article aria-labelledby={headingId} className="space-y-2 rounded-md border p-4">
@@ -32,35 +62,51 @@ function SavedEntry({ entry }: { entry: SavedRepository }) {
           <p className="text-muted-foreground text-xs">Saved {formatDate(entry.saved_at)}</p>
           {entry.contributed && <PastContribution />}
         </div>
-        {recommendation && <MatchBadge label={recommendation.match_label} />}
+        {match && <MatchBadge label={match.match_label} />}
       </header>
       {repository.description && <p className="text-sm">{repository.description}</p>}
-      {recommendation ? (
-        recommendation.reasons.length > 0 && (
-          <p className="text-muted-foreground text-sm">{recommendation.reasons[0]!.text}</p>
-        )
-      ) : (
-        <p className="text-muted-foreground text-sm">
-          No longer recommended: it no longer fits your latest profile or the project changed.
-        </p>
+      {match?.reasons[0] && (
+        <p className="text-muted-foreground text-sm">{match.reasons[0].text}</p>
       )}
+      {why && <p className="text-muted-foreground text-sm">{NOT_RECOMMENDED_TEXT[why]}</p>}
+      {entry.match && <IssueLinks issues={entry.match.issues} />}
       <footer className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         {entry.activity_label && <span>{ACTIVITY_TEXT[entry.activity_label]}</span>}
-        <ExternalLink
-          href={repository.html_url}
-          className="text-foreground underline-offset-2 hover:underline"
-        >
-          Open on GitHub
-        </ExternalLink>
-        <Button
-          variant="outline"
-          size="sm"
-          className="ml-auto"
-          disabled={unsave.isPending}
-          onClick={() => unsave.mutate(entry.repository_id)}
-        >
-          Remove
-        </Button>
+        {recommendation && recommendation.relevant_issue_count > 0 && (
+          <Link
+            to={`/app/recommendations/${recommendation.id}#relevant-issues`}
+            className="text-foreground underline-offset-2 hover:underline"
+          >
+            {countOf(recommendation.relevant_issue_count, 'relevant issue')}
+          </Link>
+        )}
+        <ProjectLink
+          repository={repository}
+          onOpen={() => recommendation && recordFeedback(recommendation.id, 'opened_repository')}
+        />
+        {recommendation ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className="ml-auto"
+            disabled={unsave.isPending}
+            onClick={() => unsave.mutate(entry.repository_id)}
+          >
+            Remove
+          </Button>
+        ) : (
+          // Only a recommendation or a search result can be saved: this may not come back.
+          <ConfirmButton
+            trigger="Remove"
+            title={`Remove ${repository.full_name}?`}
+            description="It is not in your current recommendations, so you may not be able to save it again."
+            confirm="Remove project"
+            variant="outline"
+            className="ml-auto"
+            disabled={unsave.isPending}
+            onConfirm={() => unsave.mutate(entry.repository_id)}
+          />
+        )}
         {unsave.isError && <Failed>{FAILED_TEXT.remove}</Failed>}
       </footer>
     </article>
@@ -69,16 +115,42 @@ function SavedEntry({ entry }: { entry: SavedRepository }) {
 
 function HiddenEntry({ entry }: { entry: DismissedRepository }) {
   const restore = useRestore()
+  const explain = useDismissReason()
+  const { repository } = entry
+  // The choice shows at once; the entry has it when the list was fetched again.
+  const reason = explain.isPending ? explain.variables.reason : (entry.reason ?? '')
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 border-b py-2 text-sm last:border-0">
-      <span className="min-w-0 break-words">
-        {entry.repository.full_name}
-        {entry.reason && (
-          <span className="text-muted-foreground block text-xs">
-            Reason: {DISMISS_REASON_TEXT[entry.reason]}
-          </span>
-        )}
-      </span>
+      <div className="min-w-0 flex-1 space-y-1">
+        <p className="font-medium break-words">{repository.full_name}</p>
+        {repository.description && <p className="break-words">{repository.description}</p>}
+        <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+          <span>Hidden {formatDate(entry.dismissed_at)}</span>
+          <ProjectLink repository={repository} />
+          {/* Never disabled: that would take the focus from someone using the arrow keys. */}
+          <select
+            aria-label={`Reason for hiding ${repository.full_name}`}
+            className="bg-background h-7 rounded-md border px-1"
+            value={reason}
+            onChange={(event) =>
+              explain.mutate({
+                repositoryId: entry.repository_id,
+                reason: event.target.value as DismissReason,
+              })
+            }
+          >
+            <option value="" disabled>
+              No reason given
+            </option>
+            {DISMISS_REASONS.map((value) => (
+              <option key={value} value={value}>
+                {DISMISS_REASON_TEXT[value]}
+              </option>
+            ))}
+          </select>
+          {explain.isError && <Failed>{FAILED_TEXT.reason}</Failed>}
+        </div>
+      </div>
       <Button
         variant="outline"
         size="sm"
@@ -158,7 +230,8 @@ export function SavedPage() {
           Hidden projects
         </h2>
         <p className="text-muted-foreground text-xs">
-          Projects you dismissed are never recommended again. Restore one to let it come back.
+          Projects you hid are never recommended again. Restore one to let it be recommended again
+          if it still fits.
         </p>
         <Loaded
           query={dismissed}

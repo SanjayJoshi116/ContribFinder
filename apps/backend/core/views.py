@@ -1,6 +1,8 @@
+import sys
+
 from django.http import HttpRequest, JsonResponse
 
-from config.exceptions import error_body
+from config.exceptions import error_body, unexpected_error_body
 
 
 def csrf_failure(request: HttpRequest, reason: str = "") -> JsonResponse:
@@ -24,5 +26,5 @@ def not_found(request: HttpRequest, exception: Exception | None = None) -> JsonR
 
 
 def server_error(request: HttpRequest) -> JsonResponse:
-    """handler500: JSON envelope without internals."""
-    return JsonResponse(error_body("server_error", "An unexpected error occurred."), status=500)
+    """handler500: JSON envelope without internals. Django calls it while handling the exception."""
+    return JsonResponse(unexpected_error_body(sys.exc_info()[1]), status=500)

@@ -1,8 +1,10 @@
-"""Content-Security-Policy on every Django response (Django 5.2 has none built in).
+"""Content-Security-Policy on every Django response (Django 5.2 has none built in), and no
+stored copies of JSON.
 
 JSON responses (the API) get ``CONTENT_SECURITY_POLICY_API``, which allows loading nothing; any
-other response (the admin, error pages) gets ``CONTENT_SECURITY_POLICY_HTML``. A response that
-already carries the header keeps it.
+other response (the admin, error pages) gets ``CONTENT_SECURITY_POLICY_HTML``. JSON also tells
+browsers and proxies not to store it: it holds personal data. A response that already carries one of
+the headers keeps it.
 """
 
 from collections.abc import Callable
@@ -19,17 +21,17 @@ def is_json(content_type: str) -> bool:
     return media_type.endswith("/json") or media_type.endswith("+json")
 
 
-class ContentSecurityPolicyMiddleware:
+class ResponseHeadersMiddleware:
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponseBase]) -> None:
         self.get_response = get_response
 
     def __call__(self, request: HttpRequest) -> HttpResponseBase:
         response = self.get_response(request)
-        if HEADER not in response:
-            json = is_json(response.get("Content-Type", ""))
-            response[HEADER] = (
-                settings.CONTENT_SECURITY_POLICY_API
-                if json
-                else settings.CONTENT_SECURITY_POLICY_HTML
-            )
+        json = is_json(response.get("Content-Type", ""))
+        response.setdefault(
+            HEADER,
+            settings.CONTENT_SECURITY_POLICY_API if json else settings.CONTENT_SECURITY_POLICY_HTML,
+        )
+        if json:
+            response.setdefault("Cache-Control", "private, no-store")
         return response

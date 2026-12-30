@@ -44,6 +44,7 @@ export type RecommendationReason = Recommendation['reasons'][number]
 export type Technology = Recommendation['technologies'][number]
 export type MatchLabel = Recommendation['match_label']
 export type SavedRepository = Schemas['SavedRepository']
+export type NotRecommendedReason = NonNullable<SavedRepository['not_recommended_reason']>
 export type SavedPage = Schemas['PaginatedSavedRepositoryList']
 export type DismissedRepository = Schemas['DismissedRepository']
 export type DismissedPage = Schemas['PaginatedDismissedRepositoryList']

@@ -16,7 +16,7 @@
 
 **D3. 10 per run, one limit.** It bounds the additional analyses too. The setting is `DISCOVERY_STORED_MATCHES`, with a system check for negative numbers.
 
-**D4. At most 2,000 projects are loaded, the most recently pushed.** Measured with 207. A constant with a `shortcut:` comment; beyond that, choose by shared languages and dependencies first.
+**D4. At most 2,000 projects are loaded, the most recently pushed.** Measured 2026-12-30 on a migrated copy of the local database: of 377 eligible projects 168 pass the filters and are ranked, in 0.5 s (median) with 14 queries and a peak of 12 MB of Python memory. If the time grows with the number ranked, 2,000 would take about 6 s: measure again when a database comes near that. A constant with a `shortcut:` comment; beyond that, choose by shared languages and dependencies first.
 
 **D5. The minimum score applies as in a generation**, so nothing enters the pool that could not be recommended.
 

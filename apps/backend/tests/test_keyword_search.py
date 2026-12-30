@@ -11,9 +11,10 @@ from rest_framework.test import APIClient
 
 from core import checks
 from developers.models import DeveloperProfile
-from e2e.builders import add_candidate, make_candidate_repo
-from feedback.models import DismissedRepository
+from e2e.builders import add_candidate, make_candidate_repo, make_issue
+from feedback.models import DismissedRepository, SavedRepository
 from github.models import GitHubAccount, GitHubProfile
+from issues.models import Issue
 from jobs.models import SyncJob
 from recommendations.models import KeywordSearch, KeywordSearchResult, Recommendation
 from repositories.models import Repository, RepositoryCandidate
@@ -422,6 +423,24 @@ def test_project_that_is_dismissed(user, developer, respx_mock, apis) -> None:
     assert check_project(user).outcome == "dismissed"
 
 
+def test_checked_project_restored_since(
+    signed_in_client: APIClient, user, developer, respx_mock, apis
+) -> None:
+    repo = make_candidate_repo(201, "lark-parser/lark")
+    hidden = DismissedRepository.objects.create(user=user, repository=repo)
+    search = check_project(user)
+
+    def outcome() -> str:
+        return str(signed_in_client.get(URL).json()["outcome"])
+
+    Repository.objects.filter(pk=repo.pk).update(full_name="lark-parser/renamed")
+    assert outcome() == "dismissed"
+    hidden.delete()
+    assert outcome() == "restored"
+    SyncJob.objects.filter(pk=search.job_id).update(metadata={})  # a search from before
+    assert outcome() == "dismissed"
+
+
 def test_project_not_on_github(user, developer, respx_mock) -> None:
     respx_mock.get(f"{API}/repos/lark-parser/lark").respond(404, json={"message": "Not Found"})
     assert check_project(user).outcome == "not_found"
@@ -641,15 +660,56 @@ def test_results(
         "reasons",
         "activity_label",
         "relevant_issue_count",
+        "issues",
+        "saved",
     }
+    assert body["hidden_count"] == 0
 
     hidden = body["results"][0]["repository_id"]
     DismissedRepository.objects.create(user=user, repository_id=hidden)
-    left = signed_in_client.get(URL).json()["results"]
-    assert [r["repository_id"] for r in left] == [body["results"][1]["repository_id"]]
-    # Session, user, search with job, results with repository, topics.
-    with django_assert_num_queries(5):
+    SavedRepository.objects.create(user=user, repository_id=body["results"][1]["repository_id"])
+    after = signed_in_client.get(URL).json()
+    assert [(r["repository_id"], r["saved"]) for r in after["results"]] == [
+        (body["results"][1]["repository_id"], True)
+    ]
+    assert after["hidden_count"] == 1
+    # Session, user, search with job, results with repository, topics, hidden results.
+    with django_assert_num_queries(6):
         signed_in_client.get(URL)
+
+
+def test_relevant_issues_of_the_results(
+    signed_in_client: APIClient, user, developer, respx_mock, apis, django_assert_num_queries
+) -> None:
+    mock_search(respx_mock, {PLAIN: [LARK, PARSO]})
+    run(user)
+    for repo in Repository.objects.all():
+        for number in (1, 2):
+            make_issue(
+                repo,
+                number,
+                technologies=[{"slug": "python", "source": "title"}],
+                contribution_type="bug_fix",
+            )
+    search = run(user)  # both are fresh, so their issues are not read again
+    result = search.results.order_by("position").first()
+    assert result is not None and len(result.issue_ids) == result.relevant_issue_count == 2
+
+    closed, left = (Issue.objects.get(pk=pk) for pk in result.issue_ids)
+    closed.delete()
+    with django_assert_num_queries(7):  # one for the issues of every result
+        first = signed_in_client.get(URL).json()["results"][0]
+    assert first["issues"] == [
+        {
+            "number": left.number,
+            "title": left.title,
+            "contribution_type": "bug_fix",
+            "url": left.html_url,
+        }
+    ]
+    KeywordSearchResult.objects.update(issue_ids=[])  # a search from before they were stored
+    first = signed_in_client.get(URL).json()["results"][0]
+    assert (first["issues"], first["relevant_issue_count"]) == ([], 2)
 
 
 def test_a_result_that_lost_its_name_is_hidden(
@@ -658,8 +718,9 @@ def test_a_result_that_lost_its_name_is_hidden(
     mock_search(respx_mock, {PLAIN: [LARK, PARSO]})
     run(user)
     lifecycle.release_name("lark-parser/lark", 999)  # another repository has the name now
-    results = signed_in_client.get(URL).json()["results"]
-    assert [r["repository"]["full_name"] for r in results] == ["davidhalter/parso"]
+    body = signed_in_client.get(URL).json()
+    assert [r["repository"]["full_name"] for r in body["results"]] == ["davidhalter/parso"]
+    assert body["hidden_count"] == 0  # the user hid nothing
 
 
 def test_never_searched(signed_in_client: APIClient) -> None:
@@ -672,6 +733,7 @@ def test_never_searched(signed_in_client: APIClient) -> None:
         "unchecked_count": 0,
         "incomplete": False,
         "outcome": None,
+        "hidden_count": 0,
         "results": [],
     }
 

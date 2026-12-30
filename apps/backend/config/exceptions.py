@@ -4,6 +4,7 @@
 """
 
 import logging
+import secrets
 from typing import Any
 
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
@@ -34,6 +35,14 @@ def error_body(code: str, message: str, details: Any = None) -> dict[str, Any]:
     return {"error": error}
 
 
+def unexpected_error_body(exc: BaseException | None) -> dict[str, Any]:
+    """Log ``exc`` with a random number and answer with the same number, so that a user's report
+    leads to the traceback. The number says nothing else."""
+    error_id = secrets.token_hex(4)
+    logger.error("Unhandled error %s", error_id, exc_info=exc)
+    return error_body("server_error", "An unexpected error occurred.", {"error_id": error_id})
+
+
 def _code_for(exc: exceptions.APIException) -> str:
     if isinstance(exc, exceptions.PermissionDenied) and str(exc.detail).startswith("CSRF Failed"):
         return "csrf_failed"
@@ -55,9 +64,9 @@ def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Response:
 
     response = exception_handler(exc, context)
     if response is None or not isinstance(exc, exceptions.APIException):
-        logger.exception("Unhandled API error", exc_info=exc)
+        body = unexpected_error_body(exc)
         set_rollback()
-        return Response(error_body("server_error", "An unexpected error occurred."), status=500)
+        return Response(body, status=500)
 
     code = _code_for(exc)
     if isinstance(exc, exceptions.ValidationError):

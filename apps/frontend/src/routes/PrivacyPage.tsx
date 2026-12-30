@@ -76,13 +76,13 @@ const CATEGORIES: Category[] = [
   {
     name: 'Saved and hidden projects',
     purpose:
-      'To keep the projects you saved and never recommend the ones you hid, with the reason you gave for hiding one, if any.',
+      'To keep the projects you saved, with how they match your profile, and never recommend the ones you hid, with the reason you gave for hiding one, if any.',
     retention: UNTIL_DELETED,
   },
   {
     name: 'Feedback events',
     purpose:
-      'Which recommendations you viewed, saved, hid (with the optional reason) or opened, to evaluate recommendation quality. They do not change your ranking.',
+      'Which recommendations you viewed, saved, hid (with the optional reason) or opened, and which search results you saved or hid, with how the project matched you then (its place, match label and the values behind them) and the type and difficulty of an issue you opened, to evaluate recommendation quality. They do not change your ranking.',
     retention: UNTIL_DELETED,
   },
   {

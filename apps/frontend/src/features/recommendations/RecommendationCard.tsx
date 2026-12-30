@@ -11,11 +11,11 @@ import {
 import { countOf } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
+import { ISSUE_REASON, cardReasons, saysIssues } from './cardReasons'
 import { ACTIVITY_TEXT, MATCH_TEXT, issueLanguageText, setupLine } from './messages'
 import type { FromList } from './navigation'
 
 const MAX_TECHNOLOGIES = 8
-const MAX_REASONS = 3
 
 export function MatchBadge({ label }: { label: Recommendation['match_label'] }) {
   return (
@@ -72,24 +72,36 @@ export function TechnologyChips({
   )
 }
 
-/** A card's body: description, technologies and the top reasons. */
+/** A card's body: description, technologies and the reasons that set the project apart. The one
+ * about matching issues links to them when `issuesLink` is given. */
 export function MatchSummary({
   repository,
   technologies,
   reasons,
+  issuesLink,
 }: {
   repository: Pick<Recommendation['repository'], 'description'>
   technologies: Recommendation['technologies']
   reasons: readonly { type: string; text: string }[]
+  issuesLink?: { to: string; state: FromList }
 }) {
+  const chosen = cardReasons(reasons)
   return (
     <>
       {repository.description && <p className="text-sm">{repository.description}</p>}
       <TechnologyChips technologies={technologies} limit={MAX_TECHNOLOGIES} />
-      {reasons.length > 0 && (
+      {chosen.length > 0 && (
         <ul className="list-disc space-y-1 pl-5 text-sm" aria-label="Why it matches">
-          {reasons.slice(0, MAX_REASONS).map((reason) => (
-            <li key={reason.type}>{reason.text}</li>
+          {chosen.map((reason) => (
+            <li key={reason.type}>
+              {issuesLink && reason.type === ISSUE_REASON ? (
+                <Link {...issuesLink} className="underline-offset-2 hover:underline">
+                  {reason.text}
+                </Link>
+              ) : (
+                reason.text
+              )}
+            </li>
           ))}
         </ul>
       )}
@@ -111,6 +123,10 @@ export function RecommendationCard({
   const { repository, activity_label } = recommendation
   const headingId = `recommendation-${recommendation.id}`
   const setup = setupLine(recommendation.setup)
+  const issuesLink = {
+    to: `/app/recommendations/${recommendation.id}#relevant-issues`,
+    state: back,
+  }
   return (
     <article aria-labelledby={headingId} className="space-y-3 rounded-md border p-4">
       <header className="flex flex-wrap items-start justify-between gap-2">
@@ -132,17 +148,16 @@ export function RecommendationCard({
           <MatchBadge label={recommendation.match_label} />
         </div>
       </header>
-      <MatchSummary {...recommendation} />
+      <MatchSummary {...recommendation} issuesLink={issuesLink} />
       <footer className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         {activity_label && <span>{ACTIVITY_TEXT[activity_label]}</span>}
         {setup && <span>{setup}</span>}
         {recommendation.issue_language && (
           <span>{issueLanguageText(recommendation.issue_language)}</span>
         )}
-        {recommendation.relevant_issue_count > 0 && (
+        {recommendation.relevant_issue_count > 0 && !saysIssues(recommendation.reasons) && (
           <Link
-            to={`/app/recommendations/${recommendation.id}#relevant-issues`}
-            state={back}
+            {...issuesLink}
             className="text-foreground rounded-full border px-2 py-0.5 hover:underline"
           >
             {countOf(recommendation.relevant_issue_count, 'relevant issue')}

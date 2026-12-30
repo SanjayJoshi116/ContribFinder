@@ -1,7 +1,8 @@
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
-from recommendations.models import Recommendation
+from recommendations.models import MatchLabel, Recommendation
 from repositories.models import Repository
 
 
@@ -33,6 +34,20 @@ class DismissReason(models.TextChoices):
     ALREADY_KNOW = "already_know", "Already know it"
 
 
+class NotRecommendedReason(models.TextChoices):
+    """Why a saved repository is not among the recommendations, as far as it is known."""
+
+    MATCHES = "matches"  # not found lately, or below the last recommendation
+    NO_MATCH = "no_match"
+    ARCHIVED = "archived"
+    FORK = "fork"
+    INACTIVE = "inactive"
+    NO_LICENSE = "no_license"
+    NOT_CODE = "not_code"
+    UNAVAILABLE = "unavailable"
+    UNKNOWN = "unknown"
+
+
 class RecommendationFeedback(models.Model):
     """An interaction with a recommendation (FR-FEEDBACK-001, -004). Stored independently of the
     recommendation: the snapshot fields keep an event meaningful after regenerations, and the
@@ -52,12 +67,16 @@ class RecommendationFeedback(models.Model):
         "issues.Issue", null=True, blank=True, on_delete=models.SET_NULL, related_name="feedback"
     )
     issue_number = models.PositiveIntegerField(null=True, blank=True)
+    # What the issue was, since a closed one is deleted.
+    issue_contribution_type = models.CharField(max_length=20, blank=True, default="")
+    issue_difficulty = models.CharField(max_length=20, blank=True, default="")
     repository_full_name = models.CharField(max_length=255)
     action = models.CharField(max_length=20, choices=FeedbackAction.choices)
     # Snapshot of the recommendation at the time; blank/null when there was none.
     match_label = models.CharField(max_length=10, blank=True)
     rank = models.PositiveIntegerField(null=True, blank=True)
     config_version = models.CharField(max_length=64, blank=True)
+    signal_scores = models.JSONField(default=dict, blank=True)  # {signal: 0.0-1.0}
     # dismissed only: the reason the user gave, blank when none.
     dismiss_reason = models.CharField(
         max_length=20, choices=DismissReason.choices, blank=True, default=""
@@ -92,13 +111,21 @@ class RecommendationFeedback(models.Model):
 
 
 class SavedRepository(models.Model):
-    """A repository the user kept (FR-FEEDBACK-002); survives regenerations."""
+    """A repository the user kept (FR-FEEDBACK-002); survives regenerations. Each generation
+    compares it with the profile, recommended or not: ``matched_at`` null means that this is not
+    known, a time with an empty ``match_label`` that it does not match."""
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="saved_repositories"
     )
     repository = models.ForeignKey(Repository, on_delete=models.CASCADE, related_name="saves")
-    saved_at = models.DateTimeField(auto_now_add=True)
+    # Given by a restore, which brings back the first save time.
+    saved_at = models.DateTimeField(default=timezone.now)
+    match_label = models.CharField(max_length=10, choices=MatchLabel.choices, blank=True)
+    match_reasons = models.JSONField(default=list, blank=True)  # [{type, text, detail}]
+    matched_at = models.DateTimeField(null=True, blank=True)
+    # The relevant issues it matched with, best first; a closed issue is deleted.
+    issue_ids = models.JSONField(default=list, blank=True)
 
     class Meta:
         ordering = ["-saved_at"]
@@ -121,6 +148,8 @@ class DismissedRepository(models.Model):
     repository = models.ForeignKey(Repository, on_delete=models.CASCADE, related_name="dismissals")
     reason = models.CharField(max_length=20, choices=DismissReason.choices, blank=True, default="")
     dismissed_at = models.DateTimeField(auto_now_add=True)
+    # When the user had saved it, for a restore; null when it was not saved.
+    saved_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-dismissed_at"]

@@ -4,7 +4,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .health import HEALTHY, check_background_work, run_checks
+from .health import HEALTHY, OK, check_background_work, run_checks
 from .serializers import HealthSerializer
 
 
@@ -28,5 +28,6 @@ class HealthView(APIView):
                 "checks": checks,
                 "background_work": check_background_work(checks["redis"]),
             },
-            status=200 if healthy else 503,
+            # The app answers without Redis: only the database takes a web server out of service.
+            status=200 if checks["database"] == OK else 503,
         )

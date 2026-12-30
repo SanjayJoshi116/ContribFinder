@@ -29,13 +29,19 @@ def test_a_silenced_error_does_not_block_startup(settings) -> None:
     settings.RUN_STARTUP_CHECKS = True
     error = Error("tolerated", id="core.E099")
     error.is_silenced = lambda: True  # type: ignore[method-assign]
-    with patch("core.startup.checks.run_checks", return_value=[error]):
+    with (
+        patch("core.startup.checks.run_checks", return_value=[error]),
+        patch("core.startup._refuse_missing_migrations"),
+    ):
         run_startup_checks()
 
 
 def test_the_gate_runs_the_deployment_checks(settings) -> None:
     settings.RUN_STARTUP_CHECKS = True
-    with patch("core.startup.checks.run_checks", return_value=[]) as run_checks:
+    with (
+        patch("core.startup.checks.run_checks", return_value=[]) as run_checks,
+        patch("core.startup._refuse_missing_migrations"),
+    ):
         run_startup_checks()
     run_checks.assert_called_once_with(include_deployment_checks=True)
 

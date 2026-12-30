@@ -480,6 +480,174 @@
       }
     },
     "/api/v1/dismissed/{repository_id}": {
+      "post": {
+        "operationId": "dismissed_create",
+        "description": "Hide a result of the user's latest keyword search; 404 for any other repository.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "schema": {
+              "type": "integer"
+            },
+            "required": true
+          }
+        ],
+        "tags": ["dismissed"],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      },
+      "patch": {
+        "operationId": "dismissed_reason",
+        "description": "Say why a hidden repository is hidden; 404 when the user has not hidden it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "schema": {
+              "type": "integer"
+            },
+            "required": true
+          }
+        ],
+        "tags": ["dismissed"],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchedDismissReasonRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchedDismissReasonRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchedDismissReasonRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      },
       "delete": {
         "operationId": "dismissed_restore",
         "parameters": [
@@ -2544,6 +2712,68 @@
       }
     },
     "/api/v1/saved/{repository_id}": {
+      "post": {
+        "operationId": "saved_create",
+        "description": "Save a result of the user's latest keyword search; 404 for any other repository.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "schema": {
+              "type": "integer"
+            },
+            "required": true
+          }
+        ],
+        "tags": ["saved"],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaveResult"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      },
       "delete": {
         "operationId": "saved_delete",
         "parameters": [
@@ -3249,7 +3479,7 @@
           "repository": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/CandidateRepository"
+                "$ref": "#/components/schemas/ListedRepository"
               }
             ],
             "readOnly": true
@@ -3450,7 +3680,7 @@
                 "$ref": "#/components/schemas/BackgroundWorkEnum"
               }
             ],
-            "description": "Whether the scheduler and a worker ran lately. Never changes the status.\n\n* `ok` - ok\n* `late` - late\n* `unknown` - unknown\n* `not_configured` - not_configured"
+            "description": "Whether every periodic background task succeeded lately. Never changes the status.\n\n* `ok` - ok\n* `late` - late\n* `unknown` - unknown\n* `not_configured` - not_configured"
           }
         },
         "required": ["background_work", "checks", "status"]
@@ -3962,6 +4192,10 @@
               }
             ]
           },
+          "hidden_count": {
+            "type": "integer",
+            "description": "Results left out because the user has dismissed them."
+          },
           "results": {
             "type": "array",
             "items": {
@@ -3972,6 +4206,7 @@
         },
         "required": [
           "analyzed_count",
+          "hidden_count",
           "incomplete",
           "job",
           "keyword",
@@ -4034,15 +4269,29 @@
           "relevant_issue_count": {
             "type": "integer",
             "readOnly": true
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchIssue"
+            },
+            "readOnly": true,
+            "description": "Relevant issues that are still open, best first. Empty for a search from before they were stored, whatever `relevant_issue_count` says."
+          },
+          "saved": {
+            "type": "boolean",
+            "readOnly": true
           }
         },
         "required": [
           "activity_label",
+          "issues",
           "match_label",
           "reasons",
           "relevant_issue_count",
           "repository",
           "repository_id",
+          "saved",
           "technologies"
         ]
       },
@@ -4115,6 +4364,63 @@
         "type": "string",
         "description": "* `discovered` - Discovered\n* `fetching` - Fetching\n* `analyzed` - Analyzed\n* `indexed` - Indexed\n* `recommendable` - Recommendable\n* `stale` - Stale\n* `refreshing` - Refreshing\n* `failed` - Failed"
       },
+      "ListedRepository": {
+        "type": "object",
+        "description": "A repository that stays listed after another one took its name on GitHub: its stored\naddress then opens the other one.",
+        "properties": {
+          "full_name": {
+            "type": "string",
+            "readOnly": true
+          },
+          "owner": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "readOnly": true
+          },
+          "description": {
+            "type": "string",
+            "readOnly": true
+          },
+          "html_url": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true,
+            "readOnly": true,
+            "description": "Null while its name on GitHub belongs to another repository."
+          },
+          "primary_language": {
+            "type": "string",
+            "readOnly": true
+          },
+          "stars": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "readOnly": true
+          },
+          "license": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "full_name",
+          "html_url",
+          "license",
+          "name",
+          "owner",
+          "primary_language",
+          "stars",
+          "topics"
+        ]
+      },
       "MatchLabelEnum": {
         "enum": ["strong", "good", "partial"],
         "type": "string",
@@ -4148,6 +4454,20 @@
           }
         },
         "required": ["avatar_url", "display_name", "github_connected", "github_username", "id"]
+      },
+      "NotRecommendedReasonEnum": {
+        "enum": [
+          "matches",
+          "no_match",
+          "archived",
+          "fork",
+          "inactive",
+          "no_license",
+          "not_code",
+          "unavailable",
+          "unknown"
+        ],
+        "type": "string"
       },
       "NullEnum": {
         "enum": [null]
@@ -4202,7 +4522,8 @@
           "no_license",
           "not_code",
           "dismissed",
-          "unchecked"
+          "unchecked",
+          "restored"
         ],
         "type": "string"
       },
@@ -4455,6 +4776,19 @@
             "items": {
               "$ref": "#/components/schemas/SavedRepository"
             }
+          }
+        }
+      },
+      "PatchedDismissReasonRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DismissReasonEnum"
+              }
+            ],
+            "description": "Replaces the reason given before, if any.\n\n* `not_my_stack` - Not my stack\n* `too_big` - Too big\n* `inactive` - Inactive\n* `already_know` - Already know it"
           }
         }
       },
@@ -5191,6 +5525,35 @@
         },
         "required": ["saved"]
       },
+      "SavedMatch": {
+        "type": "object",
+        "properties": {
+          "match_label": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MatchLabelEnum"
+              }
+            ],
+            "readOnly": true
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Reason"
+            },
+            "readOnly": true
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchIssue"
+            },
+            "readOnly": true,
+            "description": "Relevant issues that are still open, best first."
+          }
+        },
+        "required": ["issues", "match_label", "reasons"]
+      },
       "SavedRecommendation": {
         "type": "object",
         "properties": {
@@ -5212,9 +5575,13 @@
               "$ref": "#/components/schemas/Reason"
             },
             "readOnly": true
+          },
+          "relevant_issue_count": {
+            "type": "integer",
+            "readOnly": true
           }
         },
-        "required": ["id", "match_label", "reasons"]
+        "required": ["id", "match_label", "reasons", "relevant_issue_count"]
       },
       "SavedRepository": {
         "type": "object",
@@ -5226,7 +5593,7 @@
           "repository": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/CandidateRepository"
+                "$ref": "#/components/schemas/ListedRepository"
               }
             ],
             "readOnly": true
@@ -5256,7 +5623,30 @@
             ],
             "nullable": true,
             "readOnly": true,
-            "description": "The current recommendation, or null when it is no longer recommended."
+            "description": "The current recommendation, or null when it is not recommended."
+          },
+          "not_recommended_reason": {
+            "description": "Null when it is recommended.",
+            "nullable": true,
+            "readOnly": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotRecommendedReasonEnum"
+              },
+              {
+                "$ref": "#/components/schemas/NullEnum"
+              }
+            ]
+          },
+          "match": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SavedMatch"
+              }
+            ],
+            "nullable": true,
+            "readOnly": true,
+            "description": "How it matched at the last generation; only with the reason `matches`."
           },
           "contributed": {
             "type": "boolean",
@@ -5267,11 +5657,40 @@
         "required": [
           "activity_label",
           "contributed",
+          "match",
+          "not_recommended_reason",
           "recommendation",
           "repository",
           "repository_id",
           "saved_at"
         ]
+      },
+      "SearchIssue": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "title": {
+            "type": "string",
+            "readOnly": true
+          },
+          "contribution_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ContributionTypeEnum"
+              }
+            ],
+            "readOnly": true
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "readOnly": true
+          }
+        },
+        "required": ["contribution_type", "number", "title", "url"]
       },
       "Setup": {
         "type": "object",

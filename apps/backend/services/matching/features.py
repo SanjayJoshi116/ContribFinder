@@ -132,10 +132,10 @@ def load_candidates(
 
 
 def load_repositories(
-    user_id: int, search_ranks: Mapping[int, int], *, now: datetime
+    user_id: int, search_ranks: Mapping[int, int | None], *, now: datetime
 ) -> list[RepoData]:
-    """The scorable repositories among ``search_ranks`` (repository id -> search rank) that the
-    user has not dismissed, whether or not they are candidates."""
+    """The scorable repositories among ``search_ranks`` (repository id -> search rank, None when
+    no search found it) that the user has not dismissed, whether or not they are candidates."""
     thresholds = default_thresholds()
     repositories = (
         Repository.objects.filter(pk__in=search_ranks, lifecycle__in=SCORABLE, is_eligible=True)

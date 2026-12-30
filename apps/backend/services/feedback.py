@@ -8,7 +8,7 @@ developer profile first (``services.locks``), the order a generation's write use
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.db import transaction
@@ -18,15 +18,18 @@ from accounts.models import User
 from feedback.models import (
     DismissedRepository,
     FeedbackAction,
+    NotRecommendedReason,
     RecommendationFeedback,
     SavedRepository,
 )
 from issues.models import Issue
-from recommendations.models import Recommendation
+from recommendations.models import KeywordSearchResult, Recommendation
 from repositories.models import Repository
 
 from . import jobs
+from .discovery import filters
 from .locks import lock_developer
+from .repositories.staleness import released_name
 
 # Actions a client may post directly; the others are recorded by save and dismiss.
 CLIENT_ACTIONS = (
@@ -34,6 +37,27 @@ CLIENT_ACTIONS = (
     FeedbackAction.OPENED_REPOSITORY,
     FeedbackAction.OPENED_ISSUE,
 )
+
+
+# The repository rules a user is told about; any other one reads as unknown.
+RULES = {
+    filters.ARCHIVED: NotRecommendedReason.ARCHIVED,
+    filters.FORK: NotRecommendedReason.FORK,
+    filters.INACTIVE: NotRecommendedReason.INACTIVE,
+    filters.NO_LICENSE: NotRecommendedReason.NO_LICENSE,
+    filters.NOT_CODE: NotRecommendedReason.NOT_CODE,
+    filters.REPOSITORY_UNAVAILABLE: NotRecommendedReason.UNAVAILABLE,
+}
+
+
+def not_recommended_reason(saved: SavedRepository) -> NotRecommendedReason:
+    """Why a saved repository without a recommendation has none. The rule comes first and from
+    the repository as it is now, so it is also true when it changed after the last generation."""
+    if saved.repository.is_eligible is False:
+        return RULES.get(saved.repository.ineligible_reason, NotRecommendedReason.UNKNOWN)
+    if saved.matched_at is None:
+        return NotRecommendedReason.UNKNOWN
+    return NotRecommendedReason.MATCHES if saved.match_label else NotRecommendedReason.NO_MATCH
 
 
 class IssueNotRelevant(Exception):
@@ -75,9 +99,12 @@ def _event(
         action=action,
         issue=issue,
         issue_number=issue.number if issue else None,
+        issue_contribution_type=issue.contribution_type if issue else "",
+        issue_difficulty=issue.difficulty if issue else "",
         match_label=recommendation.match_label if recommendation else "",
         rank=recommendation.rank if recommendation else None,
         config_version=recommendation.scoring_config.version if recommendation else "",
+        signal_scores=recommendation.signal_scores if recommendation else {},
         dismiss_reason=dismiss_reason,
     )
 
@@ -155,6 +182,50 @@ def save(user: User, recommendation_id: int) -> SavedRepository:
     return saved
 
 
+def _search_result(user: User, repository_id: int) -> KeywordSearchResult:
+    """The repository in the user's latest keyword search. Read it under the profile lock: a new
+    search replaces the results under it. Raises ``KeywordSearchResult.DoesNotExist``."""
+    return (
+        KeywordSearchResult.objects.select_related("search", "repository")
+        .exclude(released_name())
+        .get(search__developer__user=user, repository_id=repository_id)
+    )
+
+
+def save_result(user: User, repository_id: int) -> SavedRepository:
+    """Save a result of the user's latest keyword search with the match the search found.
+    Idempotent like ``save``. Its event names no recommendation, also when there is one: the
+    user did not decide at a place in that list. Raises ``KeywordSearchResult.DoesNotExist``
+    when it is no such result or the user has dismissed it."""
+    with transaction.atomic():
+        lock_developer(user.pk)
+        result = _search_result(user, repository_id)
+        if DismissedRepository.objects.filter(user=user, repository_id=repository_id).exists():
+            raise KeywordSearchResult.DoesNotExist()
+        saved, created = SavedRepository.objects.get_or_create(
+            user=user,
+            repository=result.repository,
+            defaults={
+                "match_label": result.match_label,
+                "match_reasons": result.reasons,
+                "matched_at": result.search.started_at,
+                "issue_ids": result.issue_ids,
+            },
+        )
+        if created:
+            _event(user, result.repository, None, FeedbackAction.SAVED)
+    return saved
+
+
+def dismiss_result(user: User, repository_id: int, reason: str = "") -> None:
+    """``dismiss`` for a result of the user's latest keyword search, with events that name no
+    recommendation (see ``save_result``). Raises ``KeywordSearchResult.DoesNotExist``."""
+    with transaction.atomic():
+        lock_developer(user.pk)
+        _search_result(user, repository_id)
+        dismiss(user, repository_id, reason, attributed=False)
+
+
 def unsave(user: User, repository_id: int) -> bool:
     """Unsave whether or not the repository is still recommended. Returns whether it was
     saved."""
@@ -172,10 +243,11 @@ def unsave(user: User, repository_id: int) -> bool:
     return bool(deleted)
 
 
-def dismiss(user: User, repository_id: int, reason: str = "") -> None:
+def dismiss(user: User, repository_id: int, reason: str = "", *, attributed: bool = True) -> None:
     """Hide the repository from this and every later generation, and unsave it (recorded as
     ``unsaved``). The optional ``reason`` (a ``DismissReason``) is stored on the hidden entry
-    and its ``dismissed`` event; an already hidden repository keeps its stored reason."""
+    and its ``dismissed`` event; an already hidden repository keeps its stored reason.
+    The events describe the recommendation it had, unless ``attributed`` is false."""
     with transaction.atomic():
         lock_developer(user.pk)
         # A generation may have dropped it before the lock was ours: the dismissal still
@@ -191,29 +263,75 @@ def dismiss(user: User, repository_id: int, reason: str = "") -> None:
             # Deleted meanwhile with the user's data (delete-data, orphan cleanup): nothing
             # left to hide; the view answers 404, as for any recommendation gone.
             raise Recommendation.DoesNotExist()
+        described = current if attributed else None
+        saved = SavedRepository.objects.filter(user=user, repository=repository).first()
         _, created = DismissedRepository.objects.get_or_create(
-            user=user, repository=repository, defaults={"reason": reason}
+            user=user,
+            repository=repository,
+            defaults={"reason": reason, "saved_at": saved.saved_at if saved else None},
         )
         if created:
-            _event(user, repository, current, FeedbackAction.DISMISSED, dismiss_reason=reason)
-        unsaved, _ = SavedRepository.objects.filter(user=user, repository=repository).delete()
-        if unsaved:
-            _event(user, repository, current, FeedbackAction.UNSAVED)
+            _event(user, repository, described, FeedbackAction.DISMISSED, dismiss_reason=reason)
+        if saved is not None:
+            saved.delete()
+            _event(user, repository, described, FeedbackAction.UNSAVED)
         if current is not None:
             current.delete()
 
 
-def restore(user: User, repository_id: int) -> bool:
-    """Undo a dismissal and start a generation so the repository can come back. Returns
-    whether it was dismissed."""
+def _latest_event(
+    user: User, repository_id: int, action: FeedbackAction
+) -> RecommendationFeedback | None:
+    return (
+        RecommendationFeedback.objects.filter(user=user, repository_id=repository_id, action=action)
+        .order_by("-created_at", "-pk")
+        .first()
+    )
+
+
+def set_dismiss_reason(user: User, repository_id: int, reason: str) -> None:
+    """Give a hidden repository a reason, or another one, as if it had been given when hiding: on
+    the entry and its ``dismissed`` event. Raises ``DismissedRepository.DoesNotExist``."""
     with transaction.atomic():
         lock_developer(user.pk)
-        deleted, _ = DismissedRepository.objects.filter(
-            user=user, repository_id=repository_id
-        ).delete()
-        if deleted:
-            repository = Repository.objects.get(pk=repository_id)
-            _event(user, repository, None, FeedbackAction.UNDISMISSED)
-    if deleted:
-        jobs.start_recommendations(user)
-    return bool(deleted)
+        hidden = DismissedRepository.objects.get(user=user, repository_id=repository_id)
+        hidden.reason = reason
+        hidden.save(update_fields=["reason"])
+        event = _latest_event(user, repository_id, FeedbackAction.DISMISSED)
+        if event is not None:
+            event.dismiss_reason = reason
+            event.save(update_fields=["dismiss_reason"])
+
+
+def restore(user: User, repository_id: int) -> bool:
+    """Undo a dismissal, with the save it removed, and start a generation so the repository can
+    come back. Returns whether it was dismissed."""
+    with transaction.atomic():
+        lock_developer(user.pk)
+        dismissed = (
+            DismissedRepository.objects.filter(user=user, repository_id=repository_id)
+            .select_related("repository")
+            .first()
+        )
+        if dismissed is None:
+            return False
+        dismissed.delete()
+        _event(user, dismissed.repository, None, FeedbackAction.UNDISMISSED)
+        if dismissed.saved_at is not None:
+            _save_again(user, dismissed.repository, dismissed.saved_at)
+    jobs.start_recommendations(user)
+    return True
+
+
+def _save_again(user: User, repository: Repository, saved_at: datetime) -> None:
+    """Bring back a save that a dismissal removed. Its event repeats the latest ``saved`` one, so
+    the feedback report counts the save where the user decided. The generation a restore starts
+    compares the project with the profile."""
+    SavedRepository.objects.create(user=user, repository=repository, saved_at=saved_at)
+    event = _latest_event(user, repository.pk, FeedbackAction.SAVED)
+    if event is None:
+        _event(user, repository, None, FeedbackAction.SAVED)
+        return
+    event.pk = None
+    event._state.adding = True
+    event.save()

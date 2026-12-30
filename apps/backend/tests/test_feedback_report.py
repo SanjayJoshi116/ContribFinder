@@ -10,6 +10,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.utils import timezone
 
+from e2e.builders import make_candidate_repo
 from feedback.models import RecommendationFeedback
 from services.evaluation import feedback_report
 from services.evaluation.feedback_report import Event, build
@@ -157,6 +158,52 @@ def test_dismiss_undismiss_then_open_is_positive() -> None:
     ]
     (row,) = build(found, minimum=1).configs[0].buckets
     assert (row.positive, row.decisive, row.share) == (1, 1, 1.0)
+
+
+def known(version: str = "a", rank: int = 1, repository: str = "o/w", label: str = "") -> Event:
+    return Event(1, "dismissed", version, rank, label, "already_know", repository)
+
+
+def test_already_known_enters_no_share() -> None:
+    found = [
+        *events("a", 1, "saved", 12),
+        *events("a", 1, "dismissed", 8),
+        *[known(repository=f"known/{n}") for n in range(5)],
+    ]
+    (config,) = build(found).configs
+    (row,) = config.buckets
+    assert (row.positive, row.decisive) == (12, 20)
+    assert row.share == pytest.approx(0.6)
+    assert config.raw_share == config.adjusted_share == pytest.approx(0.6)
+    assert row.counts["dismissed"] == 13
+    assert config.dismiss_reasons == {"already_know": 5, "none": 8}
+
+
+def test_already_known_is_no_outcome_of_a_label_and_not_towards_the_minimum() -> None:
+    found = [
+        Event(1, "saved", "a", 1, "strong", repository="o/w"),
+        known(repository="o/x", label="strong"),
+    ]
+    (config,) = build(found, minimum=2).configs
+    (label,) = config.labels
+    assert (label.positive, label.decisive, label.share) == (1, 1, None)
+    assert config.raw_share is None
+
+
+def test_opened_then_already_known_has_no_outcome_until_restored() -> None:
+    found = [Event(1, "opened_repository", "a", 1, repository="o/w"), known()]
+    (row,) = build(found, minimum=1).configs[0].buckets
+    assert (row.positive, row.decisive) == (0, 0)
+    found.append(Event(1, "undismissed", "", None, repository="o/w"))
+    (row,) = build(found, minimum=1).configs[0].buckets
+    assert (row.positive, row.decisive) == (1, 1)
+
+
+def test_already_known_under_one_version_leaves_the_other() -> None:
+    found = [Event(1, "saved", "a", 1, repository="o/w"), known("b")]
+    by_version = {c.version: c.buckets[0] for c in build(found, minimum=1).configs}
+    assert (by_version["a"].positive, by_version["a"].decisive) == (1, 1)
+    assert (by_version["b"].positive, by_version["b"].decisive) == (0, 0)
 
 
 def test_outcome_falls_in_the_bucket_and_label_of_its_event() -> None:
@@ -567,3 +614,21 @@ def test_config_filter_still_reads_undo_events_of_other_versions() -> None:
     assert (row.positive, row.decisive) == (1, 1)
     assert report.unattributed == {}
     assert "v4-deterministic" not in run("--config", "v3-deterministic", "--minimum", "1")
+
+
+@pytest.mark.django_db
+def test_an_undo_after_a_rename_takes_the_decision_back() -> None:
+    user = UserFactory()
+    kept, renamed = make_candidate_repo(1, "owner/kept"), make_candidate_repo(2, "owner/old")
+    for repository, name, action in (
+        (kept, "owner/kept", "saved"),
+        (renamed, "owner/old", "saved"),
+        (renamed, "owner/new", "unsaved"),
+    ):
+        stored(user, "v2-deterministic", 1, action, repository=name)
+        RecommendationFeedback.objects.filter(
+            pk=RecommendationFeedback.objects.latest("pk").pk
+        ).update(repository=repository)
+    (config,) = feedback_report.build(feedback_report.load(None), minimum=1).configs
+    (row,) = config.buckets
+    assert (row.positive, row.decisive) == (1, 1)

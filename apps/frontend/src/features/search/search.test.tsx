@@ -9,6 +9,7 @@ import {
   json,
   minutesAhead,
   mockFetch,
+  noContent,
   renderRoute,
 } from '@/test/render'
 
@@ -35,6 +36,7 @@ const NEVER = {
   unchecked_count: 0,
   incomplete: false,
   outcome: null,
+  hidden_count: 0,
   results: [],
 }
 
@@ -56,6 +58,8 @@ const RESULT = {
   reasons: [{ type: 'skill', text: 'Shares Python with your profile', detail: {} }],
   activity_label: 'recently_active',
   relevant_issue_count: 2,
+  issues: [],
+  saved: false,
 }
 
 const search = (jobFields: object, extra: Record<string, unknown> = {}) => ({
@@ -131,6 +135,134 @@ describe('search page', () => {
     expect(screen.getByRole('button', { name: 'Search' })).toBeEnabled()
   })
 
+  it('says the number of issues once, without a link', async () => {
+    const text = '2 open issues mention technologies you use'
+    const result = {
+      ...RESULT,
+      reasons: [...RESULT.reasons, { type: 'issue_availability', text, detail: {} }],
+    }
+    mockFetch({ ...ME_ROUTE, [`GET ${URL}`]: () => json({ ...DONE, results: [result] }) })
+    renderRoute('/app/search')
+
+    const card = await screen.findByRole('article', { name: 'lark-parser/lark' })
+    expect(within(card).getByText(text)).toBeInTheDocument()
+    expect(within(card).queryByRole('link', { name: text })).not.toBeInTheDocument()
+    expect(within(card).queryByText('2 relevant issues')).not.toBeInTheDocument()
+  })
+
+  it('lists the relevant issues of a result on request', async () => {
+    const issues = [
+      {
+        number: 12,
+        title: 'Crash on empty input',
+        contribution_type: 'bug_fix',
+        url: 'https://github.com/lark-parser/lark/issues/12',
+      },
+    ]
+    mockFetch({
+      ...ME_ROUTE,
+      [`GET ${URL}`]: () => json({ ...DONE, results: [{ ...RESULT, issues }] }),
+    })
+    renderRoute('/app/search')
+
+    // One of the two was closed since: only what is listed is counted.
+    const summary = await screen.findByText('1 relevant issue')
+    expect(screen.queryByText('2 relevant issues')).not.toBeInTheDocument()
+    await userEvent.click(summary)
+    expect(screen.getByRole('link', { name: 'Crash on empty input' })).toHaveAttribute(
+      'href',
+      issues[0]!.url,
+    )
+    expect(screen.getByText('#12 · Bug fix')).toBeInTheDocument()
+  })
+
+  it('saves a result and removes it again', async () => {
+    let saved = false
+    const fetchMock = mockFetch({
+      ...ME_ROUTE,
+      [`GET ${URL}`]: () => json({ ...DONE, results: [{ ...RESULT, saved }] }),
+      'POST /api/v1/saved/201': () => {
+        saved = true
+        return json({ saved: true })
+      },
+      'DELETE /api/v1/saved/201': () => {
+        saved = false
+        return noContent()
+      },
+    })
+    renderRoute('/app/search')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Saved' }))
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeEnabled()
+    expect(callsTo(fetchMock, 'POST', '/api/v1/saved/201')).toHaveLength(1)
+    expect(callsTo(fetchMock, 'DELETE', '/api/v1/saved/201')).toHaveLength(1)
+  })
+
+  it('hides a result with a reason and brings it back with Undo', async () => {
+    let hidden = false
+    const fetchMock = mockFetch({
+      ...ME_ROUTE,
+      [`GET ${URL}`]: () =>
+        json(hidden ? { ...DONE, results: [], hidden_count: 1 } : { ...DONE, hidden_count: 0 }),
+      'POST /api/v1/dismissed/201': () => {
+        hidden = true
+        return noContent()
+      },
+      'PATCH /api/v1/dismissed/201': () => noContent(),
+      'DELETE /api/v1/dismissed/201': () => {
+        hidden = false
+        return noContent()
+      },
+    })
+    renderRoute('/app/search')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
+
+    expect(await screen.findByText(/^Hidden lark-parser\/lark\./)).toBeInTheDocument()
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    expect(screen.getByText(/^You hid the project for “parser”/)).not.toHaveTextContent(
+      /Try another keyword|No project found/,
+    )
+    const tooBig = screen.getByRole('button', { name: 'Too big' })
+    await userEvent.click(tooBig)
+    await waitFor(() => expect(tooBig).toBeEnabled())
+    const [[, init]] = callsTo(fetchMock, 'PATCH', '/api/v1/dismissed/201') as [
+      [unknown, RequestInit],
+    ]
+    expect(JSON.parse(String(init.body))).toEqual({ reason: 'too_big' })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(await screen.findByRole('article', { name: 'lark-parser/lark' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['Save', 'POST /api/v1/saved/201', "Couldn't save."],
+    ['Dismiss', 'POST /api/v1/dismissed/201', "Couldn't hide."],
+  ])('says next to %s that it failed, and keeps the result', async (name, route, text) => {
+    mockFetch({
+      ...ME_ROUTE,
+      [`GET ${URL}`]: () => json(DONE),
+      [route]: () => refused(404, 'not_found', 'Not found.'),
+    })
+    renderRoute('/app/search')
+
+    await userEvent.click(await screen.findByRole('button', { name }))
+    const card = screen.getByRole('article', { name: 'lark-parser/lark' })
+    expect(await within(card).findByText(text)).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name })).toBeEnabled()
+  })
+
+  it.each([
+    [{ results: [], hidden_count: 2 }, /^You hid all 2 projects for “parser”/],
+    [{ results: [RESULT], hidden_count: 2 }, /2 projects you hid are not shown\./],
+    [{ keyword: 'org/tool', outcome: 'match', results: [], hidden_count: 1 }, /because you hid it/],
+  ])('says what the user hid: %#', async (extra, text) => {
+    mockFetch({ ...ME_ROUTE, [`GET ${URL}`]: () => json(search(job('COMPLETED'), extra)) })
+    renderRoute('/app/search')
+    expect(await screen.findByText(text)).not.toHaveTextContent(/Try another keyword/)
+  })
+
   it('shows a running search when the user comes back', async () => {
     mockFetch({
       ...ME_ROUTE,
@@ -159,6 +291,7 @@ describe('search page', () => {
     ['not_found', [], /No public project named org\/tool .* Check the spelling/],
     ['no_license', [], 'ContribFinder does not recommend org/tool because it has no license.'],
     ['dismissed', [], /because you hid it/],
+    ['restored', [], /You restored org\/tool\. Search again/],
     ['unchecked', [], 'org/tool could not be checked. Try again later.'],
   ])('says what checking one project found: %s', async (outcome, results, text) => {
     mockFetch({

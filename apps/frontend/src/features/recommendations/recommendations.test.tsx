@@ -130,7 +130,9 @@ describe('recommendation cards', () => {
     const card = await screen.findByRole('article', { name: 'httpx' })
     expect(within(card).getByText('Strong match')).toBeInTheDocument()
     expect(within(card).getByText('Shares Python with your profile')).toBeInTheDocument()
-    expect(within(card).queryByText('Has a contributing guide')).not.toBeInTheDocument() // top 3
+    expect(within(card).getByText('Has a contributing guide')).toBeInTheDocument()
+    // Three at most; activity is in the footer already.
+    expect(within(card).queryByText(/last push/)).not.toBeInTheDocument()
     expect(within(card).getByText('Recently active')).toBeInTheDocument()
     const technologies = within(card).getByRole('list', { name: 'Technologies' })
     expect(within(technologies).getByText(/in your profile/)).toBeInTheDocument()
@@ -236,6 +238,31 @@ describe('recommendation cards', () => {
     )
     const many = screen.getByRole('article', { name: 'many' })
     expect(within(many).getByText('3 relevant issues')).toBeInTheDocument()
+  })
+
+  it('links the reason about issues to them instead of showing their number again', async () => {
+    const text = '3 open issues mention technologies you use'
+    mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      'GET /api/v1/recommendations/status': () => json(GENERATED),
+      'GET /api/v1/recommendations': () =>
+        page([
+          {
+            ...RECOMMENDATION,
+            relevant_issue_count: 3,
+            reasons: [...RECOMMENDATION.reasons, { type: 'issue_availability', text, detail: {} }],
+          },
+        ]),
+    })
+    renderRoute('/app')
+
+    const card = await screen.findByRole('article', { name: 'httpx' })
+    expect(within(card).getByRole('link', { name: text })).toHaveAttribute(
+      'href',
+      '/app/recommendations/7#relevant-issues',
+    )
+    expect(within(card).queryByText('3 relevant issues')).not.toBeInTheDocument()
   })
 
   it('filters by issue difficulty and contribution type through the URL', async () => {

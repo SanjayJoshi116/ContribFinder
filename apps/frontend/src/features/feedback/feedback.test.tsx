@@ -223,7 +223,7 @@ describe('save and dismiss', () => {
     await waitFor(() =>
       expect(callsTo(fetchMock, 'POST', '/api/v1/recommendations/7/dismiss')).toHaveLength(1),
     )
-    // A plain dismiss is the request it was before reasons: no body.
+    // The reason is asked for afterwards: no body.
     expect(callsTo(fetchMock, 'POST', '/api/v1/recommendations/7/dismiss')[0]![1]?.body).toBe(
       undefined,
     )
@@ -237,9 +237,9 @@ describe('save and dismiss', () => {
     await waitFor(() => expect(screen.queryByText(/hidden encode\/httpx/i)).not.toBeInTheDocument())
   })
 
-  it('dismisses with a chosen reason, with the same Undo', async () => {
-    // The server stops listing a dismissed recommendation; the list is refetched after it.
+  it('asks for the reason after hiding, and still offers Undo', async () => {
     let dismissed = false
+    let calls = 0
     const fetchMock = mockFetch({
       ...WITH_RECOMMENDATION,
       'GET /api/v1/recommendations': () => page(dismissed ? [] : [RECOMMENDATION]),
@@ -247,57 +247,37 @@ describe('save and dismiss', () => {
         dismissed = true
         return noContent()
       },
+      'PATCH /api/v1/dismissed/70': () =>
+        calls++ === 0 ? json({ error: { code: 'error', message: 'Down.' } }, 500) : noContent(),
+      'DELETE /api/v1/dismissed/70': () => noContent(),
     })
     renderRoute('/app')
     const card = await screen.findByRole('article', { name: 'httpx' })
+    await userEvent.click(within(card).getByRole('button', { name: 'Dismiss' }))
 
-    const toggle = within(card).getByRole('button', { name: 'Dismiss with a reason' })
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    await userEvent.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    const menu = within(card).getByRole('menu', { name: 'Dismiss with a reason' })
+    const reasons = await screen.findByRole('group', { name: 'Why did you hide it? (optional)' })
     expect(
-      within(menu)
-        .getAllByRole('menuitem')
-        .map((item) => item.textContent),
+      within(reasons)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
     ).toEqual(['Not my stack', 'Too big', 'Inactive', 'Already know it'])
-    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Too big' }))
+    const tooBig = within(reasons).getByRole('button', { name: 'Too big' })
+    expect(tooBig).toHaveAttribute('aria-pressed', 'false')
 
-    await waitFor(() =>
-      expect(screen.queryByRole('article', { name: 'httpx' })).not.toBeInTheDocument(),
-    )
-    const [call] = callsTo(fetchMock, 'POST', '/api/v1/recommendations/7/dismiss')
-    expect(JSON.parse(String(call![1]?.body))).toEqual({ reason: 'too_big' })
-    expect(await screen.findByText(/hidden encode\/httpx/i)).toBeInTheDocument()
-  })
+    await userEvent.click(tooBig)
+    expect(await within(reasons).findByText("Couldn't save the reason.")).toBeInTheDocument()
+    expect(tooBig).toHaveAttribute('aria-pressed', 'false')
 
-  it('works the reason menu from the keyboard', async () => {
-    const fetchMock = mockFetch({
-      ...WITH_RECOMMENDATION,
-      'POST /api/v1/recommendations/7/dismiss': () => noContent(),
-    })
-    renderRoute('/app')
-    const card = await screen.findByRole('article', { name: 'httpx' })
-    const toggle = within(card).getByRole('button', { name: 'Dismiss with a reason' })
+    await userEvent.click(tooBig)
+    await waitFor(() => expect(tooBig).toBeEnabled())
+    expect(tooBig).toHaveAttribute('aria-pressed', 'true')
+    expect(within(reasons).queryByText("Couldn't save the reason.")).not.toBeInTheDocument()
+    const [, init] = callsTo(fetchMock, 'PATCH', '/api/v1/dismissed/70')[1]!
+    expect(JSON.parse(String(init!.body))).toEqual({ reason: 'too_big' })
 
-    toggle.focus()
-    await userEvent.keyboard('{Enter}')
-    const items = within(card).getAllByRole('menuitem')
-    expect(items[0]).toHaveFocus()
-    await userEvent.keyboard('{ArrowDown}')
-    expect(items[1]).toHaveFocus()
-    await userEvent.keyboard('{ArrowUp}{ArrowUp}')
-    expect(items[3]).toHaveFocus()
-    await userEvent.keyboard('{Escape}')
-    expect(within(card).queryByRole('menu')).not.toBeInTheDocument()
-    expect(toggle).toHaveFocus()
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-
-    await userEvent.keyboard('{ArrowDown}')
-    expect(within(card).getAllByRole('menuitem')[0]).toHaveFocus()
-    await userEvent.click(document.body)
-    expect(within(card).queryByRole('menu')).not.toBeInTheDocument()
-    expect(callsTo(fetchMock, 'POST', '/api/v1/recommendations/7/dismiss')).toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(screen.queryByText(/hidden encode\/httpx/i)).not.toBeInTheDocument())
+    expect(callsTo(fetchMock, 'DELETE', '/api/v1/dismissed/70')).toHaveLength(1)
   })
 
   it('dismisses from the detail page and offers Undo on the dashboard', async () => {
@@ -457,6 +437,24 @@ describe('interaction events', () => {
     expect(callsTo(fetchMock, 'POST', '/api/v1/recommendations/1/feedback')).toHaveLength(1)
   })
 
+  it('records opening the contributing guide as opening the project', async () => {
+    const fetchMock = mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/recommendations/7': () =>
+        json({ ...DETAIL, contributing_url: 'https://github.com/encode/httpx/guide' }),
+      'POST /api/v1/recommendations/7/feedback': () => noContent(),
+    })
+    renderRoute('/app/recommendations/7')
+    await userEvent.click(await screen.findByRole('link', { name: 'Read the contributing guide' }))
+
+    await waitFor(() => {
+      const posts = callsTo(fetchMock, 'POST', '/api/v1/recommendations/7/feedback')
+      expect(posts.map(([, init]) => JSON.parse(String(init!.body)))).toContainEqual({
+        action: 'opened_repository',
+      })
+    })
+  })
+
   it('records opening on GitHub without blocking the link, and hides failures', async () => {
     const fetchMock = mockFetch({
       ...WITH_RECOMMENDATION,
@@ -513,6 +511,8 @@ describe('failed refresh', () => {
       contributed: false,
       activity_label: '',
       recommendation: null,
+      not_recommended_reason: 'unknown',
+      match: null,
     }
     const hidden = {
       repository_id: 72,
@@ -557,7 +557,14 @@ describe('saved projects page', () => {
             saved_at: '2026-09-29T10:00:00Z',
             contributed: false,
             activity_label: 'recently_active',
-            recommendation: { id: 7, match_label: 'strong', reasons: RECOMMENDATION.reasons },
+            recommendation: {
+              id: 7,
+              match_label: 'strong',
+              reasons: RECOMMENDATION.reasons,
+              relevant_issue_count: 0,
+            },
+            not_recommended_reason: null,
+            match: null,
           },
           {
             repository_id: 71,
@@ -566,6 +573,8 @@ describe('saved projects page', () => {
             contributed: true,
             activity_label: '',
             recommendation: null,
+            not_recommended_reason: 'unknown',
+            match: null,
           },
         ]),
       'GET /api/v1/dismissed?page_size=50': () =>
@@ -601,18 +610,157 @@ describe('saved projects page', () => {
       '/app/recommendations/7',
     )
     const old = screen.getByRole('article', { name: 'old/project' })
-    expect(within(old).getByText(/no longer recommended/i)).toBeInTheDocument()
+    expect(within(old).getByText('Not in your current recommendations.')).toBeInTheDocument()
     expect(within(old).queryByText(/match/i)).not.toBeInTheDocument()
     expect(within(old).getByText('You contributed here before')).toBeInTheDocument()
     expect(within(current).queryByText(/contributed/)).not.toBeInTheDocument()
 
     const hiddenList = await screen.findByRole('list', { name: 'Hidden projects' })
     const [plain, withReason] = within(hiddenList).getAllByRole('listitem')
-    expect(within(withReason!).getByText('Reason: Too big')).toBeInTheDocument()
-    expect(within(plain!).queryByText(/reason/i)).not.toBeInTheDocument()
+    expect(
+      within(withReason!).getByRole('combobox', { name: 'Reason for hiding big/monorepo' }),
+    ).toHaveValue('too_big')
+    expect(within(plain!).getByRole('combobox')).toHaveValue('')
+    expect(within(plain!).getByText(REPOSITORY.description)).toBeInTheDocument()
+    expect(within(plain!).getByText(/^Hidden .*2026$/)).toBeInTheDocument()
+    expect(within(plain!).getByRole('link', { name: 'Open on GitHub' })).toHaveAttribute(
+      'href',
+      REPOSITORY.html_url,
+    )
     await userEvent.click(within(plain!).getByRole('button', { name: 'Restore' }))
     expect(await screen.findByText('No hidden projects.')).toBeInTheDocument()
     expect(callsTo(fetchMock, 'DELETE', '/api/v1/dismissed/72')).toHaveLength(1)
+  })
+
+  it('links no project whose name on GitHub belongs to another one', async () => {
+    const repository = { ...REPOSITORY, html_url: null }
+    mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/saved?page_size=50': () =>
+        page([
+          {
+            repository_id: 71,
+            repository,
+            saved_at: '2026-11-01T10:00:00Z',
+            activity_label: '',
+            recommendation: null,
+            not_recommended_reason: 'unknown',
+            match: null,
+            contributed: false,
+          },
+        ]),
+      'GET /api/v1/dismissed?page_size=50': () =>
+        page([
+          { repository_id: 72, repository, dismissed_at: '2026-11-01T10:00:00Z', reason: null },
+        ]),
+    })
+    renderRoute('/app/saved')
+
+    expect(await screen.findAllByText('Renamed or deleted on GitHub')).toHaveLength(2)
+    expect(screen.queryByRole('link', { name: 'Open on GitHub' })).not.toBeInTheDocument()
+  })
+
+  it('says why a saved project is not recommended, with its match when it has one', async () => {
+    const saved = (n: number, why: string, match: object | null = null) => ({
+      repository_id: n,
+      repository: { ...REPOSITORY, full_name: `org/repo-${n}`, name: `repo-${n}` },
+      saved_at: '2026-09-29T10:00:00Z',
+      contributed: false,
+      activity_label: '',
+      recommendation: null,
+      not_recommended_reason: why,
+      match,
+    })
+    mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/saved?page_size=50': () =>
+        page([
+          saved(1, 'matches', {
+            match_label: 'good',
+            reasons: RECOMMENDATION.reasons,
+            issues: [],
+          }),
+          saved(2, 'no_match'),
+          saved(3, 'archived'),
+        ]),
+      'GET /api/v1/dismissed?page_size=50': () => page([]),
+    })
+    renderRoute('/app/saved')
+
+    const matching = await screen.findByRole('article', { name: 'org/repo-1' })
+    expect(within(matching).getByText('Good match')).toBeInTheDocument()
+    expect(within(matching).getByText(RECOMMENDATION.reasons[0]!.text)).toBeInTheDocument()
+    expect(
+      within(matching).getByText(
+        'Matches your profile, but is not in your current recommendations.',
+      ),
+    ).toBeInTheDocument()
+    const other = screen.getByRole('article', { name: 'org/repo-2' })
+    expect(within(other).getByText('Does not match your current profile.')).toBeInTheDocument()
+    const archived = screen.getByRole('article', { name: 'org/repo-3' })
+    expect(
+      within(archived).getByText('Not recommended because it is archived.'),
+    ).toBeInTheDocument()
+    expect(within(archived).queryByText(/match$/)).not.toBeInTheDocument()
+  })
+
+  it('leads to the relevant issues and records opening a recommended project only', async () => {
+    const entry = {
+      repository_id: 70,
+      repository: REPOSITORY,
+      saved_at: '2026-09-29T10:00:00Z',
+      contributed: false,
+      activity_label: '',
+    }
+    const issue = {
+      number: 12,
+      title: 'Crash on empty input',
+      contribution_type: 'bug_fix',
+      url: 'https://github.com/org/other/issues/12',
+    }
+    const fetchMock = mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/saved?page_size=50': () =>
+        page([
+          {
+            ...entry,
+            recommendation: { id: 7, match_label: 'strong', reasons: [], relevant_issue_count: 3 },
+            not_recommended_reason: null,
+            match: null,
+          },
+          {
+            ...entry,
+            repository_id: 71,
+            repository: { ...REPOSITORY, full_name: 'org/other', name: 'other' },
+            recommendation: null,
+            not_recommended_reason: 'matches',
+            match: { match_label: 'good', reasons: [], issues: [issue] },
+          },
+        ]),
+      'GET /api/v1/dismissed?page_size=50': () => page([]),
+      'POST /api/v1/recommendations/7/feedback': () => noContent(),
+    })
+    renderRoute('/app/saved')
+
+    const other = await screen.findByRole('article', { name: 'org/other' })
+    await userEvent.click(within(other).getByText('1 relevant issue'))
+    expect(within(other).getByRole('link', { name: issue.title })).toHaveAttribute(
+      'href',
+      issue.url,
+    )
+    await userEvent.click(within(other).getByRole('link', { name: 'Open on GitHub' }))
+    const recommended = screen.getByRole('article', { name: 'encode/httpx' })
+    expect(within(recommended).getByRole('link', { name: '3 relevant issues' })).toHaveAttribute(
+      'href',
+      '/app/recommendations/7#relevant-issues',
+    )
+    await userEvent.click(within(recommended).getByRole('link', { name: 'Open on GitHub' }))
+
+    await waitFor(() =>
+      expect(callsTo(fetchMock, 'POST', '/api/v1/recommendations/7/feedback')).toHaveLength(1),
+    )
+    const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')
+    expect(posts).toHaveLength(1)
   })
 
   it('shows more saved projects page by page', async () => {
@@ -623,6 +771,8 @@ describe('saved projects page', () => {
       contributed: false,
       activity_label: '',
       recommendation: null,
+      not_recommended_reason: 'unknown',
+      match: null,
     })
     mockFetch({
       ...ME_ROUTE,
@@ -655,6 +805,8 @@ describe('saved projects page', () => {
       contributed: false,
       activity_label: '',
       recommendation: null,
+      not_recommended_reason: 'unknown',
+      match: null,
     })
     // As the server pages: the cursor marks repo-2, so an unsave of repo-1 (in another tab)
     // shifts nothing; a page number would have started the next page at repo-4.
@@ -930,6 +1082,7 @@ describe('privacy page', () => {
     ).toBeInTheDocument()
     expect(screen.getByText(/kinds of file it changed .* never file names/)).toBeInTheDocument()
     expect(screen.getByText(/experience level .* the difficulty of issues/)).toBeInTheDocument()
+    expect(screen.getByText(/match label .* type and difficulty of an issue/)).toBeInTheDocument()
     for (const category of [
       'GitHub account ID',
       'GitHub username, avatar and display name',
@@ -1179,6 +1332,8 @@ describe('failed feedback actions', () => {
     contributed: false,
     activity_label: '',
     recommendation: null,
+    not_recommended_reason: 'unknown',
+    match: null,
   }
   const HIDDEN_ENTRY = {
     repository_id: 72,
@@ -1197,15 +1352,72 @@ describe('failed feedback actions', () => {
     })
     renderRoute('/app/saved')
     const entry = await screen.findByRole('article', { name: 'encode/httpx' })
-    await userEvent.click(within(entry).getByRole('button', { name: 'Remove' }))
+    // Not recommended, so it could not be saved again: asked first.
+    const remove = async (answer: string) => {
+      await userEvent.click(within(entry).getByRole('button', { name: 'Remove' }))
+      const dialog = await screen.findByRole('alertdialog', { name: 'Remove encode/httpx?' })
+      await userEvent.click(within(dialog).getByRole('button', { name: answer }))
+    }
+    await remove('Cancel')
+    expect(calls).toBe(0)
+
+    await remove('Remove project')
     expect(await within(entry).findByText("Couldn't remove.")).toBeInTheDocument()
     expect(within(entry).getByRole('button', { name: 'Remove' })).toBeEnabled()
 
-    await userEvent.click(within(entry).getByRole('button', { name: 'Remove' }))
+    await remove('Remove project')
     await waitFor(() => expect(calls).toBe(2))
     await waitFor(() =>
       expect(within(entry).queryByText("Couldn't remove.")).not.toBeInTheDocument(),
     )
+  })
+
+  it('removes a recommended project without a question', async () => {
+    let saved = true
+    mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/saved?page_size=50': () =>
+        page(
+          saved
+            ? [
+                {
+                  ...SAVED_ENTRY,
+                  recommendation: {
+                    id: 7,
+                    match_label: 'strong',
+                    reasons: [],
+                    relevant_issue_count: 0,
+                  },
+                  not_recommended_reason: null,
+                },
+              ]
+            : [],
+        ),
+      'GET /api/v1/dismissed?page_size=50': () => page([]),
+      'DELETE /api/v1/saved/70': () => {
+        saved = false
+        return noContent()
+      },
+    })
+    renderRoute('/app/saved')
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+    expect(await screen.findByText(/^Nothing saved yet/)).toBeInTheDocument()
+  })
+
+  it('shows a restored project among the saved ones again', async () => {
+    let hidden = true
+    mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/saved?page_size=50': () => page(hidden ? [] : [SAVED_ENTRY]),
+      'GET /api/v1/dismissed?page_size=50': () => page(hidden ? [HIDDEN_ENTRY] : []),
+      'DELETE /api/v1/dismissed/72': () => {
+        hidden = false
+        return noContent()
+      },
+    })
+    renderRoute('/app/saved')
+    await userEvent.click(await screen.findByRole('button', { name: 'Restore' }))
+    expect(await screen.findByRole('article', { name: 'encode/httpx' })).toBeInTheDocument()
   })
 
   it('says when Restore fails on the saved page, and a retry clears it', async () => {
@@ -1225,6 +1437,33 @@ describe('failed feedback actions', () => {
 
     await userEvent.click(within(item).getByRole('button', { name: 'Restore' }))
     expect(await screen.findByText('No hidden projects.')).toBeInTheDocument()
+  })
+
+  it('adds a reason to a hidden project, and says when that fails', async () => {
+    let calls = 0
+    let reason: string | null = null
+    mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/saved?page_size=50': () => page([]),
+      'GET /api/v1/dismissed?page_size=50': () =>
+        page([{ ...HIDDEN_ENTRY, repository: { ...REPOSITORY, description: '' }, reason }]),
+      'PATCH /api/v1/dismissed/72': () => {
+        if (calls++ === 0) return FAIL()
+        reason = 'not_my_stack'
+        return noContent()
+      },
+    })
+    renderRoute('/app/saved')
+    const select = await screen.findByRole('combobox', { name: 'Reason for hiding encode/httpx' })
+    await userEvent.selectOptions(select, 'Not my stack')
+    expect(await screen.findByText("Couldn't save the reason.")).toBeInTheDocument()
+    await waitFor(() => expect(select).toHaveValue(''))
+
+    await userEvent.selectOptions(select, 'Not my stack')
+    await waitFor(() => expect(calls).toBe(2))
+    await settle()
+    expect(select).toHaveValue('not_my_stack')
+    expect(screen.queryByText("Couldn't save the reason.")).not.toBeInTheDocument()
   })
 
   it('says when "Show more" fails, keeps the entries and lets it be tried again', async () => {

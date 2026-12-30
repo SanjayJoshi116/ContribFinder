@@ -1,12 +1,13 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router'
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
+import { ApiError } from '@/api/client'
 import { formatDate, formatDateTime, formatRelative, formatTime } from '@/lib/format'
 
 import { ExternalLink } from './ExternalLink'
-import { Loaded } from './Loaded'
+import { DetailLoaded, Loaded } from './Loaded'
 import { RouteError } from './RouteError'
 
 describe('format', () => {
@@ -68,6 +69,67 @@ describe('Loaded', () => {
     unmount()
     show({ data: 'kept', isError: true, isFetching: false })
     expect(screen.getByText('kept')).toBeInTheDocument()
+  })
+})
+
+describe('error number', () => {
+  const numbered = new ApiError(500, 'server_error', 'x', { error_id: '3f9a1c07' })
+  const failed = { data: undefined, isError: true, isFetching: false }
+
+  it('is shown with the failure of a first load', () => {
+    render(
+      <Loaded query={{ ...failed, error: numbered }} failed={<p>Failed</p>}>
+        {() => null}
+      </Loaded>,
+    )
+    expect(screen.getByText('Failed')).toBeInTheDocument()
+    expect(screen.getByText('Error number: 3f9a1c07')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['a server error without a number', new ApiError(500, 'server_error', 'x')],
+    ['a server error without the envelope', new ApiError(503, 'http_error', 'x')],
+    ['no response', new ApiError(0, 'network_error', 'x')],
+  ])('is not shown for %s', (_, error) => {
+    render(
+      <Loaded query={{ ...failed, error }} failed={<p>Failed</p>}>
+        {() => null}
+      </Loaded>,
+    )
+    expect(screen.getByText('Failed')).toBeInTheDocument()
+    expect(screen.queryByText(/Error number/)).not.toBeInTheDocument()
+  })
+
+  it('is not shown over data that a failed refetch kept', () => {
+    render(
+      <Loaded query={{ ...failed, data: 'kept', error: numbered }} failed={<p>Failed</p>}>
+        {(data) => <p>{data}</p>}
+      </Loaded>,
+    )
+    expect(screen.getByText('kept')).toBeInTheDocument()
+    expect(screen.queryByText(/Error number/)).not.toBeInTheDocument()
+  })
+
+  it('is shown on a detail page until a retry succeeds', async () => {
+    const refetch = vi.fn()
+    const page = (query: {
+      data: string | undefined
+      isError: boolean
+      error: ApiError | null
+    }) => (
+      <MemoryRouter>
+        <DetailLoaded query={{ ...query, isFetching: false, refetch }} gone="Gone" failed="Failed">
+          {(data) => <p>{data}</p>}
+        </DetailLoaded>
+      </MemoryRouter>
+    )
+    const { rerender } = render(page({ data: undefined, isError: true, error: numbered }))
+    expect(screen.getByText('Error number: 3f9a1c07')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(refetch).toHaveBeenCalledOnce()
+    rerender(page({ data: 'loaded', isError: false, error: null }))
+    expect(screen.getByText('loaded')).toBeInTheDocument()
+    expect(screen.queryByText(/Error number/)).not.toBeInTheDocument()
   })
 })
 

@@ -1,6 +1,7 @@
 import functools
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
+from typing import Any
 
 import redis
 from django.conf import settings
@@ -18,9 +19,8 @@ HEALTHY = frozenset({OK, NOT_CONFIGURED})
 LATE = "late"
 UNKNOWN = "unknown"
 
-# When the periodic job recovery last ran: beat sent it and a worker took it. No expiry, so a
-# worker that is down for long stays late instead of turning unknown.
-_LAST_RUN_KEY = "health:background_work"
+# The most frequent periodic task: its runs say that beat sends and a worker takes tasks.
+JOB_RECOVERY = "jobs.recover_stale_jobs"
 
 
 def check_database() -> str:
@@ -52,10 +52,47 @@ def check_redis() -> str:
     return OK
 
 
-def record_background_run() -> None:
-    """A sign of life of beat and the worker. Never raises: the run itself matters more."""
+def _intervals() -> dict[str, float]:
+    """Seconds between two runs of each periodic task."""
+    schedule: dict[str, dict[str, Any]] = settings.CELERY_BEAT_SCHEDULE
+    return {entry["task"]: entry["schedule"] for entry in schedule.values()}
+
+
+def _key(task: str) -> str:
+    return f"health:last_run:{task}"
+
+
+def _last_runs() -> dict[str, datetime]:
+    """By cache key, in one request to the cache."""
+    return cache.get_many([_key(task) for task in _intervals()])
+
+
+def _late_tasks(runs: dict[str, datetime]) -> list[str]:
+    # Missed runs are normal: a run that waited for a whole interval expires.
+    now = timezone.now()
+    return [
+        task
+        for task, seconds in _intervals().items()
+        if (last := runs.get(_key(task))) and now - last > timedelta(seconds=3 * seconds)
+    ]
+
+
+def record_background_run(task: str) -> None:
+    """Store when a periodic task last succeeded; other tasks are ignored. No expiry, so a task
+    that is down for long stays late. Never raises: the run itself matters more."""
+    intervals = _intervals()
+    if task not in intervals:
+        return
     try:
-        cache.set(_LAST_RUN_KEY, timezone.now(), timeout=None)
+        now = timezone.now()
+        cache.set(_key(task), now, timeout=None)
+        if task == JOB_RECOVERY:
+            # Starts the clock of tasks without a record, so one that never succeeds turns late.
+            for other in intervals:
+                cache.add(_key(other), now, timeout=None)
+            # Here and not in the health answer, which anyone can request at any rate.
+            if late := _late_tasks(_last_runs()):
+                logger.warning("Periodic tasks without a recent success: %s", ", ".join(late))
     except Exception as exc:
         logger.warning("Background run not recorded (%s)", type(exc).__name__)
 
@@ -69,15 +106,13 @@ def check_background_work(redis_state: str) -> str:
     if redis_state != OK:
         return UNKNOWN
     try:
-        last_run = cache.get(_LAST_RUN_KEY)
+        runs = _last_runs()
     except Exception as exc:
         logger.warning("Health check: background work unknown (%s)", type(exc).__name__)
         return UNKNOWN
-    if last_run is None:
+    if _key(JOB_RECOVERY) not in runs:
         return UNKNOWN
-    # One missed run is normal: a run that waited for a whole interval expires.
-    allowed = timedelta(seconds=3 * settings.JOB_RECOVERY_INTERVAL_SECONDS)
-    return OK if timezone.now() - last_run <= allowed else LATE
+    return LATE if _late_tasks(runs) else OK
 
 
 def run_checks() -> dict[str, str]:

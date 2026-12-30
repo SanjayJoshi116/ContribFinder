@@ -11,11 +11,13 @@ from rest_framework.views import APIView
 
 from core.authentication import current_user
 from core.serializers import error_responses
+from issues.queries import attach_open_issues
 from jobs.api import GitHubNotConnectedError, SyncCooldownError
 from jobs.serializers import SyncJobSerializer
-from repositories.queries import dismissed_by
+from repositories.queries import dismissed_by, saved_by
 from services import jobs
-from services.repositories.staleness import RELEASED_MARK
+from services.keyword_search.service import current_outcome
+from services.repositories.staleness import released_name
 
 from .models import KeywordSearch, KeywordSearchResult
 from .serializers import KeywordSearchSerializer, KeywordSearchStartSerializer
@@ -29,6 +31,7 @@ NEVER_SEARCHED: dict[str, Any] = {
     "unchecked_count": 0,
     "incomplete": False,
     "outcome": None,
+    "hidden_count": 0,
     "results": [],
 }
 
@@ -66,10 +69,11 @@ class KeywordSearchView(APIView):
     )
     def get(self, request: Request) -> Response:
         user = current_user(request)
+        # Not one that gave up its name: until a refresh, its name and link are another project's.
+        found = KeywordSearchResult.objects.exclude(released_name())
         visible = (
-            KeywordSearchResult.objects.exclude(dismissed_by(user))
-            # It gave up its name: until a refresh, its name and link are another project's.
-            .exclude(repository__full_name__contains=RELEASED_MARK)
+            found.exclude(dismissed_by(user))
+            .annotate(saved=saved_by(user))
             .select_related("repository")
             .prefetch_related("repository__topics")
         )
@@ -79,7 +83,14 @@ class KeywordSearchView(APIView):
             .prefetch_related(Prefetch("results", queryset=visible))
             .first()
         )
-        return Response(KeywordSearchSerializer(search or NEVER_SEARCHED).data)
+        if search is None:
+            return Response(KeywordSearchSerializer(NEVER_SEARCHED).data)
+        search.hidden_count = found.filter(  # type: ignore[attr-defined]
+            dismissed_by(user), search=search
+        ).count()
+        search.outcome = current_outcome(search)
+        attach_open_issues(search.results.all())  # the prefetched rows, which are serialized
+        return Response(KeywordSearchSerializer(search).data)
 
     @extend_schema(
         operation_id="keyword_search_start",

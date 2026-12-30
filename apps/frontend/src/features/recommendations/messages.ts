@@ -49,6 +49,15 @@ export const MATCH_TEXT: Record<MatchLabel, string> = {
   partial: 'Partial match',
 }
 
+/** The repository rules because of which a project is never recommended, after "because". */
+export const RULE_TEXT = {
+  archived: 'it is archived',
+  fork: 'it is a fork of another project',
+  inactive: 'nothing was pushed to it for a long time',
+  no_license: 'it has no license',
+  not_code: 'it is a list or documentation, not a code project',
+}
+
 /** Observable signals, never a health verdict. */
 export const ACTIVITY_TEXT: Record<ActivityLabel, string> = {
   recently_active: 'Recently active',

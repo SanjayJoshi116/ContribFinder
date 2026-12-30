@@ -3,7 +3,7 @@
 - [x] 1.1 Add `stored_match` to `DiscoverySource` with a reversible migration
 - [x] 1.2 Add `DISCOVERY_STORED_MATCHES` with a system check and `.env.example`
 - [x] 1.3 Rank the stored projects and record the best before pruning; record their number in the job metadata; tests for every scenario, a retried run and a missing scoring configuration
-- [ ] 1.4 Measure the time and memory of the ranking on the local database (under 5 seconds) and note it in `design.md`
+- [x] 1.4 Measure the time and memory of the ranking on the local database (under 5 seconds) and note it in `design.md`
 
 ## 2. Judge before release
 

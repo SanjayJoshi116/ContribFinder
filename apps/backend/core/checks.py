@@ -1,3 +1,4 @@
+import re
 from collections.abc import Callable, Iterable
 from typing import Any, TypeGuard
 
@@ -65,6 +66,24 @@ def content_security_policy_check(app_configs: Any = None, **kwargs: Any) -> lis
         or not value.strip()
         # Django refuses header values with control characters (BadHeaderError).
         or any(ord(char) < 32 or ord(char) == 127 for char in value)
+    ]
+
+
+# What DRF reads (the first letter of the period), without the 0 and negative numbers it accepts.
+_REQUEST_LIMIT = re.compile(r"0*[1-9][0-9]*/[smhd][a-z]*")
+
+
+@register()
+def request_limits_check(app_configs: Any = None, **kwargs: Any) -> list[CheckMessage]:
+    """DRF reads a limit only when a request arrives, and answers 500 when it cannot."""
+    return [
+        Error(
+            f"THROTTLE_{scope.upper()} must be a positive whole number per second, minute, hour "
+            "or day, such as 60/min.",
+            id="core.E061",
+        )
+        for scope, rate in settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"].items()
+        if not isinstance(rate, str) or not _REQUEST_LIMIT.fullmatch(rate)
     ]
 
 

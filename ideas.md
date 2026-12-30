@@ -2,7 +2,7 @@
 
 Gap analysis from 2026-10-20 (v0.12.4), with later rounds added 2026-10-21 to 2026-10-27
 (v0.12.7–v0.12.35), 2026-11-03 (v0.12.54, v0.12.57)
-and 2026-12-25 to 2026-12-30 (v0.12.81–v0.12.87, §19 and the module ideas). Nothing here is planned yet: each idea needs an
+and 2026-12-25 to 2026-12-30 (v0.12.81–v0.12.88, §19 and the module ideas). Nothing here is planned yet: each idea needs an
 OpenSpec change before work starts. Ranking-visible items (marked †) must win on the selection benchmark and not regress on
 a fresh holdout. Since 2026-10-28 they no longer wait for K-1 (judging real developers is
 optional; `Bug_Backlog.md`).
@@ -26,22 +26,21 @@ Open ideas only, in suggested order within each cell. † = changes what users a
 | **High value** | significance gate for ranking changes (§3); opportunity qualifiers† (§6) | content-based `not_code`† (§11, needs a judged sample); responsiveness signals† (§2); user intent / preferences† (§1, goals shipped); upstream dependencies† (§6); `similar_repo` from saves† (§6) |
 | **Lower value** | IDF weighting† (§1); per-owner diversity cap† (§1) | discovery-recall metric (§3); second judge / κ (§3); server page clamping (§14, API change); stored activity (§16, migration); periodic resync (§9, budget); GitHub budget load model (§5, `github_usage_report` has the numbers); starred repos† (§6, privacy disclosure) |
 
-Not ranked yet: the open ideas of `repositories`, `issues`, `recommendations`, `feedback` and `core` (below), acting on the discovery
+Not ranked yet: the open ideas of `repositories`, `issues`, `feedback` and `core` (below), acting on the discovery
 yield report† (§12, needs runs), intervals on the feedback-report shares (§4, needs traffic), dismiss reasons against grades (§4, needs real-developer grades),
 label bands† (§4), time decay on skill evidence† (§1), pooling bias (§3), accessibility and
 observability (§5), interface revamp (§18, owner request; design direction first).
 
 ## Modules
 
-Every module of the project, as of 2026-12-30 (v0.12.87).
+Every module of the project, as of 2026-12-30 (v0.12.88).
 The numbered sections (§) are grouped by topic. Ideas found by exploring one module are listed
 after the tables, as P1 to P3: P1 = a gap in what the app does or promises today, P2 = clear value
 for users or operation, P3 = a larger bet or a small extra. ✅ = explored, and its P1 and P2 ideas
 shipped (details at the end of "Shipped"). So far explored: `accounts` ✅, `github` ✅,
-`jobs` ✅ and `developers` ✅; the ideas of `repositories` are
+`jobs` ✅, `developers` ✅ and `recommendations` ✅; the ideas of `repositories` are
 built, two of them not judged yet (below), and so are those of `issues`, three of them not
-judged yet (below). `recommendations`, `feedback` and `core` are explored;
-none of their ideas is built yet (below).
+judged yet (below). Of `feedback` and `core` (reviewed 2026-12-30) one idea each is left (below).
 
 **Backend apps** (`apps/backend/`)
 
@@ -53,7 +52,7 @@ none of their ideas is built yet (below).
 | `developers` ✅ | developer profile, skills, interests and their evidence |
 | `repositories` | shared repository data, candidate pool, discovery |
 | `issues` | shared issues and their analysis, recommended issues |
-| `recommendations` | scoring configurations, recommendations and reasons, keyword search |
+| `recommendations` ✅ | scoring configurations, recommendations and reasons, keyword search |
 | `feedback` | feedback events, saved and dismissed repositories |
 | `core` | health, authentication class, error views, checks, throttling, security policy, admin bases |
 | `config` | settings, URLs, Celery, error format |
@@ -69,10 +68,10 @@ none of their ideas is built yet (below).
 | `discovery` | search queries, filters, pool order, search yield |
 | `keyword_search` | keyword rules and queries, search run |
 | `repositories` | repository analysis, lifecycle, staleness, refresh backlog, setup facts |
-| `issues` | label normalization, type and difficulty, technologies |
+| `issues` | label normalization, type and difficulty, technologies, title language, open pull requests and offers that name an issue |
 | `matching` | feature loading and match signals |
 | `ranking` | pipeline, score, explanations, generation, freshness, activation |
-| `evaluation` | benchmark runs, metrics, judging sheets, feedback report |
+| `evaluation` | benchmark runs, metrics, judging sheets (projects and issues), feedback report |
 | single files | accounts, sessions, audit, encryption, data deletion, data versions, jobs, job guard, job progress, locks, dispatch, errors, feedback, text |
 
 **Frontend** (`apps/frontend/src/`)
@@ -84,7 +83,7 @@ none of their ideas is built yet (below).
 | `features/profile` | skills, interests, languages, evidence, hidden entries, learning goals |
 | `features/discovery` | discovery status card |
 | `features/recommendations` | list, filters, cards, detail page |
-| `features/issues` | issue detail page |
+| `features/issues` | list of all issues that fit, issue detail page |
 | `features/feedback` | save and dismiss actions, saved and hidden projects |
 | `features/search` | keyword search page |
 | `features/sample` | public sample page |
@@ -118,225 +117,88 @@ The module's eight ideas were built in v0.12.87 (details at the end of "Shipped"
   them (HTML and CSS are no main language, labels such as "S-blocked" count), so the sheet judges the
   corrected rules.
 
-## Module `recommendations`: open ideas
-
-Explored 2026-12-29 from the code (backend app, `services/ranking/`, `services/matching/`,
-`services/keyword_search/`, `features/recommendations`, `features/search`), the specs, the local database (one
-profile, 40 recommendations, no feedback events yet) and trial weights on `benchmark-v1` in memory. One developer's
-list, so the numbers are an indication. Not reviewed by the owner yet.
-
-**P1: gaps in what the app does or promises today**
-
-- **Show on the card what sets the project apart.** A card shows the three reasons that add most to the score, and
-  those are nearly always the same kinds: 22 of 40 cards show skill, language and activity, in that order. The first two
-  both name the main language, and activity is in the card's footer again. The reason about matching issues exists for 27
-  projects and is on none of the cards. Let the card choose three reasons that differ (what you share, what is
-  open to work on, one more) and keep the full list, in order of contribution, on the project page. Display only: score,
-  order and stored reasons stay. Belongs with the card of §18, but does not have to wait for it.
-- **Let a search result lead somewhere.** A result of the GitHub search can only be opened on GitHub. It cannot be
-  saved or hidden, because both work through a recommendation, and it says "3 relevant issues" without a way to see
-  which. The issues were already matched, only their number is stored. Store them with the result, and allow saving and
-  hiding by repository (hiding already works that way in the service). Saved projects are refreshed since v0.12.86, so
-  a saved result stays current. The search still never writes the candidate pool.
-- **One page per project; saved projects keep their match.** The project page belongs to a recommendation: when the
-  project leaves the list, the page and every link to it end in "no longer exists". A saved project then says "it no longer
-  fits your latest profile or the project changed", which can be untrue: a candidate also leaves the pool because no
-  search has found it for 30 days, or because of the pool's limit. Rank saved projects with the active configuration too, as
-  the search does with its results, show their label and reasons, and state the real cause. A page by repository
-  would then serve recommendations, search results and saved projects alike. Largest of the three; could follow the one above.
-
-**P2: clear value**
-
-- **"Start here".** The list offers 40 projects and leaves the choice to the user. Above it, one project
-  with one issue: the best ranked project with a matching issue that has no known open pull request, no recent
-  offer, and a difficulty that fits. Everything needed is stored (17 of the first 20 projects have a matching issue).
-  "Show another" goes to the next one. Not a new score: a rule over the existing order, and the card says which rule.
-- **Let the user choose the order.** One order serves every purpose today. Offer "Best match" (default), "Easiest to
-  start" (issues, difficulty, contribution guide) and "Closest to your interests", sorted from the signal values each
-  recommendation already stores. It would really change the list: the first ten by "easiest to start" share 3 projects
-  with the first ten today, by interests 4. No benchmark needed while the default stays; signal values stay internal.
-- **Say what does not fit.** Reasons only speak in favour. A short line such as "No matching open issues" or "Partly in
-  Rust, which is not in your profile" makes the rest more believable and saves a click. From the same computed signals, and
-  only for what is known: a missing snapshot is "unknown", never a drawback. 14 of the 40 projects would have such a
-  line.
-- **Try a configuration on a real list before activating it.** `evaluate_ranking` knows only the benchmark. A read-only
-  command that ranks one stored pool with two configurations and prints what enters, leaves and moves, with the
-  signal responsible, shows the owner what users would see. `rank_stored` already does the ranking.
-- **More weight for frameworks†.** A trial with framework 0.20 (now 0.10) and language 0.05 (now 0.15) raised NDCG@10
-  from 0.9661 to 0.9685, the other metrics unchanged. One trial and a tiny difference, so only a hint; related to rare
-  technologies (§1, IDF). HTML or CSS is named in the skill reason of 19 of 40 projects, which says little about
-  a fit. Needs a new version and `holdout-v4`.
-- **Labels that tell projects apart†.** All of the first 20 projects are "Strong", 25 of 40 in total, and the minimum
-  score never left anything out: in all five stored generations every candidate was kept (lowest score 0.33, minimum 0.10).
-  On the benchmark the labels agree with the grades (18 of 22 "Strong" are graded 2), so first judge a real list. This
-  is evidence for "Move the label bands" (§4), not a second idea.
-
-**P3: larger bets and small extras**
-
-- **Follow a keyword.** A search is forgotten with the next one. Let the user keep one or two keywords that every
-  discovery also searches for, with "Found through your keyword" as the source. The user's choice, like a learning
-  goal, so it does not break the rule that a search leaves the recommendations alone; the spec has to say so.
-- **"Never show me ..."** The only way to say no is hiding projects one at a time. After "Too big" or "Not my stack", offer a
-  rule the user can see and remove: no large projects, none mainly in PHP. Explicit rules, no learning from
-  behaviour. Plan it with stated preferences (§1).
-- **Compare two configurations with real use.** Mix the lists of two configurations and count whose projects are saved or
-  opened (interleaving). It needs far fewer users than showing each group its own list, and no judging. Only
-  worth it with several active users; today there is no feedback event at all.
-
-Considered and left out:
-
-- counting each technology once: main languages and frameworks count in two signals, which looks like a mistake, but the
-  benchmark prefers it. NDCG@10 falls from 0.9661 to 0.9646 without the language signal, to 0.9593 without the framework
-  signal and to 0.9312 without both, their weight moved to the skills;
-- a cap per owner: the 40 projects have 40 different owners (stays in §1 for larger pools);
-- a history of past lists, or what changed since the last one: new projects are marked, and the real cause for a
-  saved project (P1) is the part that matters;
-- showing the score or a share of fit: decided against (match labels only);
-- a language model that writes the reasons: future scope (Phase 6), and reasons come only from computed signals.
-
 ## Module `feedback`: open ideas
 
-Explored 2026-12-29 from the code (backend app, `services/feedback.py`, `services/evaluation/feedback_report.py`,
-`features/feedback`), the spec `recommendation-feedback`, the backlog and the local database, which holds no feedback event,
-save or dismissal yet: nothing here could be measured, everything comes from reading. No idea changes the ranking.
-Not reviewed by the owner yet.
-
-**P1: gaps in what the app does or promises today**
-
-- **Undo puts everything back.** Hiding a saved project also removes the save, and Undo (or Restore) only takes back the
-  hiding: the save is lost, without a word. The project also returns as a new recommendation, so it can be marked "New"
-  seconds after the user hid it. Remember on the hidden entry that the project was saved (and since when it was
-  recommended), and put both back. Decide in the spec whether a Restore weeks later does the same.
-- **Do not count "Already know it" as a bad match.** The report counts every dismissal against the configuration, also this
-  one, which rather says that the match was right. "Too big" and "Inactive" are about the project, not about the
-  fit to the skills. Leave "Already know it" out of the shares (counted apart, as merged contributions are) and
-  show the share with and without the other two. Report only; best done before there is data to compare.
-- **Keep what an event was about.** An event stores label, rank and configuration, but not the signal values, and the next
-  generation overwrites those. Nobody can later ask which signal led to the hidden projects. The same holds for an opened
-  issue: its type and difficulty are gone when it closes. Copy both into the event, internal and deleted with
-  it. Small, but what is not stored now cannot be recovered; the privacy page's line on feedback events needs a check.
+Explored 2026-12-29 and reviewed 2026-12-30 from the code (backend app, `services/feedback.py`,
+`services/evaluation/feedback_report.py`, `features/feedback`), the spec `recommendation-feedback`, the backlog and the
+local database (one user, 40 recommendations, still no feedback event, save or dismissal). What users would do is therefore
+not measured; the numbers below describe the 40 recommendations. Of 14 ideas 8 were left, one moved to §4;
+seven were built in v0.12.88 ("Shipped"). The last one, below, has the OpenSpec change `hide-issue` and is not built: it waits for
+the judging of the issue rules (K-9) and for `issue-list`. It would change the ranking if built the obvious way.
 
 **P2: clear value**
 
-- **Let a reason do something.** Today the user answers "Not my stack" and nothing follows. Offer the next step in the notice that
-  already carries Undo: for "Not my stack", the technologies that made the match, each with "Hide this skill" (hiding
-  exists since v0.12.85); for "Too big", the size filter; for "Inactive", what we saw and when. Nothing happens by itself, so
-  the promise that reasons never change the ranking holds. Also ask there: reasons sit behind a small arrow
-  next to Dismiss, and once a project is hidden none can be added.
-- **Hide an issue.** Only whole projects can be hidden. An issue the user has read and does not want keeps one of the five
-  places of its project until it closes. "Not this one" would let the next matching issue move up. It would also be the first
-  feedback on issues beyond opening them, which their evaluation lacks (§3, K-3).
-- **Saved projects as a list to work from.** A saved entry shows one reason and the activity, but no issues, although
-  working on one is why it was saved. Show the number of matching issues with a link, and how many came since the save. For
-  projects outside the recommendations it needs their match first (module `recommendations`, P1).
-- **Hidden entries one can recognize.** The hidden list shows a name and maybe a reason. Weeks later nobody knows what
-  `owner/name` was: add the description, the date and the GitHub link (the API sends all three). After Restore the entry
-  just disappears: say that the project returns only if a search still finds it and it still fits. The look belongs to §18.
-- **Record every way to GitHub.** Three links record nothing: "Open on GitHub" on the saved page, the contributing guide
-  (perhaps the clearest sign of interest there is) and search results. The first can use the existing event while the
-  project is recommended; the guide needs a new action; search results have no recommendation, so leave them out of the shares.
-- **Use the views.** Views are stored and only counted. "Of the projects opened here, how many were then saved, opened on GitHub, hidden or
-  left alone" needs no new data and shows what the shares cannot: projects that looked right on the card and lost the
-  user on the page. Per label and configuration, in the same report.
-
-**P3: larger bets and small extras**
-
-- **Go through the list one by one.** One project at a time with Keep, Hide and Skip, also by keyboard. 40 cards become 40
-  short decisions, and new projects after a refresh a handful. The owner's own round would be the first real feedback.
-  It does not replace blind judging: label and order are visible.
-- **Ask how it went.** Some time after an issue was opened, one quiet question on the dashboard: "Did you work on this?" with
-  "Merged", "Waiting", "No answer" and "Did not start". A sync only sees merged pull requests; "no answer" is what the
-  contribution-success signals (§2) lack. Plan it with contribution tracking (roadmap).
-- **From feedback to grades.** A hidden "Not my stack" suggests grade 0, a saved project with a merged pull request
-  grade 2. Offer them as a separate, marked set next to the blind grades of `benchmark-v2`, never mixed in: users only
-  react to what was ranked high. Goes further than "Dismiss reasons against grades" (§4).
-- **Say when the reason no longer holds.** A project hidden as "Inactive" may be active again. Show its current activity in the
-  hidden list, never bring it back by itself. Hidden projects are no longer refreshed for the user who hid them, so this
-  needs an occasional request for those few.
-- **Know what was on screen.** The report cannot tell a project nobody liked from one nobody saw. The furthest list page opened per
-  generation would be enough; no tracking of single cards.
+- **Hide an issue.** Only whole projects can be hidden. An issue the user has read and does not want keeps its place in the
+  project and on the page "Issues" until it closes, and places are scarce: 15 of the 27 projects with matching issues use all
+  five. "Not this one" lets the next one move up, and would be the first feedback on issues beyond opening them (§3, K-3).
+  Careful: the kept issues also give the project's issue signal, so leaving a hidden one out before the matching would change the
+  project's score, against "feedback never changes the ranking". Compute the signal from all issues, and leave the hidden
+  ones out only when choosing which to show. Needs a table; after the judging of the issue rules (K-9).
 
 Considered and left out:
 
+- removed in the review of 2026-12-30:
+  - a next step for each reason ("Hide this skill" after "Not my stack", the size filter after "Too big"): a project is recommended
+    for technologies the user has, so "Not my stack" is mostly about the others, and hiding a skill would change the whole
+    profile because of one project. 33 of the 40 projects match three technologies or more, up to 15, too many for a
+    notice of ten seconds. A visible rule after a reason stays in the stated preferences (§1, "Never show me ...");
+  - going through the list one by one (Keep, Hide, Skip): the cards already have Save and Dismiss in one click, and 40 projects
+    are two pages. A second page for the same decisions;
+  - "Did you work on this?": belongs to contribution tracking (roadmap, post-MVP). Only one of the 40 projects has a
+    contribution of the user;
+  - turning feedback into grades: users react only to what was ranked high, so these grades would favor the
+    configuration that made the list. Comparing the reasons with real grades stays (§4);
+  - activity in the hidden list, for projects hidden as "Inactive": needs GitHub requests for projects the user refused. With the
+    link from "Hidden entries one can recognize" the user can look;
+  - which list pages were opened: needs several users to say anything, and the report already adjusts for the position;
+  - using the stored views: a good question, but it needs traffic and no new data, so it can wait without loss. Moved to §4;
 - learning weights from clicks: on the roadmap as post-MVP, against "feedback never changes the ranking" today, and there
-  is no data. The P1 idea on events only keeps the way open;
+  is no data. "Keep what an event was about" only keeps the way open;
 - thumbs up and down next to Save and Dismiss: two more buttons that say the same;
-- recording each card that scrolls into view: a lot of events about a person for little (see "Know what was on screen");
+- recording each card that scrolls into view: a lot of events about a person for little;
 - notes and folders for saved projects: nobody has saved one yet;
 - "others also saved": needs many users, and shows one user's interest to another;
 - a retention period for events: they are the user's own, deleted with their data, and the report needs old ones. Reconsider if
   the app is hosted;
-- rules such as "no large projects": listed as "Never show me ..." (module `recommendations`, P3);
+- rules such as "no large projects": part of the stated preferences (§1);
 - already listed elsewhere: intervals on the shares (§4), the old unsave endpoint (§15), own list actions without a second refetch
   (§14), similar projects from saves (§6).
 
 ## Module `core`: open ideas
 
-Explored 2026-12-29 from the code (`core/`, `config/`), the spec `api-platform`, the backlog, and by trying things out
-read-only on the local installation: log masking with sample lines, response headers, and the health answer. No idea changes
-the ranking. The app is not hosted yet, so ideas about a deployment are marked (hosted): they matter before the
-first one, not today. Not reviewed by the owner yet.
+Explored 2026-12-29 and reviewed 2026-12-30 from the code (`core/`, `config/`), the spec `api-platform`, the backlog, and by
+trying things out on the local installation (log masking, errors of the database and Redis drivers, wrong limits, response
+headers, pending migrations). Of 13 ideas 7 were left, one of them split in two; all but the one below were built in v0.12.88
+("Shipped"). It has the OpenSpec change `admin-through-github` and waits for the owner (2026-12-30: "not now"). The
+app is not hosted yet: (hosted) means that it matters before the first deployment, not today.
 
 **P1: gaps in what the app does or promises today**
 
-- **Health must not take a working app out of service (hosted).** Without Redis the app still answers: sessions and pages come from
-  PostgreSQL and limits count in memory (spec "API availability without the cache"). But the health answer is then 503, so a load
-  balancer that follows it removes every web server at once, and a slow cache becomes a full outage. The spec already avoids this
-  for a stopped worker. Let the status code depend on the database only and keep "degraded" and `redis: unavailable` in the
-  answer for monitoring. Changes the scenario "A dependency is down".
-- **Mask what the log filter misses.** Tried with sample lines: a password inside an address
-  (`postgres://user:password@host`, `redis://:password@host`), `password: ...` and a plain `token=...` or `"token": "..."` pass
-  unmasked. The filter is only the second line of defence and no leak is known, but connection addresses are what database and
-  Redis errors tend to carry. The other way round it hides harmless values that help to find a fault: `error_code=rate_limited`,
-  `status_code=404` and `exit_code=1` come out as `[REDACTED]`, because every name ending in "code" or "state" counts.
-  Mask those two only as whole names and as the OAuth names, and keep both lists as a test.
-- **Limit sign-in attempts at the admin.** The limits belong to the API framework, and `/admin/login/` is a plain Django page: a
-  password can be tried there without any limit, and a failed attempt is not in the audit trail. It is the only
-  password in the app and opens every user's data. Use the "auth" limit there and record failures; for a hosted app also a
-  switch that leaves the admin out of the public server.
-- **Check the request limits at startup.** `THROTTLE_ANON`, `THROTTLE_USER` and `THROTTLE_AUTH` are the only limits without
-  a system check (all 61 numeric settings have one). A typing error such as `60 per minute` passes the start, and then
-  creating the limit fails, on every API request. One more check.
-
-**P2: clear value**
-
-- **A number for every error.** "An unexpected error occurred" cannot be matched to a log line. Give each request a short random id, put
-  it in its log lines, in a response header and in the error answer, and show it with a failed page. For jobs the
-  same with the job id, so that all lines of one discovery can be found among four parallel threads. The id says nothing
-  about the user. The most useful step of "Observability" (§5) that needs no service.
-- **Say when the database is behind the code.** Right now nine migrations of the working copy are not applied to the local
-  database: pages that read the new columns would fail, while health calls the database "ok". `npm start` migrates first, but the
-  production image starts without migrating and nothing notices. Production should refuse to start, as for a wrong
-  setting, and health should say "migrations pending" as information. Allow a database that is ahead, or a rollback
-  cannot start.
-- **Do not let browsers and proxies keep personal answers.** API answers carry no `Cache-Control`. They hold the profile, saved
-  projects and account data; after signing out on a shared computer a copy may remain. `private, no-store` on
-  every API answer, in the place where the security policy is set. The app keeps its data in memory, so nothing gets slower.
-- **Each module checks its own settings.** `core/checks.py` has 490 lines and imports from profiling, issues, discovery,
-  repositories, developers and GitHub, so the module at the bottom depends on nearly all others. Keep the rules (`_rule_errors`,
-  `_keys_errors`) in `core` and move each check to the app that owns the setting; check ids stay. And turn "a
-  new numeric setting needs a check" from a rule in CLAUDE.md into a test: comparing names takes a few lines and passes today.
-
-**P3: larger bets and small extras**
-
-- **Last run of every periodic task.** Health knows only the job recovery. Refreshing projects, generating recommendations and the
-  deletion of old audit addresses, which the privacy page promises, could fail for weeks unseen. Record the last success
-  of each of the six, and list them in the admin or a command rather than in the public answer.
-- **Log requests that take too long.** One line with the route, status, time and number of queries when a request passes a limit, say one
-  second. No addresses with ids or keywords. Shows a slow page before a user reports it; needs no service.
-- **One "is everything all right?" command.** Migrations, settings, database, Redis, scheduler, last runs and failed jobs in
-  one answer with what to do next, for `npm run manage -- doctor`. Mostly the ideas above, put together.
-- **Logs a program can read (hosted).** An option for one JSON object per line, with the request id. Only when something
-  collects them.
-- **Explain "too many requests".** The API sends the waiting time, but pages answer with "Please refresh the page", which adds
-  requests. Say "Wait a moment" with the time, as search and refresh do for their own waits. Rare at 300 a minute.
+- **No password at the admin (hosted).** `/admin/login/` is a plain Django page: passwords can be tried there without a limit, and
+  failures are not in the audit trail. Everybody else signs in through GitHub, and the admin accepts that session as well when the
+  account is marked as staff. So send the admin's login page to the GitHub sign-in, which is limited and
+  audited, instead of building a second protection. Marking an account as staff then needs a small command, as
+  no password account is left to do it. The admin must stay reachable: it is the only way to deactivate a user. Locally there is no staff
+  account yet, so nobody loses access. Owner decision: the admin would then depend on GitHub and on that account's security.
 
 Considered and left out:
 
+- removed in the review of 2026-12-30:
+  - moving each settings check to the app that owns the setting: `core/checks.py` is long, but works, and nothing gets easier for a
+    user or operator. The useful part, the test, is in the first idea;
+  - pending migrations in the health answer: a server that refuses to start on them never gets to say so;
+  - logging slow requests: the web server's access log gives path and time, and PostgreSQL logs slow queries, both by
+    configuration. When switching the access log on, leave out the query string: the sign-in callback carries a code there, and that log does not
+    pass our filter;
+  - a "doctor" command: `npm start` migrates and starts Redis, `manage.py check` covers the settings, the job admin
+    lists failed jobs, and the periodic tasks are covered above;
+  - logs as JSON: a few lines once something collects them;
+  - explaining "too many requests": even with a sync, a discovery, a generation and a search running at once a visible page asks about
+    100 times a minute, and 300 are allowed;
 - 503 instead of 500 when the database is down: the app treats both the same and tries again;
 - masking in the request log of the development server: tried, its lines already pass the filter;
 - moving `config/exceptions.py` to `core`: tidier, but touches many imports for no effect;
-- several health addresses (alive, ready): the first idea solves it with one. Reconsider with Kubernetes, which is ruled out;
+- several health addresses (alive, ready): the health idea solves it with one. Reconsider with Kubernetes, which is ruled out;
 - a `Permissions-Policy` header: the pages load no foreign code that could ask for camera or location;
 - feature switches: settings and versioned scoring configurations cover today's needs;
 - Sentry, Prometheus and Grafana: post-MVP on the roadmap;
@@ -434,7 +296,7 @@ design direction.
     while declaring an unused `.dark` variant).
   - *Not designed yet:* phone width (thread list, filters in a sheet, links in a menu, the action
     rail as a bottom bar), detail, onboarding, profile and saved pages, and the pages added since
-    (search, account, sample).
+    (search, account, sample, issues).
   - *Next:* the first OpenSpec change: tokens, self-hosted fonts and the theme switch in
     `index.css`, no page changes.
 - **Design direction first.** Tokens (color, type scale, spacing, radius) in one place, dark
@@ -655,7 +517,8 @@ Round 5 (2026-10-21), from the `dev-scripts-checks` review and cleanup pass.
   config that surfaces new good repos is penalized.
 - **Discovery recall.** Evaluation starts from a fixed pool, so discovery misses are invisible.
   Add a stage metric: of the judged-relevant repos, how many did discovery find?
-- **Issue-level evaluation** (K-3, already tracked).
+- **Issue-level evaluation** (K-3, already tracked). Since v0.12.87 `issue_sheet` compares two choices of
+  issues on a blind sheet; the benchmark still judges projects only.
 
 ---
 
@@ -680,7 +543,13 @@ Round 5 (2026-10-21), from the `dev-scripts-checks` review and cleanup pass.
   `preferred_issue_difficulty` are never read by any service. "I want to learn Rust" shipped in
   v0.12.85 (learning goals). Left: skills the user says they already use ("You told us", never mixed
   with observed ones), which is the cold-start answer for users with few public repos, and suggesting
-  a goal from README lines such as "currently learning Rust", which count as knowing Rust today.
+  a goal from README lines such as "currently learning Rust", which count as knowing Rust today. Moved here
+  from the module `recommendations` (2026-12-30):
+  - a keyword that every discovery also searches for ("Found through your keyword"). It names a topic the
+    catalog lacks, which a goal cannot; the spec must then allow it next to "a search leaves the
+    recommendations alone". Nobody has searched yet, so wait for use;
+  - "Never show me ...": rules the user sees and can remove (no large projects, none mainly in PHP), offered
+    after "Too big" or "Not my stack". No learning from behaviour.
 
 ### 2. Contribution-success signals
 
@@ -690,20 +559,20 @@ merged first contribution:
 | Signal | Status | Source |
 |---|---|---|
 | Maintainer responsiveness (median time to first reply on issues/PRs) | missing | issue/PR timeline |
-| Outside-contributor merge rate | missing | PR search excluding members |
-| Issue already being worked on (linked open PR) | missing | assignee is filtered in `services/matching/issues.py`; linked PRs are not |
+| Outside-contributor merge rate | partly: count of occasional contributors merged in 90 days shown since v0.12.86, no rate, never scored | PR search excluding members |
+| Issue already being worked on (linked open PR) | partly: noted since v0.12.86, offers in comments since v0.12.87; neither changes the choice (module `repositories`) | assignee is filtered in `services/matching/issues.py`; linked PRs are not |
 | Issue heat (many comments, unassigned = contested or blocked) | missing | `comments` already on the payload |
 | Last maintainer activity on the issue | missing | issue timeline |
 
 Show them as observable facts ("Maintainers usually reply within 3 days"), never "friendly"
 (invariant §3.7). Measure the GitHub API cost per repo against the discovery budget first. The
-merge rate (as newcomers) and the linked pull requests need no extra request
-(module `repositories`, 2026-12-29).
+count of newcomers and the linked pull requests are stored already
+(module `repositories`, v0.12.86).
 
 ## Retrieval
 
-Ranking only reorders what discovery finds. All four strategies (`services/discovery/queries.py`)
-are keyword search; qualifiers are only `archived/fork/pushed/stars/-user`. Retrieval changes
+Ranking only reorders what discovery finds. All four search strategies (`services/discovery/queries.py`)
+are keyword search (since v0.12.86 a run also adds up to 10 stored projects, `stored_match`); qualifiers are only `archived/fork/pushed/stars/-user`. Retrieval changes
 need the discovery-recall metric (§3) first, or gains stay invisible. (Round 2, 2026-10-20.)
 
 ### 11. Code-or-list detection
@@ -754,10 +623,16 @@ Follow-ups of the shipped feedback ideas (see "Shipped"); each needs real traffi
 
 - **Intervals on the report shares.** `feedback_report` shares have no uncertainty yet; add
   them once there is enough traffic for them to mean something.
+- **What happened after a view.** Views are stored and only counted. "Of the projects opened here, how many were then saved,
+  opened on GitHub, hidden or left alone", per label and configuration, shows projects that looked right on the card and
+  lost the user on the page. Needs no new data, only traffic (from the module `feedback`, 2026-12-30).
 - **Dismiss reasons against grades.** Compare the reasons users give with K-1 grades of 0: do
   "not my stack" dismissals match what a judge grades irrelevant?
 - **Move the label bands†.** If real use shows the labels out of order (calibration verdict),
-  change `params.bands`; a ranking change, so it goes through `evaluate_ranking`.
+  change `params.bands`; a ranking change, so it goes through `evaluate_ranking`. Seen 2026-12-30 on the one
+  real list: all of the first 20 projects are "Strong", 25 of 40 in total, and the minimum score has never
+  left anything out (lowest 0.33, minimum 0.10). On the benchmark the label holds (18 of 22 "Strong" are
+  graded 2), so judge a real list before moving anything.
 
 ---
 
@@ -767,6 +642,19 @@ Newest first.
 
 | Idea | § | Shipped in |
 |---|---|---|
+| Three different reasons on a card, with the matching issues | `recommendations` | v0.12.88 (display only) |
+| Saved projects keep their match, and the page says why one is not recommended | `recommendations` | v0.12.88 (a generation with 200 saved projects takes 1.4 s) |
+| Save, hide and see the issues of a search result | `recommendations` | v0.12.88 (latest search only; never enters the pool) |
+| Try a configuration on a real list (`preview_config`) | `recommendations` | v0.12.88 (no verdict; not run on a real list yet) |
+| Nothing saved is lost by a slip | `feedback` | v0.12.88 (Undo and Restore save again; "Remove" asks first) |
+| Do not count "Already know it" as a bad match | `feedback` | v0.12.88 (report only) |
+| Ask for the reason after hiding; hidden entries one can recognize | `feedback` | v0.12.88 |
+| Record the other ways to GitHub; keep what an event was about | `feedback` | v0.12.88 (internal, named on the privacy page) |
+| Matching issues of saved projects | `feedback` | v0.12.88 |
+| Check the request limits at startup; refuse an old database | `core` | v0.12.88 (worker and beat now stop on invalid settings too) |
+| Health by the database only; notice every periodic task that stopped | `core` | v0.12.88 (200 and `degraded` without Redis) |
+| Do not let browsers keep personal answers | `core` | v0.12.88 |
+| A number for an unexpected error; mask passwords in addresses | `core` | v0.12.88 |
 | Match the issue, not its form; let issues for newcomers through† | `issues` | v0.12.87 (not judged yet, K-9) |
 | Do not call an issue "beginner" because it is short† | `issues` | v0.12.87 (not judged yet, K-9) |
 | Leave out issues that are not ready to start† | `issues` | v0.12.87 (not judged yet, K-9) |
@@ -887,6 +775,43 @@ Considered and left out:
     the app is hosted for other people, where a right to a copy may apply;
   - recent account activity, a deletion receipt and a notice when the privacy page changes: nobody
     asked, and each adds an endpoint, a stored version or a screen to maintain.
+
+## Module `recommendations` ✅ (v0.12.88)
+
+Explored 2026-12-29 and reviewed 2026-12-30 from the code, the specs, the local database (one profile, 40
+recommendations; no feedback event, saved project or keyword search yet) and trial weights on `benchmark-v1` in memory.
+One developer's list, so the numbers are an indication. Of 11 ideas 4 were left; they were built as four changes (the
+`recommendations` rows above), none of which changes the ranking. What was measured is in the designs of those
+changes.
+
+Considered and left out:
+
+- removed in the review of 2026-12-30:
+  - "Start here" (one project with one issue on top): since v0.12.87 the page "Issues" lists all matching issues, best first,
+    with the notes on pull requests and offers. "A difficulty that fits" is also hard to promise: 67 of 100
+    recommended issues have an unknown one. Leaving out issues with a pull request stays open in the module `repositories`;
+  - a choice of order: "Closest to your interests" has only 4 different values in 40 projects, so the usual
+    order would decide most places. "Easiest to start" would be a second ranking that nobody has judged, and 25 projects have
+    no difficulty to sort by. The filters and the page "Issues" serve the same wish;
+  - a line on what does not fit: 13 of the 14 cases were "no matching issues", which the new card shows anyway (§18), as it
+    does technologies that are not in the profile. Only one project was mainly in a language the user does not know;
+  - more weight for frameworks: tried again with six weights (framework 0.12 to 0.25, language down to 0). The gain of at
+    most 0.0029 in NDCG@10 comes almost only from one of six developers, is the same with 0.12 as with 0.25, and no interval
+    excludes 0. Rare technologies are the better question (§1, IDF);
+  - labels that tell projects apart: not an idea of its own, its numbers are now in "Move the label bands" (§4);
+  - following a keyword, and "Never show me ...": both are stated preferences and moved there (§1);
+  - comparing two configurations by mixing their lists: needs several active users, and there is no feedback event
+    at all. Reconsider if the app is hosted;
+- a project page by repository instead of by recommendation: large, and with the ideas above only old links to a project that left
+  the list would gain from it;
+- counting each technology once: main languages and frameworks count in two signals, which looks like a mistake, but the
+  benchmark prefers it. NDCG@10 falls from 0.9661 to 0.9646 without the language signal, to 0.9593 without the framework
+  signal and to 0.9312 without both, their weight moved to the skills;
+- a cap per owner: the 40 projects have 40 different owners (stays in §1 for larger pools);
+- a history of past lists, or what changed since the last one: new projects are marked, and the real cause for a
+  saved project (P1) is the part that matters;
+- showing the score or a share of fit: decided against (match labels only);
+- a language model that writes the reasons: future scope (Phase 6), and reasons come only from computed signals.
 
 ## Module `issues` (v0.12.87)
 

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { formatDate } from '@/lib/format'
-import { ME, SKILLS, json, mockFetch, noContent, page, renderRoute } from '@/test/render'
+import { ME, SKILLS, callsTo, json, mockFetch, noContent, page, renderRoute } from '@/test/render'
 
 const ME_ROUTE = { 'GET /api/v1/auth/me': () => json(ME) }
 
@@ -366,6 +366,26 @@ describe('issue detail page', () => {
         fetchMock.mock.calls.filter(([url]) => url === '/api/v1/recommendations/7/feedback'),
       ).toHaveLength(1),
     )
+  })
+
+  it('records opening the contributing guide as opening the project', async () => {
+    const issue = { ...ISSUE, project: { ...ISSUE.project, contributing_url: 'https://x.test/g' } }
+    const fetchMock = mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/issues/31': () => json(issue),
+      'POST /api/v1/recommendations/7/feedback': () => noContent(),
+    })
+    renderRoute('/app/issues/31')
+
+    const link = await screen.findByRole('link', { name: 'Read the contributing guide' })
+    fireEvent(link, new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+
+    await waitFor(() => {
+      const posts = callsTo(fetchMock, 'POST', '/api/v1/recommendations/7/feedback')
+      expect(posts.map(([, init]) => JSON.parse(String(init!.body)))).toEqual([
+        { action: 'opened_repository' },
+      ])
+    })
   })
 
   it('keeps the issue shown when a refetch fails', async () => {

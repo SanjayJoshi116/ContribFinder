@@ -21,6 +21,7 @@ from developers.models import DeveloperProfile, Interest, Skill
 from e2e.builders import add_candidate, fresh_repo, make_issue
 from github.models import GitHubAccount, GitHubProfile
 from jobs.models import SyncJob
+from recommendations.models import KeywordSearch, KeywordSearchResult
 from repositories.models import (
     Repository,
     RepositoryDependency,
@@ -41,7 +42,7 @@ READ_USERS = ("e2e-dashboard",)
 # One user per test that changes data, seeded once per attempt (``--attempts``: Playwright's
 # retries + 1), so a retry starts from seeded data. The sessions file maps these to a list (one
 # session per attempt) and the rest to one session; e2e/fixtures.ts ``signInAs`` reads only it.
-MUTATING_USERS = ("e2e-save", "e2e-dismiss", "e2e-delete", "e2e-choose")
+MUTATING_USERS = ("e2e-save", "e2e-dismiss", "e2e-delete", "e2e-choose", "e2e-search")
 UNSYNCED_USER = "e2e-unsynced"
 PUSHED_DAYS_AGO = 2  # every seeded candidate, and its snapshot
 CANDIDATES = 25  # more than one page (20), so pagination and filters show
@@ -132,6 +133,9 @@ def _reset() -> None:
 
 
 def _seed_pool() -> None:
+    for n in (1, 2):
+        found = fresh_repo(60_000 + n, f"found-org/tool-{n}")
+        RepositoryLanguage.objects.create(repository=found, language="Python", bytes=9000)
     for n in range(1, CANDIDATES + 1):
         repo = fresh_repo(
             50_000 + n,
@@ -238,7 +242,26 @@ def _synced_user(index: int, name: str) -> User:
         add_candidate(profile, repo, rank=rank)
     _record(user, jobs.DISCOVERY)
     _run(user, jobs.RECOMMENDATIONS, lambda job: RecommendationService(job).run())
+    _run(user, jobs.KEYWORD_SEARCH, lambda job: _store_search(profile, job))
     return user
+
+
+def _store_search(profile: DeveloperProfile, job: SyncJob) -> None:
+    """A search that found two projects outside the pool."""
+    search = KeywordSearch.objects.create(
+        developer=profile, job=job, keyword="tool", started_at=job.created_at, analyzed_count=2
+    )
+    for position, repo in enumerate(
+        Repository.objects.filter(full_name__startswith="found-org/").order_by("github_id"),
+        start=1,
+    ):
+        KeywordSearchResult.objects.create(
+            search=search,
+            repository=repo,
+            position=position,
+            match_label="good",
+            reasons=[{"type": "skill", "text": "Shares Python with your profile", "detail": {}}],
+        )
 
 
 def _run(user: User, job_type: str, runner: Callable[[SyncJob], object]) -> None:

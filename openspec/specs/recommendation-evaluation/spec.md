@@ -127,7 +127,8 @@ Shares SHALL count outcomes, not events: each user, repository and configuration
 have at most one outcome, its latest decisive event that was not undone, where unsaved undoes the
 latest save before it and undismissed the latest dismissal before it; the outcome SHALL be
 positive or dismissed by that event's action and SHALL fall in that event's rank bucket and match
-label. Per group the report SHALL give the positive share, positive outcomes divided by decisive
+label. When that event is a dismissal with the reason `already_know`, there SHALL be no outcome: such a
+dismissal says that the user knew the project, not that the match was wrong. Per group the report SHALL give the positive share, positive outcomes divided by decisive
 outcomes. Per configuration it SHALL give the raw positive share over all its groups and a
 position-adjusted share: the mean of its bucket shares weighted by the number of decisive
 outcomes per bucket over all configurations in the report, using only the buckets where the
@@ -143,7 +144,7 @@ enter the calibration verdict. A group with fewer decisive outcomes than a minim
 (configurable, default 10) SHALL show its counts but no share and SHALL be left out of the
 adjusted share. Events without a configuration version or rank (a rank below 1 counts as none) SHALL be counted on their own
 line and left out of every share; events without a match label SHALL be left out of the label
-rows only. Per configuration it SHALL also count dismissals by reason (including those without one), and the dismissals without a configuration version or rank SHALL be counted by reason on their own line, a stored reason outside the current choices under its own value; reasons SHALL NOT change any share. The command SHALL accept a time window in days, the
+rows only. Per configuration it SHALL also count dismissals by reason (including those without one), and the dismissals without a configuration version or rank SHALL be counted by reason on their own line, a stored reason outside the current choices under its own value; no reason other than `already_know` SHALL change a share. The command SHALL accept a time window in days, the
 configuration versions to include and a JSON output file. The report SHALL contain aggregates
 only: no user, repository, recommendation or issue identifiers. It SHALL NOT change any ranking.
 
@@ -158,6 +159,10 @@ only: no user, repository, recommendation or issue identifiers. It SHALL NOT cha
 #### Scenario: Partial coverage
 - **WHEN** configuration A has a share only at ranks 1–5, which carry 50 of the report's 100 decisive outcomes
 - **THEN** A's adjusted share equals its ranks 1–5 share and its coverage is 0.50
+
+#### Scenario: Renamed before the undo
+- **WHEN** a user saves a project, the project is renamed on GitHub, and the user removes the save
+- **THEN** the save counts for no configuration
 
 #### Scenario: Repeated and undone actions
 - **WHEN** under `v2-deterministic` one user opened one recommended repository 6 times, dismissed two others, and saved then unsaved a fourth
@@ -190,6 +195,14 @@ only: no user, repository, recommendation or issue identifiers. It SHALL NOT cha
 #### Scenario: Dismiss reasons per configuration
 - **WHEN** under `v2-deterministic` users dismissed 6 recommendations as `inactive`, 3 as `not_my_stack` and 4 without a reason
 - **THEN** the report shows those counts for `v2-deterministic`, and its shares are the same as if no reason had been given
+
+#### Scenario: Already known
+- **WHEN** under `v2-deterministic` users saved 12 recommendations, dismissed 8 without a reason and dismissed 5 as `already_know`
+- **THEN** the positive share is 12 of 20 decisive outcomes, and the counts show 13 dismissed and the reason `already_know` with 5
+
+#### Scenario: Opened, then hidden as known
+- **WHEN** a user opens a recommended repository and then dismisses it as `already_know`
+- **THEN** it has no outcome; after the user restores it, it has the positive outcome of the opening
 
 #### Scenario: Reason no longer offered
 - **WHEN** 2 stored dismissals carry a reason that is no longer one of the choices

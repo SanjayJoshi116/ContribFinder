@@ -5,7 +5,8 @@ feedback-report-labels, dismiss-reasons and services-evaluation-review-fixes).
 ``load`` is the one query; ``build`` is pure. There is no "shown" event, so shares are of
 decisive outcomes (positive or dismissed), not of recommendations shown. Shares count outcomes,
 not events: each user, repository and configuration version has at most one, its latest
-decisive event that was not undone (design D3). Action counts stay raw event counts.
+decisive event that was not undone (design D3); none when that is a dismissal as already known,
+which says nothing against the match. Action counts stay raw event counts.
 Aggregates only: user ids and repository names are used to group events and never leave
 ``build``.
 """
@@ -18,7 +19,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, NamedTuple
 
-from django.db.models import Exists, OuterRef
+from django.db.models import CharField, Exists, OuterRef
+from django.db.models.functions import Cast, Coalesce
 
 from feedback.models import DismissReason, FeedbackAction, RecommendationFeedback
 from recommendations.models import MatchLabel
@@ -53,7 +55,7 @@ class Event(NamedTuple):
     rank: int | None
     match_label: str = ""  # "" when there was no recommendation
     dismiss_reason: str = ""  # dismissed only; "" when none was given
-    repository: str = ""  # the repository's full name; groups events into outcomes
+    repository: str = ""  # identifies the repository; groups events into outcomes
     # The user's first stored contribution there came after the event, with a merged pull request.
     merged_after: bool = False
 
@@ -249,7 +251,12 @@ def load(since: datetime | None) -> Iterator[Event]:
         last_contributed_at__gt=OuterRef("created_at"),
     )
     rows = RecommendationFeedback.objects.annotate(
-        merged_after=Exists(first_contribution)
+        merged_after=Exists(first_contribution),
+        # The name is the one at the time of the event, and a repository can be renamed before an
+        # undo. It only stands in for a repository that was deleted.
+        repository_key=Coalesce(
+            Cast("repository_id", CharField()), "repository_full_name", output_field=CharField()
+        ),
     ).order_by("created_at", "id")
     if since is not None:
         rows = rows.filter(created_at__gte=since)
@@ -260,7 +267,7 @@ def load(since: datetime | None) -> Iterator[Event]:
         "rank",
         "match_label",
         "dismiss_reason",
-        "repository_full_name",
+        "repository_key",
         "merged_after",
     )
     return (Event(*row) for row in rows.values_list(*fields).iterator(chunk_size=2000))
@@ -270,6 +277,7 @@ class Decision(NamedTuple):
     """What an outcome needs from a decisive event."""
 
     action: str
+    known: bool  # dismissed as already known: neither for nor against the configuration
     version: str
     bucket: tuple[int, int | None]
     match_label: str
@@ -302,6 +310,7 @@ def _settle(stacks: Stacks, event: Event, rank: int | None) -> None:
     elif rank is not None and event.action in DECISIVE:
         decision = Decision(
             event.action,
+            event.dismiss_reason == DismissReason.ALREADY_KNOW,
             event.config_version,
             _bucket(rank),
             event.match_label,
@@ -355,7 +364,7 @@ def build(
         # Any positive event, not the last one: that can be after the contribution.
         merged.update({d.version for d in stack if d.merged_after and d.action in POSITIVE})
         for version, last in latest.items():
-            if wanted and version not in wanted:
+            if last.known or (wanted and version not in wanted):
                 continue
             _outcome(bucket_outcomes, (version, last.bucket), last.action)
             if last.match_label:
