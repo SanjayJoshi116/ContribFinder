@@ -43,6 +43,7 @@ class Command(BaseCommand):
         self._table("strategy", list(report.strategies))
         self._table("band", list(report.bands))
         self._table("strategy and band", list(report.strategy_bands))
+        self._table("star ceiling", list(report.ceilings))
         self.stdout.write(
             "\nper req = results per request that ran; share = results recorded as candidates "
             "(after pre-filtering and the not_code check). A repository found by two queries "

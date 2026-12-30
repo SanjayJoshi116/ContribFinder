@@ -4,6 +4,7 @@ import { RouteError } from '@/components/RouteError'
 import { RequireAuth } from '@/features/auth/RequireAuth'
 import { SavedPage } from '@/features/feedback/SavedPage'
 import { IssueDetailPage } from '@/features/issues/IssueDetailPage'
+import { IssueListPage } from '@/features/issues/IssueListPage'
 import { RecommendationDetailPage } from '@/features/recommendations/RecommendationDetailPage'
 import { SamplePage } from '@/features/sample/SamplePage'
 import { SearchPage } from '@/features/search/SearchPage'
@@ -39,6 +40,7 @@ export const routes: RouteObject[] = [
                   </RouteId>
                 ),
               },
+              { path: '/app/issues', element: <IssueListPage /> },
               {
                 path: '/app/issues/:id',
                 element: (

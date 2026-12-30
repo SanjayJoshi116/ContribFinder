@@ -115,3 +115,26 @@ SHALL be unchanged, and the page SHALL still skip a stored signal it does not kn
 
 - **WHEN** stored evidence holds a signal name the page does not know
 - **THEN** the page leaves it out and shows the others
+
+### Requirement: Open pull request note on an issue
+The issue detail endpoint SHALL return, with the GitHub data, the time the newest such pull request was last updated, or null when none was seen. The issue detail page SHALL then say "An open pull request already mentions this issue" with the date of its last change. When none was seen, the page SHALL say nothing, because only a sample of pull requests is read.
+
+#### Scenario: Mentioned issue
+- **WHEN** the user opens an issue that an open pull request updated on 24 December says it fixes
+- **THEN** the page says that an open pull request already mentions this issue, last changed on 24 December
+
+#### Scenario: None seen
+- **WHEN** no open pull request of the sample mentions the issue
+- **THEN** the value is null and the page makes no statement about pull requests
+
+### Requirement: Offer note on an issue
+The issue detail endpoint SHALL return when somebody last offered to work on the issue, or null when no offer was seen. The issue page SHALL then say "Somebody offered to work on this on" and the date. Without an offer the page SHALL NOT say that nobody works on it. An offer SHALL NOT change an issue's score.
+
+#### Scenario: Offer shown
+- **WHEN** the user opens a relevant issue with an offer of 16 December 2026
+- **THEN** the page says that somebody offered to work on it on that date
+
+#### Scenario: No offer seen
+- **WHEN** no offer was seen for an issue
+- **THEN** the page says nothing about offers
+

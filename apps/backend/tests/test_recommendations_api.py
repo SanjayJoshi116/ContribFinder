@@ -60,6 +60,7 @@ def test_list_shape_without_score(signed_in_client: APIClient, generated) -> Non
         "is_new",
         "contributed",
         "relevant_issue_count",
+        "issue_language",
         "generated_at",
     }
     assert not {"score", "rank", "signal_scores"} & set(first)
@@ -144,6 +145,35 @@ def test_detail(signed_in_client: APIClient, generated) -> None:
     assert body["languages"] == [{"language": "Python", "share": 1.0}]
     assert body["activity_signals"]["contributors"] == 25
     assert "score" not in body
+
+
+def test_detail_links_the_contributing_guide(signed_in_client: APIClient, generated) -> None:
+    rec, url = (
+        generated["django"],
+        "https://github.com/encode/django-tool/blob/main/CONTRIBUTING.md",
+    )
+    path = f"{LIST}/{rec.pk}"
+    assert signed_in_client.get(path).json()["contributing_url"] == ""
+    Repository.objects.filter(pk=rec.repository_id).update(contributing_url=url)
+    assert signed_in_client.get(path).json()["contributing_url"] == url
+
+
+def test_detail_shows_occasional_contributors(signed_in_client: APIClient, generated) -> None:
+    rec = generated["django"]
+    path = f"{LIST}/{rec.pk}"
+    signals = signed_in_client.get(path).json()["activity_signals"]
+    assert (signals["occasional_mergers_90d"], signals["prs_sample_capped"]) == (None, False)
+    rec.repository.snapshots.update(occasional_mergers_90d=7, prs_sample_capped=True)
+    signals = signed_in_client.get(path).json()["activity_signals"]
+    assert (signals["occasional_mergers_90d"], signals["prs_sample_capped"]) == (7, True)
+
+
+def test_issue_language_in_list_and_detail(signed_in_client: APIClient, generated) -> None:
+    rec = generated["django"]
+    Repository.objects.filter(pk=rec.repository_id).update(issue_language="chinese")
+    listed = {r["id"]: r["issue_language"] for r in signed_in_client.get(LIST).json()["results"]}
+    assert listed == {rec.pk: "chinese", generated["plain"].pk: ""}
+    assert signed_in_client.get(f"{LIST}/{rec.pk}").json()["issue_language"] == "chinese"
 
 
 def test_setup_facts_found_not_found_and_unknown(signed_in_client: APIClient, generated) -> None:

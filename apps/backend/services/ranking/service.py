@@ -218,6 +218,7 @@ class RecommendationService:
                     "activity_label": snapshot.activity_label if snapshot else "",
                     "size": repository_size(snapshot.contributors if snapshot else None, sizes),
                     **issue_snapshot(s.issues.issues),
+                    "matching_issue_count": s.issues.total,
                     "generated_at": now,
                 }
                 if (rec := existing.pop(s.repo.id, None)) is not None:
@@ -235,23 +236,7 @@ class RecommendationService:
                     )
             Recommendation.objects.filter(pk__in=[r.pk for r in existing.values()]).delete()
             if to_update:
-                Recommendation.objects.bulk_update(
-                    to_update,
-                    [
-                        "scoring_config",
-                        "score",
-                        "signal_scores",
-                        "rank",
-                        "match_label",
-                        "technologies",
-                        "activity_label",
-                        "size",
-                        "relevant_issue_count",
-                        "issue_difficulties",
-                        "issue_contribution_types",
-                        "generated_at",
-                    ],
-                )
+                Recommendation.objects.bulk_update(to_update, list(fields))
             created = Recommendation.objects.bulk_create(to_create)
             RecommendationReason.objects.filter(recommendation__developer=profile).delete()
             by_repo = {r.repository_id: r for r in [*to_update, *created]}

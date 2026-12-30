@@ -91,7 +91,7 @@ ContribFinder/
 │  │  │                     exceptions.py (error envelope)
 │  │  ├─ core/              health (with `background_work`, information only), auth class, CSRF/400/403/404 JSON views, log redaction, checks,
 │  │  │                     startup (production check gate), throttling (cache-outage fallback),
-│  │  │                     backoff (per-process skip after a cache error), csp (Content-Security-
+│  │  │                     backoff (per-process skip after a cache error), pagination (ListPagination), csp (Content-Security-
 │  │  │                     Policy middleware), reports (JSON files written by commands), admin (NoAddDeleteAdmin, ViewOnlyAdmin)
 │  │  ├─ accounts/          User, AuditEvent, auth views, session, data deletion
 │  │  ├─ github/            GitHubAccount, GitHubProfile, sync task (tasks.py), profile API
@@ -106,7 +106,7 @@ ContribFinder/
 │  │  │                     CandidateDiscovery; discovery API; discovery/refresh/beat tasks;
 │  │  │                     queries.py (latest_snapshot prefetch); discovery_report command
 │  │  ├─ issues/            Issue (shared, analysis on the row), RecommendedIssue; issue
-│  │  │                     detail API (Phase 7)
+│  │  │                     list and detail API (Phase 7)
 │  │  ├─ recommendations/   ScoringConfig, Recommendation, RecommendationReason, KeywordSearch,
 │  │  │                     KeywordSearchResult; API (search_api.py: keyword search); generation
 │  │  │                     and freshness tasks; evaluate_ranking, export_benchmark_developer,
@@ -144,13 +144,14 @@ ContribFinder/
 │  │     │                  DiscoveryService (Phase 4), developer (login, owned names,
 │  │     │                  skills; shared with keyword search), yield_report (search yield per strategy
 │  │     │                  and band)
-│  │     ├─ keyword_search/ query (keyword rules, GitHub queries), service (search → analysis →
+│  │     ├─ keyword_search/ query (keyword rules, one project's name, GitHub queries), service (search → analysis →
 │  │     │                  ranking; never writes the pool; the keyword is never logged)
 │  │     ├─ repositories/   analysis, batch (threaded analysis, shared with discovery),
 │  │     │                  lifecycle, staleness, backlog (shared repository data,
 │  │     │                  Phase 4), setup (setup facts from the root listing; shown, never scored)
-│  │     ├─ issues/         labels (normalization), classify (type, difficulty),
-│  │     │                  technologies, analysis (Phase 7)
+│  │     ├─ issues/         labels (normalization), classify (type, difficulty), mentions (issues a
+│  │     │                  pull request closes), language (script of the titles),
+│  │     │                  offers (comments offering to do the work), technologies, analysis (Phase 7)
 │  │     ├─ matching/       activity, technologies, features (loading), signals,
 │  │     │                  issues (issue matching) (Phase 4–7)
 │  │     ├─ ranking/        config (validation), pipeline (rank_pool, shared by generation and
@@ -286,11 +287,14 @@ Local, no Docker (primary on this machine):
   (0.12.21) and projects where a merged pull request followed (0.12.84, in no share). Aggregates only, read-only (0.12.20). `--json` outputs go in the gitignored
   `reports/` (`../../reports/...` from `apps/backend`).
 - `npm run manage -- discovery_report [--since DAYS] [--json OUT]` (0.12.25): discovery search
-  yield per strategy, star band and both, from finished runs' `query_yield`. Aggregates only,
+  yield per strategy, star band, both, and star ceiling (full or lowered), from finished runs' `query_yield`. Aggregates only,
   read-only; use it before changing queries, shares, bands or the budget.
 - `npm run manage -- github_usage_report [--since DAYS] [--json OUT]`: GitHub requests per sync,
   discovery and keyword search from `metadata.github_usage`. Aggregates only, read-only; use it
   before changing how or how often GitHub is asked.
+- `npm run manage -- issue_sheet --user-id N --sheet CSV --key JSON`, then the same with `--grades`
+  (0.12.87): blind sheet comparing the stored choice of issues with that of the current code (README
+  "Judging issues"). Stored data only. Run it after a change of issue rules, before the next refresh.
 - `npm run manage -- pull_request_language_report --login <account>... [--limit N] [--json OUT]`
   (0.12.84): how often merged pull requests touch the languages they count for, on public accounts
   the owner names (token from `GITHUB_TOKEN`). Totals only, stores nothing. Measured 2026-12-28:
@@ -360,7 +364,7 @@ Frontend (`apps/frontend`, npm):
 
 ## 7. Status and roadmap
 
-Current: **v0.12.85**. Phases 1–5, 7, 8a, 8b shipped; MVP definition of done (SRS-2 §82) met
+Current: **v0.12.87**. Phases 1–5, 7, 8a, 8b shipped; MVP definition of done (SRS-2 §82) met
 in v0.6.0. The full per-release record (phase FRs, deviations as built, carry-overs, every fix
 release since 0.12.1) lives in **`CLAUDE_HISTORY.md`**: read the entry for an area before
 changing it. Per-release detail also in `CHANGELOG.md`; accepted behaviour in `openspec/specs/`.
@@ -378,7 +382,14 @@ with `--write-baseline`. Judging `real-a-v2` / building `benchmark-v2` is option
 First: the open tasks of
 `expiring-github-tokens` (refused refresh and revoking an expired token with the owner's app; K-6),
 before an OAuth app registered from 2027-01-05 is used; and the last
-task of `learning-goals` (one goal with a real discovery: does 0.40 stay?), then archive it. Until then
+task of `learning-goals` (one goal with a real discovery: does 0.40 stay?), then archive it. Then the
+three open changes of 0.12.86 (five archived 2026-12-29): `contribution-file-facts` needs one
+`check_github_api` run, then archive it; `spread-star-ranges` and `stored-projects-as-candidates` wait for the owner's
+blind judging (K-8). Then the five open ones of 0.12.87 (`offers-on-issues` is archived): `match-issues-by-content`, `evidence-for-beginner-issues` and
+`issues-not-ready-to-start` wait for the owner's blind issue sheet (K-9; write it with `issue_sheet`
+**before** any refresh or generation runs the new code, so before `npm start`, but after `migrate`,
+whose columns it reads); `issue-kind-and-opener` needs the
+`check_github_api` run and `issue-list` its housekeeping and new screenshots, then archive both. Until `learning-goals` is archived
 the rule that a failed discovery is followed by a generation is only in that change's specs. Can ship now (no ranking change): the
 interface revamp (§18, owner request: design direction first, one OpenSpec change per step),
 other §15/§5 platform items. Ranking-visible (†): IDF weighting, diversity, stated
@@ -444,7 +455,8 @@ GitHub and data:
 - The client repeats a timeout or 5xx once by itself; never add a second repeat around it. Every
   response is read up to `GITHUB_MAX_RESPONSE_BYTES` (`GitHubResponseTooLarge`).
 - A search that timed out answers 200 with `incomplete_results`: both client searches return that flag,
-  and what is missing from such an answer is unknown, never a reason to delete.
+  and what is missing from such an answer is unknown, never a reason to delete. A search a user started
+  says so on its page (`KeywordSearch.incomplete`).
 - `storage.replace_dependencies` also sets `manifests_read_at`: pass it only after reading the whole
   repository, or the next sync skips a root-only result.
 - File names of pull requests are never stored, logged or cached: `list_pull_request_files` asks with
@@ -456,7 +468,27 @@ GitHub and data:
   searches or matches leaves the hidden ones out. A goal is never shown or counted as a skill.
 - Own repositories: `repositories.queries.owned_by`; what builds a profile or its searches uses
   `counted_for_profile` (without those the user left out).
-- Keyword search never writes the candidate pool or recommendations, and never logs the keyword.
+- Keyword search never writes the candidate pool or recommendations, and never logs the keyword, also
+  when it names a project (`KeywordSearch.outcome` is set only then, and shown once the job completed).
+  What it stores is judged again at once (`lifecycle.recheck_eligibility`): fresh rows are not analyzed.
+- HTML and CSS (`taxonomy.MARKUP`) are never an issue's technology nor a project's main language for issues;
+  a list or filter of issue technologies leaves them out.
+- Texts and authors of pull requests are never stored: only issue numbers with a date
+  (`Repository.issue_pull_requests`) and a count (`occasional_mergers_90d`). The page is read with
+  `store=False`, so it never enters the ETag cache. Only one page is read, so a
+  missing mention is never stated and a cut-off count is "At least".
+- Private repositories are refused in `GitHubClient` (`_public_repo`, `_public_repos`), because stored
+  repositories are shared by all users: every new method that returns a `GitHubRepo` goes through them.
+  An answer without the `private` field is `GitHubInvalidResponse`, never public and never "gone".
+- Services log a repository by its id, never by name: a user may have searched for it.
+- Issue comments are read with `store=False`; only issue number and date of an offer are kept
+  (`Repository.issue_offers`). Which issues can be recommended by their labels is `labels.ready` alone.
+- A new reason code of the discovery filters that a search for one project can give needs a
+  `SearchOutcome` member and its text in `features/search/messages.ts`.
+- The pool cap, its recorded size and the analysis plan use `DiscoveryService._visible_pool()` (without
+  dismissed projects, whose rows stay for a restore). Background refresh covers pooled and saved projects.
+- `stored_match` records are ranked outside the job's lock with the active configuration; a candidate
+  only that source found is ranked again in every run. Nothing says for whom a project was stored.
 - Repository rows are never deleted for a name (`lifecycle.release_name`); eligibility and
   RECOMMENDABLE/INDEXED change only in `services/repositories/lifecycle.py`. Newest snapshot via
   `repositories.queries.latest_snapshot`; current activity via `features.current_activity` /

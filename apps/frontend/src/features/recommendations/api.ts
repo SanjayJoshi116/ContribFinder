@@ -4,6 +4,7 @@ import { ApiError, apiFetch } from '@/api/client'
 import type { RecommendationDetail, RecommendationPage, RecommendationStatus } from '@/api/types'
 import { refreshDataVersions } from '@/app/dataVersions'
 import { fetchStatusAndRefresh, isActive, pollInterval } from '@/app/jobTransitions'
+import { filterPath, type ListFilters } from '@/lib/listFilters'
 
 // Under ['profile'], so delete-data removes them; the `recommendations` data version
 // refetches them (src/app/dataVersions.ts).
@@ -28,18 +29,11 @@ export const FILTER_KEYS = [
   'q',
 ] as const
 export type FilterKey = (typeof FILTER_KEYS)[number]
-export type RecommendationFilters = Partial<Record<FilterKey, string>> & { page?: number }
+export type RecommendationFilters = ListFilters<FilterKey>
 
 /** `/recommendations?...` with filters in a stable order; empty values are left out. */
 export function recommendationsPath(filters: RecommendationFilters): string {
-  const params = new URLSearchParams()
-  for (const key of FILTER_KEYS) {
-    const value = filters[key]
-    if (value) params.set(key, value)
-  }
-  if (filters.page && filters.page > 1) params.set('page', String(filters.page))
-  const query = params.toString()
-  return query ? `/recommendations?${query}` : '/recommendations'
+  return filterPath('/recommendations', FILTER_KEYS, filters)
 }
 
 /** Latest generation job and counts. Polls while a generation runs, and asks for the data

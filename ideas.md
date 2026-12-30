@@ -2,7 +2,7 @@
 
 Gap analysis from 2026-10-20 (v0.12.4), with later rounds added 2026-10-21 to 2026-10-27
 (v0.12.7–v0.12.35), 2026-11-03 (v0.12.54, v0.12.57)
-and 2026-12-25 to 2026-12-29 (v0.12.81–v0.12.85, §19 and the module ideas). Nothing here is planned yet: each idea needs an
+and 2026-12-25 to 2026-12-30 (v0.12.81–v0.12.87, §19 and the module ideas). Nothing here is planned yet: each idea needs an
 OpenSpec change before work starts. Ranking-visible items (marked †) must win on the selection benchmark and not regress on
 a fresh holdout. Since 2026-10-28 they no longer wait for K-1 (judging real developers is
 optional; `Bug_Backlog.md`).
@@ -26,19 +26,22 @@ Open ideas only, in suggested order within each cell. † = changes what users a
 | **High value** | significance gate for ranking changes (§3); opportunity qualifiers† (§6) | content-based `not_code`† (§11, needs a judged sample); responsiveness signals† (§2); user intent / preferences† (§1, goals shipped); upstream dependencies† (§6); `similar_repo` from saves† (§6) |
 | **Lower value** | IDF weighting† (§1); per-owner diversity cap† (§1) | discovery-recall metric (§3); second judge / κ (§3); server page clamping (§14, API change); stored activity (§16, migration); periodic resync (§9, budget); GitHub budget load model (§5, `github_usage_report` has the numbers); starred repos† (§6, privacy disclosure) |
 
-Not ranked yet: acting on the discovery yield report† (§12, needs runs), intervals on the
-feedback-report shares (§4, needs traffic), dismiss reasons against grades (§4, needs real-developer grades),
+Not ranked yet: the open ideas of `repositories`, `issues`, `recommendations`, `feedback` and `core` (below), acting on the discovery
+yield report† (§12, needs runs), intervals on the feedback-report shares (§4, needs traffic), dismiss reasons against grades (§4, needs real-developer grades),
 label bands† (§4), time decay on skill evidence† (§1), pooling bias (§3), accessibility and
 observability (§5), interface revamp (§18, owner request; design direction first).
 
 ## Modules
 
-Every module of the project, as of 2026-12-29 (v0.12.85).
+Every module of the project, as of 2026-12-30 (v0.12.87).
 The numbered sections (§) are grouped by topic. Ideas found by exploring one module are listed
 after the tables, as P1 to P3: P1 = a gap in what the app does or promises today, P2 = clear value
 for users or operation, P3 = a larger bet or a small extra. ✅ = explored, and its P1 and P2 ideas
 shipped (details at the end of "Shipped"). So far explored: `accounts` ✅, `github` ✅,
-`jobs` ✅ and `developers` ✅.
+`jobs` ✅ and `developers` ✅; the ideas of `repositories` are
+built, two of them not judged yet (below), and so are those of `issues`, three of them not
+judged yet (below). `recommendations`, `feedback` and `core` are explored;
+none of their ideas is built yet (below).
 
 **Backend apps** (`apps/backend/`)
 
@@ -70,20 +73,21 @@ shipped (details at the end of "Shipped"). So far explored: `accounts` ✅, `git
 | `matching` | feature loading and match signals |
 | `ranking` | pipeline, score, explanations, generation, freshness, activation |
 | `evaluation` | benchmark runs, metrics, judging sheets, feedback report |
-| single files | accounts, audit, encryption, data deletion, data versions, jobs, job guard, locks, dispatch, errors, feedback, text |
+| single files | accounts, sessions, audit, encryption, data deletion, data versions, jobs, job guard, job progress, locks, dispatch, errors, feedback, text |
 
 **Frontend** (`apps/frontend/src/`)
 
 | Module | What it holds |
 |---|---|
-| `features/auth` | sign-in guard and errors, "Your data", disconnect |
-| `features/sync` | sync progress, repository list |
-| `features/profile` | skills, interests, languages, evidence |
+| `features/auth` | sign-in guard and errors, return path, and the parts of the account page (disconnect, devices, "Your data") |
+| `features/sync` | sync progress, repository and contribution lists (with the choice of what counts), tab title |
+| `features/profile` | skills, interests, languages, evidence, hidden entries, learning goals |
 | `features/discovery` | discovery status card |
 | `features/recommendations` | list, filters, cards, detail page |
 | `features/issues` | issue detail page |
 | `features/feedback` | save and dismiss actions, saved and hidden projects |
 | `features/search` | keyword search page |
+| `features/sample` | public sample page |
 | `app`, `api`, `routes`, `components`, `lib` | query client and session, API client and generated types, pages, shared components, formatting |
 
 **Tooling**
@@ -92,7 +96,251 @@ shipped (details at the end of "Shipped"). So far explored: `accounts` ✅, `git
 |---|---|
 | `scripts/` | start, stop and setup runners, version check, dependency audit |
 | `apps/frontend/tools/api-types` | API type generator |
-| `.github/` | CI, dependency audit, Dependabot |
+| `.github/` | CI, dependency audit, weekly GitHub API check, Dependabot |
+
+## Module `repositories`: open ideas
+
+The module's ten ideas were built in v0.12.86 (details at the end of "Shipped"). Left:
+
+- **Recommend another issue instead†.** Since v0.12.86 an issue that an open pull request already mentions
+  has a note. Second step: recommend another issue instead while that pull request is alive (in the
+  measured pool 27 of 100 recommended issues were named by one, and only 2 of those pull requests had
+  been quiet for more than 180 days). A minimum: only the 100 last updated pull requests are read.
+- **Judge the two discovery changes†** (`Bug_Backlog.md` K-8): lower star ceilings and stored projects as
+  candidates are built, but the blind samples of their designs are not graded yet.
+
+## Module `issues`: open ideas
+
+The module's eight ideas were built in v0.12.87 (details at the end of "Shipped"). Left:
+
+- **Judge the three changed issue rules†** (`Bug_Backlog.md` K-9): technologies, "beginner" and "not ready to
+  start" are built, but the owner's blind sheet is not graded yet. The review of 2026-12-30 changed two of
+  them (HTML and CSS are no main language, labels such as "S-blocked" count), so the sheet judges the
+  corrected rules.
+
+## Module `recommendations`: open ideas
+
+Explored 2026-12-29 from the code (backend app, `services/ranking/`, `services/matching/`,
+`services/keyword_search/`, `features/recommendations`, `features/search`), the specs, the local database (one
+profile, 40 recommendations, no feedback events yet) and trial weights on `benchmark-v1` in memory. One developer's
+list, so the numbers are an indication. Not reviewed by the owner yet.
+
+**P1: gaps in what the app does or promises today**
+
+- **Show on the card what sets the project apart.** A card shows the three reasons that add most to the score, and
+  those are nearly always the same kinds: 22 of 40 cards show skill, language and activity, in that order. The first two
+  both name the main language, and activity is in the card's footer again. The reason about matching issues exists for 27
+  projects and is on none of the cards. Let the card choose three reasons that differ (what you share, what is
+  open to work on, one more) and keep the full list, in order of contribution, on the project page. Display only: score,
+  order and stored reasons stay. Belongs with the card of §18, but does not have to wait for it.
+- **Let a search result lead somewhere.** A result of the GitHub search can only be opened on GitHub. It cannot be
+  saved or hidden, because both work through a recommendation, and it says "3 relevant issues" without a way to see
+  which. The issues were already matched, only their number is stored. Store them with the result, and allow saving and
+  hiding by repository (hiding already works that way in the service). Saved projects are refreshed since v0.12.86, so
+  a saved result stays current. The search still never writes the candidate pool.
+- **One page per project; saved projects keep their match.** The project page belongs to a recommendation: when the
+  project leaves the list, the page and every link to it end in "no longer exists". A saved project then says "it no longer
+  fits your latest profile or the project changed", which can be untrue: a candidate also leaves the pool because no
+  search has found it for 30 days, or because of the pool's limit. Rank saved projects with the active configuration too, as
+  the search does with its results, show their label and reasons, and state the real cause. A page by repository
+  would then serve recommendations, search results and saved projects alike. Largest of the three; could follow the one above.
+
+**P2: clear value**
+
+- **"Start here".** The list offers 40 projects and leaves the choice to the user. Above it, one project
+  with one issue: the best ranked project with a matching issue that has no known open pull request, no recent
+  offer, and a difficulty that fits. Everything needed is stored (17 of the first 20 projects have a matching issue).
+  "Show another" goes to the next one. Not a new score: a rule over the existing order, and the card says which rule.
+- **Let the user choose the order.** One order serves every purpose today. Offer "Best match" (default), "Easiest to
+  start" (issues, difficulty, contribution guide) and "Closest to your interests", sorted from the signal values each
+  recommendation already stores. It would really change the list: the first ten by "easiest to start" share 3 projects
+  with the first ten today, by interests 4. No benchmark needed while the default stays; signal values stay internal.
+- **Say what does not fit.** Reasons only speak in favour. A short line such as "No matching open issues" or "Partly in
+  Rust, which is not in your profile" makes the rest more believable and saves a click. From the same computed signals, and
+  only for what is known: a missing snapshot is "unknown", never a drawback. 14 of the 40 projects would have such a
+  line.
+- **Try a configuration on a real list before activating it.** `evaluate_ranking` knows only the benchmark. A read-only
+  command that ranks one stored pool with two configurations and prints what enters, leaves and moves, with the
+  signal responsible, shows the owner what users would see. `rank_stored` already does the ranking.
+- **More weight for frameworks†.** A trial with framework 0.20 (now 0.10) and language 0.05 (now 0.15) raised NDCG@10
+  from 0.9661 to 0.9685, the other metrics unchanged. One trial and a tiny difference, so only a hint; related to rare
+  technologies (§1, IDF). HTML or CSS is named in the skill reason of 19 of 40 projects, which says little about
+  a fit. Needs a new version and `holdout-v4`.
+- **Labels that tell projects apart†.** All of the first 20 projects are "Strong", 25 of 40 in total, and the minimum
+  score never left anything out: in all five stored generations every candidate was kept (lowest score 0.33, minimum 0.10).
+  On the benchmark the labels agree with the grades (18 of 22 "Strong" are graded 2), so first judge a real list. This
+  is evidence for "Move the label bands" (§4), not a second idea.
+
+**P3: larger bets and small extras**
+
+- **Follow a keyword.** A search is forgotten with the next one. Let the user keep one or two keywords that every
+  discovery also searches for, with "Found through your keyword" as the source. The user's choice, like a learning
+  goal, so it does not break the rule that a search leaves the recommendations alone; the spec has to say so.
+- **"Never show me ..."** The only way to say no is hiding projects one at a time. After "Too big" or "Not my stack", offer a
+  rule the user can see and remove: no large projects, none mainly in PHP. Explicit rules, no learning from
+  behaviour. Plan it with stated preferences (§1).
+- **Compare two configurations with real use.** Mix the lists of two configurations and count whose projects are saved or
+  opened (interleaving). It needs far fewer users than showing each group its own list, and no judging. Only
+  worth it with several active users; today there is no feedback event at all.
+
+Considered and left out:
+
+- counting each technology once: main languages and frameworks count in two signals, which looks like a mistake, but the
+  benchmark prefers it. NDCG@10 falls from 0.9661 to 0.9646 without the language signal, to 0.9593 without the framework
+  signal and to 0.9312 without both, their weight moved to the skills;
+- a cap per owner: the 40 projects have 40 different owners (stays in §1 for larger pools);
+- a history of past lists, or what changed since the last one: new projects are marked, and the real cause for a
+  saved project (P1) is the part that matters;
+- showing the score or a share of fit: decided against (match labels only);
+- a language model that writes the reasons: future scope (Phase 6), and reasons come only from computed signals.
+
+## Module `feedback`: open ideas
+
+Explored 2026-12-29 from the code (backend app, `services/feedback.py`, `services/evaluation/feedback_report.py`,
+`features/feedback`), the spec `recommendation-feedback`, the backlog and the local database, which holds no feedback event,
+save or dismissal yet: nothing here could be measured, everything comes from reading. No idea changes the ranking.
+Not reviewed by the owner yet.
+
+**P1: gaps in what the app does or promises today**
+
+- **Undo puts everything back.** Hiding a saved project also removes the save, and Undo (or Restore) only takes back the
+  hiding: the save is lost, without a word. The project also returns as a new recommendation, so it can be marked "New"
+  seconds after the user hid it. Remember on the hidden entry that the project was saved (and since when it was
+  recommended), and put both back. Decide in the spec whether a Restore weeks later does the same.
+- **Do not count "Already know it" as a bad match.** The report counts every dismissal against the configuration, also this
+  one, which rather says that the match was right. "Too big" and "Inactive" are about the project, not about the
+  fit to the skills. Leave "Already know it" out of the shares (counted apart, as merged contributions are) and
+  show the share with and without the other two. Report only; best done before there is data to compare.
+- **Keep what an event was about.** An event stores label, rank and configuration, but not the signal values, and the next
+  generation overwrites those. Nobody can later ask which signal led to the hidden projects. The same holds for an opened
+  issue: its type and difficulty are gone when it closes. Copy both into the event, internal and deleted with
+  it. Small, but what is not stored now cannot be recovered; the privacy page's line on feedback events needs a check.
+
+**P2: clear value**
+
+- **Let a reason do something.** Today the user answers "Not my stack" and nothing follows. Offer the next step in the notice that
+  already carries Undo: for "Not my stack", the technologies that made the match, each with "Hide this skill" (hiding
+  exists since v0.12.85); for "Too big", the size filter; for "Inactive", what we saw and when. Nothing happens by itself, so
+  the promise that reasons never change the ranking holds. Also ask there: reasons sit behind a small arrow
+  next to Dismiss, and once a project is hidden none can be added.
+- **Hide an issue.** Only whole projects can be hidden. An issue the user has read and does not want keeps one of the five
+  places of its project until it closes. "Not this one" would let the next matching issue move up. It would also be the first
+  feedback on issues beyond opening them, which their evaluation lacks (§3, K-3).
+- **Saved projects as a list to work from.** A saved entry shows one reason and the activity, but no issues, although
+  working on one is why it was saved. Show the number of matching issues with a link, and how many came since the save. For
+  projects outside the recommendations it needs their match first (module `recommendations`, P1).
+- **Hidden entries one can recognize.** The hidden list shows a name and maybe a reason. Weeks later nobody knows what
+  `owner/name` was: add the description, the date and the GitHub link (the API sends all three). After Restore the entry
+  just disappears: say that the project returns only if a search still finds it and it still fits. The look belongs to §18.
+- **Record every way to GitHub.** Three links record nothing: "Open on GitHub" on the saved page, the contributing guide
+  (perhaps the clearest sign of interest there is) and search results. The first can use the existing event while the
+  project is recommended; the guide needs a new action; search results have no recommendation, so leave them out of the shares.
+- **Use the views.** Views are stored and only counted. "Of the projects opened here, how many were then saved, opened on GitHub, hidden or
+  left alone" needs no new data and shows what the shares cannot: projects that looked right on the card and lost the
+  user on the page. Per label and configuration, in the same report.
+
+**P3: larger bets and small extras**
+
+- **Go through the list one by one.** One project at a time with Keep, Hide and Skip, also by keyboard. 40 cards become 40
+  short decisions, and new projects after a refresh a handful. The owner's own round would be the first real feedback.
+  It does not replace blind judging: label and order are visible.
+- **Ask how it went.** Some time after an issue was opened, one quiet question on the dashboard: "Did you work on this?" with
+  "Merged", "Waiting", "No answer" and "Did not start". A sync only sees merged pull requests; "no answer" is what the
+  contribution-success signals (§2) lack. Plan it with contribution tracking (roadmap).
+- **From feedback to grades.** A hidden "Not my stack" suggests grade 0, a saved project with a merged pull request
+  grade 2. Offer them as a separate, marked set next to the blind grades of `benchmark-v2`, never mixed in: users only
+  react to what was ranked high. Goes further than "Dismiss reasons against grades" (§4).
+- **Say when the reason no longer holds.** A project hidden as "Inactive" may be active again. Show its current activity in the
+  hidden list, never bring it back by itself. Hidden projects are no longer refreshed for the user who hid them, so this
+  needs an occasional request for those few.
+- **Know what was on screen.** The report cannot tell a project nobody liked from one nobody saw. The furthest list page opened per
+  generation would be enough; no tracking of single cards.
+
+Considered and left out:
+
+- learning weights from clicks: on the roadmap as post-MVP, against "feedback never changes the ranking" today, and there
+  is no data. The P1 idea on events only keeps the way open;
+- thumbs up and down next to Save and Dismiss: two more buttons that say the same;
+- recording each card that scrolls into view: a lot of events about a person for little (see "Know what was on screen");
+- notes and folders for saved projects: nobody has saved one yet;
+- "others also saved": needs many users, and shows one user's interest to another;
+- a retention period for events: they are the user's own, deleted with their data, and the report needs old ones. Reconsider if
+  the app is hosted;
+- rules such as "no large projects": listed as "Never show me ..." (module `recommendations`, P3);
+- already listed elsewhere: intervals on the shares (§4), the old unsave endpoint (§15), own list actions without a second refetch
+  (§14), similar projects from saves (§6).
+
+## Module `core`: open ideas
+
+Explored 2026-12-29 from the code (`core/`, `config/`), the spec `api-platform`, the backlog, and by trying things out
+read-only on the local installation: log masking with sample lines, response headers, and the health answer. No idea changes
+the ranking. The app is not hosted yet, so ideas about a deployment are marked (hosted): they matter before the
+first one, not today. Not reviewed by the owner yet.
+
+**P1: gaps in what the app does or promises today**
+
+- **Health must not take a working app out of service (hosted).** Without Redis the app still answers: sessions and pages come from
+  PostgreSQL and limits count in memory (spec "API availability without the cache"). But the health answer is then 503, so a load
+  balancer that follows it removes every web server at once, and a slow cache becomes a full outage. The spec already avoids this
+  for a stopped worker. Let the status code depend on the database only and keep "degraded" and `redis: unavailable` in the
+  answer for monitoring. Changes the scenario "A dependency is down".
+- **Mask what the log filter misses.** Tried with sample lines: a password inside an address
+  (`postgres://user:password@host`, `redis://:password@host`), `password: ...` and a plain `token=...` or `"token": "..."` pass
+  unmasked. The filter is only the second line of defence and no leak is known, but connection addresses are what database and
+  Redis errors tend to carry. The other way round it hides harmless values that help to find a fault: `error_code=rate_limited`,
+  `status_code=404` and `exit_code=1` come out as `[REDACTED]`, because every name ending in "code" or "state" counts.
+  Mask those two only as whole names and as the OAuth names, and keep both lists as a test.
+- **Limit sign-in attempts at the admin.** The limits belong to the API framework, and `/admin/login/` is a plain Django page: a
+  password can be tried there without any limit, and a failed attempt is not in the audit trail. It is the only
+  password in the app and opens every user's data. Use the "auth" limit there and record failures; for a hosted app also a
+  switch that leaves the admin out of the public server.
+- **Check the request limits at startup.** `THROTTLE_ANON`, `THROTTLE_USER` and `THROTTLE_AUTH` are the only limits without
+  a system check (all 61 numeric settings have one). A typing error such as `60 per minute` passes the start, and then
+  creating the limit fails, on every API request. One more check.
+
+**P2: clear value**
+
+- **A number for every error.** "An unexpected error occurred" cannot be matched to a log line. Give each request a short random id, put
+  it in its log lines, in a response header and in the error answer, and show it with a failed page. For jobs the
+  same with the job id, so that all lines of one discovery can be found among four parallel threads. The id says nothing
+  about the user. The most useful step of "Observability" (§5) that needs no service.
+- **Say when the database is behind the code.** Right now nine migrations of the working copy are not applied to the local
+  database: pages that read the new columns would fail, while health calls the database "ok". `npm start` migrates first, but the
+  production image starts without migrating and nothing notices. Production should refuse to start, as for a wrong
+  setting, and health should say "migrations pending" as information. Allow a database that is ahead, or a rollback
+  cannot start.
+- **Do not let browsers and proxies keep personal answers.** API answers carry no `Cache-Control`. They hold the profile, saved
+  projects and account data; after signing out on a shared computer a copy may remain. `private, no-store` on
+  every API answer, in the place where the security policy is set. The app keeps its data in memory, so nothing gets slower.
+- **Each module checks its own settings.** `core/checks.py` has 490 lines and imports from profiling, issues, discovery,
+  repositories, developers and GitHub, so the module at the bottom depends on nearly all others. Keep the rules (`_rule_errors`,
+  `_keys_errors`) in `core` and move each check to the app that owns the setting; check ids stay. And turn "a
+  new numeric setting needs a check" from a rule in CLAUDE.md into a test: comparing names takes a few lines and passes today.
+
+**P3: larger bets and small extras**
+
+- **Last run of every periodic task.** Health knows only the job recovery. Refreshing projects, generating recommendations and the
+  deletion of old audit addresses, which the privacy page promises, could fail for weeks unseen. Record the last success
+  of each of the six, and list them in the admin or a command rather than in the public answer.
+- **Log requests that take too long.** One line with the route, status, time and number of queries when a request passes a limit, say one
+  second. No addresses with ids or keywords. Shows a slow page before a user reports it; needs no service.
+- **One "is everything all right?" command.** Migrations, settings, database, Redis, scheduler, last runs and failed jobs in
+  one answer with what to do next, for `npm run manage -- doctor`. Mostly the ideas above, put together.
+- **Logs a program can read (hosted).** An option for one JSON object per line, with the request id. Only when something
+  collects them.
+- **Explain "too many requests".** The API sends the waiting time, but pages answer with "Please refresh the page", which adds
+  requests. Say "Wait a moment" with the time, as search and refresh do for their own waits. Rare at 300 a minute.
+
+Considered and left out:
+
+- 503 instead of 500 when the database is down: the app treats both the same and tries again;
+- masking in the request log of the development server: tried, its lines already pass the filter;
+- moving `config/exceptions.py` to `core`: tidier, but touches many imports for no effect;
+- several health addresses (alive, ready): the first idea solves it with one. Reconsider with Kubernetes, which is ruled out;
+- a `Permissions-Policy` header: the pages load no foreign code that could ask for camera or location;
+- feature switches: settings and versioned scoring configurations cover today's needs;
+- Sentry, Prometheus and Grafana: post-MVP on the roadmap;
+- already listed elsewhere: GitHub budget across users, accessibility (§5), errors for pages the browser navigates to (§15).
 
 ---
 
@@ -111,7 +359,9 @@ Round 6 (2026-10-22), from the `performance-cleanup` review and `/simplify` pass
   pointer to the newest snapshot) on `Repository` would remove the read entirely. Since
   v0.12.65 every reader computes the label when it reads (`features.current_activity`, SQL form
   `repositories.queries.with_current_activity`; `Bug_Backlog.md` MAT-1, CR5-2): store the counts
-  and the capture time, never a label, and keep the parity test.
+  and the capture time, never a label, and keep the parity test. Up to ten snapshots per project are
+  kept, and only the newest is ever read outside the admin: with the fields on `Repository` the table
+  can go.
 
 ## Freshness and client
 
@@ -183,15 +433,17 @@ design direction.
     before first paint; one mechanism (today `index.css` follows only `prefers-color-scheme`
     while declaring an unused `.dark` variant).
   - *Not designed yet:* phone width (thread list, filters in a sheet, links in a menu, the action
-    rail as a bottom bar), detail, onboarding, profile and saved pages.
+    rail as a bottom bar), detail, onboarding, profile and saved pages, and the pages added since
+    (search, account, sample).
   - *Next:* the first OpenSpec change: tokens, self-hosted fonts and the theme switch in
     `index.css`, no page changes.
 - **Design direction first.** Tokens (color, type scale, spacing, radius) in one place, dark
   mode, an empty/loading/error pattern used by every page. Decide before touching pages. Since
   0.12.57 `src/components/Loaded` holds the data-first order (data, else error, else loading) for
   sections and cards; detail pages and lists with 404 or empty states still gate inline.
-- **Dashboard layout.** `AppShell` stacks profile summary, language chart, pipeline status,
-  filters and the list in one column. A wider layout (profile and filters beside the list, the
+- **Dashboard layout.** `AppShell` stacks profile summary, learning goals, language chart,
+  repository and contribution lists, pipeline status, filters and the list in one column; the
+  last releases made it longer. A wider layout (profile and filters beside the list, the
   pipeline as a compact header bar) would show more recommendations above the fold.
 - **Recommendation cards.** Match label, reasons, technologies, activity, setup facts and
   issue counts compete on each card. A clearer hierarchy: label and the top reason first, the
@@ -385,39 +637,9 @@ Round 5 (2026-10-21), from the `dev-scripts-checks` review and cleanup pass.
   app-credential backlog is shared. Model what many concurrent onboardings do.
 - **Accessibility.** Not covered by any spec or backlog row.
 - **Observability.** Stage latencies, failure-rate trends (post-MVP: Sentry/Prometheus).
-- **Making the repository public** (checked 2026-10-30). History scanned: no real secrets (only
-  fake test tokens and the log-redaction regex), `.env`, `judging/`, `reports/` never
-  committed, no-reply commit emails, persona-only datasets. Done: `LICENSE` (MIT),
-  `SECURITY.md` (private vulnerability reporting), the SRS files untracked and kept locally (all
-  in v0.12.39; the first sweep module, `config/`, reviewed and fixed in the same release)
-  (their old copies stay in history; they are the owner's, not confidential). CI hardened in
-  v0.12.60 (actions pinned to commit SHAs with Dependabot updates, `persist-credentials: false`,
-  locked installs only). Rechecked 2026-11-12 (after v0.12.60; `Bug_Backlog.md` batch 55):
-  history still clean; `CONTRIBUTING.md` added; the dead `CHANGELOG.md` compare links removed
-  (PUB-1: no `v*` tags exist), `.gitignore` covers keys and certificates (all v0.12.61). Left, in the repository's GitHub settings (owner only, PUB-3):
-  - turn on private vulnerability reporting (`SECURITY.md` points to it), secret scanning with
-    push protection, and Dependabot alerts (free for public repositories);
-  - protect `main` (no force-push, required checks: CI and the dependency audit). A required
-    check names a job, not a workflow, so list each one: `backend`, `frontend`,
-    `api-contract`, `scripts-windows`, `e2e` (`ci.yml`) and `dependency-audit` (`audit.yml`).
-    `e2e` already runs on every push and pull request (Playwright against the production
-    build), but nothing stops a merge while it is red until it is required (noted 2026-11-15,
-    after v0.12.75);
-  - Actions: require approval for workflows from fork pull requests, read-only default
-    `GITHUB_TOKEN` permissions;
-  - flipping to public is hard to undo: clones and forks persist if it goes private again.
-  Rechecked 2026-11-16 (v0.12.76): all 51 commits scanned again, no real secrets (fake test
-  tokens, local dev `contribfinder` password only), only `.env.example` and no-reply emails; SRS
-  copies in history (`55f0fe9`…`8074cbe`) left as accepted (PUB-2), SRS stays untracked. README
-  screenshots added (owner's real public profile, chosen by the owner).
-  **Done 2026-11-16: the repository is public** (after v0.12.76, CI green). PUB-3 settings on:
-  private vulnerability reporting, `main` ruleset (no deletion, no force-push, pull request, the
-  six required checks; bypass: repository admin, so the owner's direct pushes still work),
-  secret scanning with push protection, Dependabot alerts, fork-workflow approval for outside
-  collaborators, read-only `GITHUB_TOKEN`. CodeQL default setup on (no workflow file); its first
-  scan's alerts fixed in v0.12.77 (`Bug_Backlog.md` batch 75). Left, optional: GitHub's community
-  profile is at 71% (no `CODE_OF_CONDUCT.md`, issue or pull request templates); add CodeQL to the
-  ruleset's required checks once it stays quiet.
+- **Public repository, what is left** (public since 2026-11-16; history in `Bug_Backlog.md`
+  batches 55 and 75). Optional: `CODE_OF_CONDUCT.md`, issue and pull request templates (GitHub's
+  community profile was at 71%), and CodeQL among the ruleset's required checks once it stays quiet.
 
 ## Evaluation
 
@@ -448,8 +670,9 @@ Round 5 (2026-10-21), from the `dev-scripts-checks` review and cleanup pass.
   framework. Weight technologies by inverse frequency over the catalog or candidate pool. It
   stays deterministic and configurable (`ScoringConfig.params`).
 - **Time decay on skill evidence.** The decay in `services/profiling/confidence.py` is per
-  repeat, not per time. `SkillEvidence.observed_at` is stored but unused, so a skill last seen
-  years ago weighs the same as last month's.
+  repeat, not per time. Since v0.12.85 the profile says when an old skill was last seen
+  (`SkillEvidence.observed_at`), but the date never lowers the confidence: a skill last seen years
+  ago weighs the same as last month's.
 - **Diversity in the top-k.** Nothing stops ten Django plugins or five repos from one owner
   filling the top 10. Add a per-owner cap or MMR-style re-ranking as a separate stage after
   ranking (invariant §3.4).
@@ -473,7 +696,9 @@ merged first contribution:
 | Last maintainer activity on the issue | missing | issue timeline |
 
 Show them as observable facts ("Maintainers usually reply within 3 days"), never "friendly"
-(invariant §3.7). Measure the GitHub API cost per repo against the discovery budget first.
+(invariant §3.7). Measure the GitHub API cost per repo against the discovery budget first. The
+merge rate (as newcomers) and the linked pull requests need no extra request
+(module `repositories`, 2026-12-29).
 
 ## Retrieval
 
@@ -488,8 +713,9 @@ discovery run; also §12 and §13.
 
 - **`not_code` by content, not only markers†.** Today a suspected list (`awesome-*`, list
   topic) is code when it declares manifest dependencies, and docs repositories without a list
-  marker always pass (K-4). Lists often carry lint or site tooling (`awesome-lint`, mkdocs), so
-  dependencies are weak evidence. Stored data already allows a better signal: share of
+  marker always pass (K-4; seen again 2026-12-29 on the real profile: an internship list and a
+  course repository among 40 recommendations). Lists often carry lint or site tooling
+  (`awesome-lint`, mkdocs), so dependencies are weak evidence. Stored data already allows a better signal: share of
   non-markup bytes in `RepositoryLanguage`, README link density, or source files at the root
   (the root listing is already fetched for manifests, and the setup facts read from it are
   stored since v0.12.24). Needs a judged sample of lists and
@@ -541,6 +767,22 @@ Newest first.
 
 | Idea | § | Shipped in |
 |---|---|---|
+| Match the issue, not its form; let issues for newcomers through† | `issues` | v0.12.87 (not judged yet, K-9) |
+| Do not call an issue "beginner" because it is short† | `issues` | v0.12.87 (not judged yet, K-9) |
+| Leave out issues that are not ready to start† | `issues` | v0.12.87 (not judged yet, K-9) |
+| More words for "help wanted"† | `issues` | v0.12.87 (with the first one) |
+| Tell what kind of work it is; show that a maintainer opened it | `issues` | v0.12.87 (shown, never scored) |
+| One list of all issues that fit | `issues` | v0.12.87 (page "Issues") |
+| Say when somebody offered to do it | `issues` | v0.12.87 (a note only, from one page of comments per project) |
+| Find issue templates where projects keep them† | `repositories` | v0.12.86 (an organization's shared templates stay unseen) |
+| Link the contributing guide | `repositories` | v0.12.86 |
+| Say which issues somebody is already working on | `repositories` | v0.12.86 (a note only; another issue instead stays open) |
+| Show whether newcomers get in | `repositories` | v0.12.86 (as "occasional contributors"; shown, never scored) |
+| Keep saved projects fresh; dismissed projects give up their place† | `repositories` | v0.12.86 |
+| Say when most issues are not in English | `repositories` | v0.12.86 (other scripts only) |
+| "Would this project suit me?" | `repositories` | v0.12.86 (in the GitHub search) |
+| Look below the top edge of each star band† | `repositories` | v0.12.86 (not judged yet, K-8) |
+| Use the projects we already analyzed† | `repositories` | v0.12.86 (10 per run; not judged yet, K-8) |
 | Learning goals | `developers` | v0.12.85 (up to three; stated skills stay open, §1; strength 0.40 not yet judged on a real discovery) |
 | Hide a skill or interest; leave out contributed projects | `developers` | v0.12.85 (undo for both) |
 | Interests that say something† | `developers` | v0.12.85 ("Open source" never matched; contribution weight 0.30; NDCG@10 0.9654 to 0.9661) |
@@ -589,6 +831,7 @@ Newest first.
 | Route-level id validation (`RouteId` wrapper for detail routes) | §14 | v0.12.37 (same dead ends; the page remounts per id) |
 | Released-name refresh queued at commit (`backlog.queue_released`) | §13 | v0.12.36 (pooled holders only, not inline) |
 | Labeled-issue fetch (entry-labeled issues beyond the recent cap) | §7 | v0.12.35 (only for capped repositories; default label names only) |
+| Repository made public (licence, security policy, `main` ruleset, secret scanning, CodeQL) | §5 | 2026-11-16, after v0.12.76 (first CodeQL alerts fixed in v0.12.77; optional rest in §5) |
 | CI hardening for the public repository (locked installs, SHA-pinned actions, no stored token, Windows runner tests) | §5 | v0.12.60 (backlog batch 49; Dependabot for actions only) |
 | Dependency audit in CI (`pip-audit`, `npm audit`, accepted list, weekly run) | §5 | v0.12.34 (no CodeQL; Dependabot for actions since v0.12.60, npm and pip stay manual) |
 | One JSON writer for management commands (`core/reports.py`) | §15 | v0.12.33 (T-14; non-ASCII kept in every file) |
@@ -644,6 +887,74 @@ Considered and left out:
     the app is hosted for other people, where a right to a copy may apply;
   - recent account activity, a deletion receipt and a notice when the privacy page changes: nobody
     asked, and each adds an endpoint, a stored version or a screen to maintain.
+
+## Module `issues` (v0.12.87)
+
+Explored and reviewed 2026-12-29 from the code, the specs, the local database (one profile, 40 projects
+in the pool, 738 issues that can be recommended, 100 recommended ones), GitHub's answers for the 27
+projects with recommended issues, and the comments of 22 of those issues. One developer's pool, so the
+numbers are an indication. Of 12 ideas 8 were left; they were built as six changes (the `issues` rows
+above), three of which still wait for the owner's judging. The benchmark does not judge issues (K-3, §3), so
+they are compared on a blind sheet. What was measured is in the designs of those changes.
+
+Considered and left out:
+
+- removed in the review of 2026-12-29:
+  - "No reply since ...": 9 of the 20 old issues without a comment were opened by the project itself, where it
+    would mislead, and the issue page already shows the date and the number of comments;
+  - GitHub's own type (Bug, Feature) for the kind of work: 6 of 27 projects use it, and for the recommended issues
+    it only repeated our own type. Only "Epic" adds something (above);
+  - the files an issue names: of 154 issues without a technology that name one, 106 only confirm the
+    project's main language, which the P1 idea uses anyway;
+  - saving and following an issue: this is the "contribution tracking" of the roadmap and should be planned
+    there; nobody has saved a project in the local database yet;
+  - contributing guide and setup facts on the issue page, and "5 of 14 matching issues": merged into the list
+    of all issues, until then the project page is one click away;
+- reactions as a sign of demand: 1 of 94 recommended issues has five or more thumbs up;
+- issues blocked by others (GitHub's own field): none among 901;
+- issues written by bots: 6 of 901, none recommended;
+- checking an issue again when it is opened: all 100 were still open a few hours after the last refresh
+  (already left out for the module `repositories`);
+- a language model that explains the issue or suggests first steps: future scope (Phase 6);
+- a ready-made first comment: left out for the module `developers` for the same reason, maintainers get
+  many copied ones;
+- already listed elsewhere: another issue instead of one with a pull request (module `repositories`),
+  evaluation of issues (§3, K-3), answer times of maintainers (§2).
+
+## Module `repositories` (v0.12.86)
+
+Explored and reviewed 2026-12-29 from the code (backend app, `services/repositories/`,
+`services/discovery/`), the specs, the backlog, the local database, the ranking code run read-only on
+stored projects, and questions to the GitHub API about the 40 projects of the one real pool. One
+developer's pool, so the numbers are an indication. Of 16 ideas 10 were left; they were built as eight
+changes (the `repositories` rows above), two of which still wait for the owner's judging. What was
+measured is in the designs of those changes.
+
+Considered and left out:
+
+- removed in the review of 2026-12-29:
+  - choosing what to analyze by comparing topics with the profile first: it says almost nothing about the
+    later score (correlation 0.12 over 374 projects; the best quarter by topics scores 0.59, the worst
+    0.57). What counts is in the languages and dependencies, which only the analysis reads;
+  - reading rules out of the contributing guide: of 7 hits for AI only 3 or so were rules (others named an
+    AI service the project uses), and "open an issue first" was wrong about as often. A false rule is
+    worse than none; the link above does the job;
+  - clearing out unused repositories: 1,392 of 1,447 rows, but only about 45 MB, public data, and the idea
+    above wants to use them. Reconsider if the app is hosted;
+  - searching for projects that look for maintainers: the search is precise, but at least 7 of the 46
+    hits say that they are unmaintained or only kept alive. A first contribution there may never get a
+    review;
+  - activity without bots: 182 of 1,010 merged pull requests are a bot's, and no label of the 40 projects
+    changes without them;
+  - links to pull requests of others as examples: GitHub's own list shows them (`is:pr is:merged`);
+  - the snapshot history: moved to "Stored activity" (§16), which it belongs to;
+- checking an issue again when the user opens it: all 100 recommended issues were still open, about an
+  hour after they were fetched, and issues are refreshed every 6 hours;
+- more pages per query, or `sort=updated`: pages 2 and 3 continue along the same edge, and sorting by
+  update brings whatever was touched last;
+- different refresh times for quiet and busy projects: unchanged answers cost no quota;
+- already listed elsewhere: lists and course material in the pool (§11), acting on the search yield
+  (§12), upstream dependencies, similar and starred repositories (§6), GraphQL (module `github`).
 
 ## Module `developers` ✅ (v0.12.85)
 

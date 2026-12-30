@@ -95,6 +95,30 @@ def test_community_profile_missing_is_absent(client) -> None:
     assert not any(vars(profile).values())
 
 
+@pytest.mark.parametrize(
+    ("address", "kept"),
+    [
+        ("https://github.com/o/r/blob/main/CONTRIBUTING.md", True),
+        ("https://github.com/o/.github/blob/main/CONTRIBUTING.md", True),
+        ("http://github.com/o/r/blob/main/CONTRIBUTING.md", False),
+        ("https://github.com.example.org/o/r", False),
+        ("https://user@github.com/o/r", False),
+        ("javascript:alert(1)", False),
+        ("https://[github.com/o/r", False),
+        (f"https://github.com/{'a' * 500}", False),
+        (None, False),
+    ],
+)
+@respx.mock
+def test_guide_address_only_on_github(client, address: str | None, kept: bool) -> None:
+    respx.get(f"{API}/repos/o/r/community/profile").respond(
+        200, json={"files": {"contributing": {"url": "x", "html_url": address}}}
+    )
+    profile = client.get_community_profile("o/r")
+    assert profile.has_contributing
+    assert profile.contributing_url == (address if kept else "")
+
+
 @respx.mock
 def test_label_names(client) -> None:
     respx.get(f"{API}/repos/o/r/labels").respond(
@@ -167,12 +191,16 @@ def pr(created_days: int, merged_days: int | None, updated_days: int) -> dict[st
 @respx.mock
 def test_recent_pull_requests(client) -> None:
     route = respx.get(f"{API}/repos/o/r/pulls").respond(
-        200, json=[pr(5, 2, 1), pr(10, None, 3), pr(200, 30, 30), pr(300, 250, 200)]
+        200,
+        json=[pr(5, 2, 1), pr(10, None, 3), pr(200, 30, 30), pr(300, 250, 200)],
+        headers={"ETag": '"pulls"'},
     )
     sample = client.recent_pull_requests("o/r", SINCE)
     assert (sample.opened, sample.merged, sample.capped) == (2, 2, False)
     params = route.calls.last.request.url.params
     assert (params["state"], params["sort"], params["direction"]) == ("all", "updated", "desc")
+    client.recent_pull_requests("o/r", SINCE)
+    assert "If-None-Match" not in route.calls.last.request.headers  # never cached
 
 
 @respx.mock
@@ -181,6 +209,47 @@ def test_recent_pull_requests_capped(client) -> None:
     sample = client.recent_pull_requests("o/r", SINCE)
     assert sample.capped
     assert sample.merged == 100
+
+
+@respx.mock
+def test_pull_requests_name_the_issues_they_close(client) -> None:
+    def named(state: str, body: str | None, updated_days: int) -> dict[str, object]:
+        return {**pr(9, None, updated_days), "state": state, "title": "Change", "body": body}
+
+    respx.get(f"{API}/repos/o/r/pulls").respond(
+        200,
+        json=[
+            named("open", "Fixes #1", 1),
+            named("open", "closes #1 and fixes #2", 4),
+            named("closed", "Fixes #3", 1),
+            named("open", None, 1),
+        ],
+    )
+    sample = client.recent_pull_requests("o/r", SINCE)
+    assert sample.issue_mentions == {1: NOW - timedelta(days=1), 2: NOW - timedelta(days=4)}
+
+
+def by(login: str | None, association: str = "CONTRIBUTOR", days: int = 2, kind: str = "User"):
+    user = {"login": login, "type": kind} if login else None
+    return {**pr(days + 5, days, 1), "user": user, "author_association": association}
+
+
+@pytest.mark.parametrize(
+    ("pulls", "expected"),
+    [
+        ([by("a"), by("b"), *[by("c")] * 5, by("d", "MEMBER")], 2),
+        ([by("a"), by("a")], 1),  # one person
+        ([by("a"), by("a", days=200), by("a", days=200)], 0),  # three merged in the sample
+        ([by("a", days=200)], 0),  # not in the window
+        ([by("app[bot]", kind="Bot")], 0),
+        ([by(None)], 0),  # deleted account
+        ([{**by("a"), "merged_at": None}], 0),
+    ],
+)
+@respx.mock
+def test_occasional_contributors(client, pulls, expected: int) -> None:
+    respx.get(f"{API}/repos/o/r/pulls").respond(200, json=pulls)
+    assert client.recent_pull_requests("o/r", SINCE).occasional_mergers == expected
 
 
 @respx.mock

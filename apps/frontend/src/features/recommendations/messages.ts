@@ -1,13 +1,19 @@
+import type { Option } from '@/components/FilterSelect'
 import type {
   ActivityLabel,
   ContributionType,
   Difficulty,
+  IssueLanguage,
   MatchLabel,
   Recommendation,
   RecommendationStatus,
   RepositorySize,
 } from '@/api/types'
 import { isActive } from '@/app/jobTransitions'
+import { formatDate } from '@/lib/format'
+
+/** A fact GitHub did not give or that was not read yet. */
+export const UNAVAILABLE = 'Not available'
 
 type SetupFact = keyof Recommendation['setup']
 
@@ -62,6 +68,48 @@ export function shareText(share: number): string {
   return share < 0.005 ? 'under 1%' : `${Math.round(share * 100)}%`
 }
 
+const ISSUE_LANGUAGE_TEXT: Record<IssueLanguage, string> = {
+  chinese: 'Chinese',
+  japanese: 'Japanese',
+  korean: 'Korean',
+  cyrillic: 'Cyrillic script',
+  arabic: 'Arabic script',
+  hebrew: 'Hebrew script',
+  greek: 'Greek script',
+  devanagari: 'Devanagari script',
+  thai: 'Thai script',
+}
+
+/** Said only when a language or script stands out: nothing found does not mean English. */
+export function issueLanguageText(language: IssueLanguage): string {
+  return `Many issues are written in ${ISSUE_LANGUAGE_TEXT[language]}`
+}
+
+/** An open pull request that says it closes the issue; only a sample is read, so a missing one is
+ * never mentioned. */
+export function openPullRequestText(updatedAt: string): string {
+  return `An open pull request already mentions this issue (last change ${formatDate(updatedAt)})`
+}
+
+/** Somebody outside the project offered in a comment; whether they still work on it is unknown. */
+export function offeredText(offeredAt: string): string {
+  return `Somebody offered to work on this on ${formatDate(offeredAt)}`
+}
+
+/** GitHub does not show every membership, so nothing is said about other issues. */
+export const OPENED_BY_PROJECT = 'Opened by the project'
+
+/** How many occasional contributors had a pull request merged. A cut-off sample gives a minimum. */
+export function occasionalContributorsText(
+  people: number | null | undefined,
+  cutOff: boolean | undefined,
+): string {
+  if (people === null || people === undefined) return UNAVAILABLE
+  if (people === 0) return cutOff ? 'None seen' : 'None'
+  const text = people === 1 ? '1 person' : `${people} people`
+  return cutOff ? `At least ${text}` : text
+}
+
 /** Issue analysis is an estimate: "unknown" means the evidence was not enough, not an error. */
 export const NOT_ENOUGH_EVIDENCE = 'Not enough evidence'
 
@@ -88,11 +136,6 @@ export const CONTRIBUTION_TYPE_TEXT: Record<ContributionType, string> = {
   devops: 'DevOps',
   design: 'Design',
   unknown: NOT_ENOUGH_EVIDENCE,
-}
-
-export interface Option {
-  value: string
-  label: string
 }
 
 // SRS-2 §55 filter lists, as catalog language names and skill slugs.

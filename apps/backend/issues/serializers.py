@@ -7,14 +7,19 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from recommendations.models import MatchLabel
-from recommendations.serializers import IssueReasonSerializer
+from recommendations.serializers import (
+    IssueNotesSerializer,
+    IssueReasonSerializer,
+    RelevantIssueSerializer,
+    SetupSerializer,
+)
 from services.issues import technologies
 from services.profiling.taxonomy import SKILLS_BY_SLUG
 
 from .models import ContributionType, Difficulty, DifficultySignal, RecommendedIssue
 
 
-class IssueGitHubSerializer(serializers.Serializer[RecommendedIssue]):
+class IssueGitHubSerializer(IssueNotesSerializer):
     """As GitHub sent it. ``body`` is plain text: render it escaped, never as HTML."""
 
     repository_full_name = serializers.CharField(source="issue.repository.full_name")
@@ -27,6 +32,16 @@ class IssueGitHubSerializer(serializers.Serializer[RecommendedIssue]):
     created_at = serializers.DateTimeField(source="issue.github_created_at", allow_null=True)
     updated_at = serializers.DateTimeField(source="issue.github_updated_at", allow_null=True)
     url = serializers.URLField(source="issue.html_url")
+
+
+class IssueProjectSerializer(serializers.Serializer[RecommendedIssue]):
+    """What helps to start in the project, for a reader who has not seen its page."""
+
+    contributing_url = serializers.URLField(
+        source="issue.repository.contributing_url",
+        help_text="The contributing guide on GitHub; empty when its address is not known.",
+    )
+    setup = SetupSerializer(source="issue.repository")
 
 
 class IssueTechnologySerializer(serializers.Serializer[dict[str, Any]]):
@@ -110,4 +125,15 @@ class IssueAnalysisSerializer(serializers.Serializer[RecommendedIssue]):
 class IssueDetailSerializer(serializers.Serializer[RecommendedIssue]):
     id = serializers.IntegerField(source="issue.id")
     github = IssueGitHubSerializer(source="*")
+    project = IssueProjectSerializer(source="*")
     analysis = IssueAnalysisSerializer(source="*")
+
+
+class IssueListItemSerializer(RelevantIssueSerializer):
+    """A relevant issue as on the project page, with the recommendation it belongs to."""
+
+    recommendation = IssueRecommendationSerializer(source="*", read_only=True)
+
+    class Meta(RelevantIssueSerializer.Meta):
+        fields = [*RelevantIssueSerializer.Meta.fields, "recommendation"]
+        read_only_fields = fields

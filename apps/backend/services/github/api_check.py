@@ -94,6 +94,7 @@ def _community(c: GitHubClient) -> dict[str, Any]:
     community = c.get_community_profile(FLASK)
     return {
         "contributing guide": community.has_contributing,
+        "contributing guide address": community.contributing_url,
         "code of conduct": community.has_code_of_conduct,
         "pull request template": community.has_pull_request_template,
     }
@@ -121,8 +122,15 @@ def _issues(c: GitHubClient) -> dict[str, Any]:
         "issue text": any(i.body for i in issues),
         "issue comment counts": any(i.comments for i in issues),
         "issue links": all(i.html_url for i in issues),
+        "issue author associations": all(i.opened_by_project is not None for i in issues),
         "issue dates": all(i.created_at and i.updated_at for i in issues),
     }
+
+
+def _comments(c: GitHubClient) -> dict[str, Any]:
+    # Whether somebody offers something changes by the day: only that the answer can be read.
+    c.list_issue_offers(HELLO)
+    return {}
 
 
 def _contributions(c: GitHubClient) -> dict[str, Any]:
@@ -144,6 +152,7 @@ CHECKS: tuple[tuple[str, Callable[[GitHubClient], dict[str, Any]]], ...] = (
     (FLASK, _activity),
     (FLASK, _pull_request_files),
     (HELLO, _issues),
+    (HELLO, _comments),
     (
         "repository list of pallets",
         lambda c: {"repositories": c.list_owned_repositories("pallets")[0]},

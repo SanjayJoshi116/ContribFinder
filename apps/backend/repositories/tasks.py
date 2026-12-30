@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 @shared_task(name="repositories.mark_stale_repositories")
 def mark_stale_repositories() -> int:
-    """Move pooled RECOMMENDABLE/INDEXED repositories with stale data types to STALE."""
+    """Move pooled or saved RECOMMENDABLE/INDEXED repositories with stale data types to STALE."""
     marked = backlog.mark_stale(timezone.now())
     logger.info("Marked %s repositories stale", marked)
     return marked

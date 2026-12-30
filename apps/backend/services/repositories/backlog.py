@@ -7,8 +7,9 @@ still claim and finish, retries included: ``job_guard.lost_before``, the window 
 requeue uses too. A completed or failed analysis clears the stamp; recovering an
 abandoned claim never waits for it.
 
-Repositories that only idle or deactivated users have in their pool are marked STALE but not
-queued: once such a user signs in, the next run picks them, oldest first.
+A repository that a user saved is kept fresh like one in a pool. Repositories that only idle or
+deactivated users keep, or that were only dismissed, are marked STALE but not queued: once such a
+user signs in or restores one, the next run picks it, oldest first.
 
 A repository that gave up its name is queued when the name is released
 (``queue_released``), not an hour later by ``mark_stale`` and ``queue_batch``.
@@ -25,7 +26,9 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Q, QuerySet
 
+from feedback.models import SavedRepository
 from repositories.models import Lifecycle, Repository, RepositoryCandidate
+from repositories.queries import dismissed_by
 from services.github.oauth import has_app_credentials
 from services.github.retry import AUTH_INVALID
 from services.job_guard import lost_before
@@ -39,18 +42,29 @@ logger = logging.getLogger(__name__)
 Kind = Literal["all", "readme", "issues"]
 
 
-def pooled() -> QuerySet[Repository]:
-    """Repositories in at least one developer's candidate pool (``Exists``, not a join with
-    DISTINCT, so the rows can be locked)."""
+def pooled_or_saved() -> QuerySet[Repository]:
+    """Repositories in at least one developer's candidate pool or saved by a user (``Exists``, not
+    a join with DISTINCT, so the rows can be locked)."""
     return Repository.objects.filter(
         Exists(RepositoryCandidate.objects.filter(repository=OuterRef("pk")))
+        | Exists(SavedRepository.objects.filter(repository=OuterRef("pk")))
     )
 
 
+def _kept_by_active_user(now: datetime) -> Q:
+    """In the pool of a user who can open the app and has not dismissed it, or saved by one."""
+    active = users_with_session(now)
+    pool = RepositoryCandidate.objects.filter(
+        repository=OuterRef("pk"), developer__user__in=active
+    ).exclude(dismissed_by(OuterRef("developer__user")))
+    saved = SavedRepository.objects.filter(repository=OuterRef("pk"), user__in=active)
+    return Q(Exists(pool)) | Q(Exists(saved))
+
+
 def mark_stale(now: datetime) -> int:
-    """Move pooled RECOMMENDABLE/INDEXED repositories with stale data types to STALE."""
+    """Move pooled or saved RECOMMENDABLE/INDEXED repositories with stale data types to STALE."""
     candidates = (
-        pooled()
+        pooled_or_saved()
         .filter(lifecycle__in=[Lifecycle.RECOMMENDABLE, Lifecycle.INDEXED])
         .only("pk", "lifecycle", "full_name", *PART_FIELDS.values())  # what stale_parts reads
     )
@@ -71,9 +85,10 @@ def mark_stale(now: datetime) -> int:
 
 
 def queue_batch(now: datetime) -> list[tuple[int, Kind]]:
-    """Pick and stamp the next batch of pooled repositories that are stale, still unanalyzed
-    after the grace period, failed and due for a retry, or left mid-analysis by a dead worker.
-    Only an abandoned analysis is picked for a developer who cannot open the app: it repairs state.
+    """Pick and stamp the next batch of pooled or saved repositories that are stale, still
+    unanalyzed after the grace period, failed and due for a retry, or left mid-analysis by a dead
+    worker. Only an abandoned analysis is picked for a user who cannot open the app or dismissed
+    the repository: it repairs state.
     Returns ``(repository id, kind)``: a refresh of only the README or only the issues when
     that is all that is stale, else of every stale part."""
     grace = now - timedelta(minutes=settings.REPO_DISCOVERED_GRACE_MINUTES)
@@ -84,13 +99,7 @@ def queue_batch(now: datetime) -> list[tuple[int, Kind]]:
     # A failed refresh waits its delay; FAILED retries and dead-worker claims don't.
     refresh &= ~_refresh_failed(now)
     waiting = refresh | Q(lifecycle=Lifecycle.FAILED, lifecycle_changed_at__lt=retry)
-    waiting &= Q(
-        Exists(
-            RepositoryCandidate.objects.filter(
-                repository=OuterRef("pk"), developer__user__in=users_with_session(now)
-            )
-        )
-    )
+    waiting &= _kept_by_active_user(now)
     batch = _pick(
         (waiting & _not_queued(now)) | abandoned_claims(now),
         now,
@@ -101,7 +110,7 @@ def queue_batch(now: datetime) -> list[tuple[int, Kind]]:
 
 
 def queue_released(pks: list[int], now: datetime, *, requeue: bool = False) -> list[int]:
-    """Queue the refresh of pooled repositories that just gave up their name
+    """Queue the refresh of pooled or saved repositories that just gave up their name
     (``lifecycle.release_name``), inside the caller's transaction: the stamp rolls back with
     it, and the tasks are sent only once it commits. Holders another analysis holds (it ends
     in ``NameChanged`` and calls this with ``requeue``: its own stamp no longer counts),
@@ -172,12 +181,12 @@ def _refresh_failed(now: datetime, *, codes: list[str] | None = None) -> Q:
 def _pick(
     condition: Q, now: datetime, *, order: tuple[Any, ...], limit: int | None
 ) -> list[tuple[int, list[str]]]:
-    """Lock, pick and stamp pooled repositories matching ``condition`` in one transaction,
+    """Lock, pick and stamp pooled or saved repositories matching ``condition`` in one transaction,
     skipping rows another run is picking: overlapping runs never queue the same repository
     twice."""
     with transaction.atomic():
         rows = (
-            pooled()
+            pooled_or_saved()
             .filter(condition)
             .order_by(*order)
             .select_for_update(skip_locked=True)

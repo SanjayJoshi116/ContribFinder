@@ -7,15 +7,15 @@ from django.db.models import Exists, OuterRef, Prefetch, Q, QuerySet
 from django_filters import rest_framework as filters
 from drf_spectacular.utils import extend_schema
 from rest_framework.generics import ListAPIView, RetrieveAPIView
-from rest_framework.pagination import PageNumberPagination
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.authentication import current_user
+from core.pagination import ListPagination
 from core.serializers import error_responses
 from feedback.models import SavedRepository
-from issues.models import ContributionType, Difficulty, RecommendedIssue
+from issues.models import KNOWN_CONTRIBUTION_TYPES, Difficulty, RecommendedIssue
 from jobs.models import SyncJob
 from repositories.models import ActivityLabel, RepositoryLanguage, RepositoryTopic
 from repositories.queries import contributed_by, latest_snapshot
@@ -29,12 +29,6 @@ from .serializers import (
     RecommendationSerializer,
     RecommendationStatusSerializer,
 )
-
-
-class RecommendationPagination(PageNumberPagination):
-    page_size = 20
-    page_size_query_param = "page_size"
-    max_page_size = 100
 
 
 # django-filter ships no type information.
@@ -58,7 +52,7 @@ class RecommendationFilter(filters.FilterSet):  # type: ignore[misc]
         help_text="At least one relevant issue of this estimated difficulty.",
     )
     contribution_type = filters.ChoiceFilter(
-        choices=[c for c in ContributionType.choices if c[0] != ContributionType.UNKNOWN],
+        choices=KNOWN_CONTRIBUTION_TYPES,
         method="filter_contribution_type",
         help_text="At least one relevant issue of this contribution type.",
     )
@@ -122,7 +116,7 @@ class RecommendationListView(ListAPIView[Recommendation]):
     """The user's recommendations, best first. No score or rank is exposed."""
 
     serializer_class = RecommendationSerializer
-    pagination_class = RecommendationPagination
+    pagination_class = ListPagination
     filterset_class = RecommendationFilter
 
     def get_queryset(self) -> QuerySet[Recommendation]:
@@ -131,6 +125,7 @@ class RecommendationListView(ListAPIView[Recommendation]):
         return (
             _user_recommendations(self.request)
             .select_related("repository")
+            .defer("repository__issue_pull_requests", "repository__issue_offers")  # not shown
             .prefetch_related("reasons", "repository__topics")
             .order_by("rank")
         )

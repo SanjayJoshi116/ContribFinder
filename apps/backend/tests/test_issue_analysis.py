@@ -53,6 +53,67 @@ def test_prefix_and_alias_forms(raw: str, expected: str) -> None:
     assert labels.category(raw) == expected
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "needs contributor",
+        "open for contributions",
+        "OSS contribution wanted",
+        "contributor needed",
+        "status: needs-contributor",
+    ],
+)
+def test_other_words_for_help_wanted(raw: str) -> None:
+    assert labels.normalize_labels([raw]) == ["help_wanted"]
+
+
+def test_waiting_for_a_contributor_is_not_help_wanted() -> None:
+    assert labels.normalize_labels(["waiting for contributor"]) == []
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        ["help wanted", "Status: In Progress"],
+        ["blocked-upstream"],
+        ["good first issue", "status: blocked"],
+        ["Epic"],
+        ["metaissue"],
+        ["won't fix"],
+        ["Needs Triaging ⏳"],
+        ["resolution: duplicate"],
+        ["status: needs-information"],
+        ["stale"],
+        ["C-tracking-issue"],
+        ["S-blocked", "good first issue"],
+        ["S-needs-triage"],
+        ["status-in-progress"],
+    ],
+)
+def test_labels_of_an_issue_not_ready_to_start(raw: list[str]) -> None:
+    assert not labels.ready(raw)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        [],
+        ["question"],
+        ["good first issue", "stale"],
+        ["needs contributor", "needs-decision"],
+        ["progress bar"],
+        ["area: blocks"],
+        ["unblocked"],
+        ["area/tracking", "good first issue"],
+        ["component: meta"],
+        ["A-tracking"],
+        ["c-api"],
+    ],
+)
+def test_labels_of_an_issue_ready_to_start(raw: list[str]) -> None:
+    assert labels.ready(raw)
+
+
 def test_unknown_label_has_no_category() -> None:
     assert labels.category("needs-triage") is None
     assert labels.normalize_labels(["needs-triage"]) == []
@@ -100,6 +161,14 @@ def test_approachability_labels_do_not_decide_type() -> None:
         ("App crashes on startup", "bug_fix", "crashes"),
         ("[Bug]: Avatar flashes during transition", "bug_fix", "bug"),
         ("Import fails with unicode paths", "bug_fix", "fails"),
+        # Feature words decide last, and only at the start.
+        ("[💡 Feature]: Allow to pass options to tsx", "feature", "feature"),
+        ("feat(cli): pipes", "feature", "feat"),
+        ("[FR] Improve first account creation", "feature", "fr"),
+        ("Feature request: backups", "feature", "feature request"),
+        ("Add --open to the CLI", "feature", "add"),
+        ("Add tests for the parser", "testing", "tests"),
+        ("[Feature] docs search", "documentation", "docs"),
         # The earliest keyword wins (D-11): a [Bug]: prefix beats a later "docs".
         ("[Bug]: docs build crashes", "bug_fix", "bug"),
         ("Add tests for error handling", "testing", "tests"),
@@ -113,7 +182,16 @@ def test_keyword_rules(title: str, expected: str, keyword: str) -> None:
 
 
 def test_keywords_match_whole_words_only() -> None:
-    assert classify.contribution_type([], "Add contest mode for decision making")[0] == "unknown"
+    # Neither "test" nor "ci"; "Add" at the start makes it a feature.
+    assert classify.contribution_type([], "Add contest mode for decision making")[0] == "feature"
+    assert classify.contribution_type([], "Contest mode for decision making")[0] == "unknown"
+
+
+@pytest.mark.parametrize(
+    "title", ["Login page does not support feature flags", "Feature flags lost", "Addon list"]
+)
+def test_feature_words_elsewhere_say_nothing(title: str) -> None:
+    assert classify.contribution_type([], title) == ("unknown", {})
 
 
 def test_no_evidence_is_unknown() -> None:
@@ -181,6 +259,18 @@ def test_advanced_without_labels() -> None:
 
 def test_documentation_votes_beginner() -> None:
     assert difficulty(body="Fix the typo.", ctype="documentation")[0] == "beginner"
+
+
+def test_short_text_with_one_technology_is_not_beginner() -> None:
+    level, evidence = difficulty(body="Timeout after 60 seconds.", techs=1, ctype="bug_fix")
+    assert level == "unknown"
+    assert evidence["votes"]["beginner"] == 2
+    assert votes_of(evidence)["technology_count"] == "beginner"  # still listed
+
+
+def test_short_documentation_task_is_beginner() -> None:
+    result = analyze(IssueInput("Fix typo in README", "In the first line.", (), 0), THRESHOLDS)
+    assert result.difficulty == "beginner"
 
 
 def test_labels_naming_two_levels_contradict() -> None:
@@ -284,6 +374,57 @@ def test_markup_is_not_a_technology() -> None:
 
 def test_body_urls_and_tags_ignored() -> None:
     assert detect("", [], "See https://github.com/django/django/issues/1 <react>") == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "### Node.js Version",
+        "- Python version: 3.12",
+        "- `python >=3.11,<3.15`",
+        "- OS: Linux (Python 3.11.18)",
+        "| Python | 3.14.x |",
+        "Node.js: v22",
+        "版本 Python 3.12",
+    ],
+)
+def test_version_lines_are_not_the_work(line: str) -> None:
+    assert detect("", [], f"The button does nothing.\n{line}") == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The benchmark suite no longer works on Python 3.14 because of a missing module",
+        "Python is not found by the installer",
+        "升级到 Python 3.14 之后基准测试不再工作",
+    ],
+)
+def test_sentences_about_a_version_count(line: str) -> None:
+    assert detect("", [], line) == [{"slug": "python", "source": "body"}]
+
+
+def test_numbered_steps_and_issue_numbers_are_not_versions() -> None:
+    steps = "Tasks:\n1. Migrate to Django\n2) Add PostgreSQL support\n- Redis, see #123"
+    assert [t["slug"] for t in detect("", [], steps)] == [
+        "django",
+        "postgresql",
+        "redis",
+    ]
+
+
+def test_program_with_a_whole_number() -> None:
+    assert detect("", [], "- Node.js 20\nPython: 3\n1. Python 3.12") == []
+    found = detect("", [], "Fails on Node.js 20")
+    assert [t["slug"] for t in found] == ["nodejs"]
+
+
+def test_version_in_the_title_counts() -> None:
+    assert detect("Python 3.15", [], "") == [{"slug": "python", "source": "title"}]
+
+
+def test_technology_in_a_code_block_does_not_count() -> None:
+    assert detect("", [], "It fails:\n```\nimport numpy\nNumPy error\n```\nAny idea?") == []
 
 
 # --- whole analysis -----------------------------------------------------------------------

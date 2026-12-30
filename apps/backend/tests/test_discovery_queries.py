@@ -10,6 +10,7 @@ from services.discovery.queries import (
     SkillSignal,
     allocate,
     band_label,
+    lower_ceiling,
     plan_queries,
 )
 
@@ -39,7 +40,7 @@ def data(skills=(), interests=(), topics=()) -> DiscoveryInput:
 
 
 def cores(plan) -> list[tuple[str, str]]:
-    return [(q.source, q.q.removesuffix(f" {QUALIFIERS}")) for q in plan]
+    return [(q.source, q.core) for q in plan]
 
 
 def test_python_django_developer_tooling_example() -> None:
@@ -52,7 +53,11 @@ def test_python_django_developer_tooling_example() -> None:
         ("interest_search", "topic:developer-tools language:Python"),
         ("interest_search", "topic:developer-tools"),
     ]
-    assert all(q.q.endswith(QUALIFIERS) for q in plan)
+    lowered = QUALIFIERS.replace("stars:>=20", "stars:20..200")
+    assert [q.q for q in plan] == [
+        f"{q.core} {lowered if place % 2 else QUALIFIERS}" for place, q in enumerate(plan)
+    ]
+    assert [q.lowered for q in plan] == [False, True, False, True]
 
 
 def test_readme_only_skill_gives_no_query() -> None:
@@ -233,6 +238,33 @@ def test_every_query_in_every_band() -> None:
     assert [q.band for q in plan] == ["20..999", "1000+", "20..999", "1000+"]
 
 
+def test_every_second_query_has_a_lower_ceiling_in_every_band() -> None:
+    closed = replace(BANDED, bands=((20, 999), (1000, 9999)))
+    skills = [skill("python", 0.9), skill("typescript", 0.8)]
+    plan = plan_queries(data(skills), closed)
+    assert [(q.core, q.q.split("stars:")[1].split()[0], q.lowered) for q in plan] == [
+        ("language:Python", "20..999", False),
+        ("language:Python", "1000..9999", False),
+        ("language:TypeScript", "20..271", True),
+        ("language:TypeScript", "1000..4641", True),
+    ]
+    assert [q.band for q in plan] == ["20..999", "1000..9999"] * 2  # the whole band's label
+
+
+@pytest.mark.parametrize(
+    ("band", "expected"),
+    [
+        ((1000, None), (1000, 10_000)),
+        ((0, 999), (0, 99)),
+        ((0, None), (0, None)),
+        ((20, 21), (20, 21)),  # nothing left below: the full band
+        ((20, 20), (20, 20)),
+    ],
+)
+def test_lower_ceiling(band, expected) -> None:
+    assert lower_ceiling(band) == expected
+
+
 def test_one_band_plans_have_no_band_label() -> None:
     plan = plan_queries(data([skill("python", 0.9)]), CFG)
     assert [q.band for q in plan] == [""]
@@ -243,8 +275,9 @@ def test_stored_plan_round_trips_and_older_plans_load() -> None:
 
     plan = plan_queries(data([skill("python", 0.9)]), BANDED)
     assert [PlannedQuery(**q.as_json()) for q in plan] == plan
-    older = {k: v for k, v in plan[0].as_json().items() if k != "band"}  # stored before 0.12.25
-    assert PlannedQuery(**older).band == ""
+    older = {k: v for k, v in plan[0].as_json().items() if k not in ("band", "lowered")}
+    assert PlannedQuery(**older).band == ""  # stored before these were recorded
+    assert PlannedQuery(**older).lowered is False
 
 
 def test_budget_counts_requests() -> None:

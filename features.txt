@@ -1,5 +1,5 @@
 ContribFinder - Feature list
-Version: 0.12.85 (2026-12-29)
+Version: 0.12.87 (2026-12-30)
 Legend: [x] shipped   [~] partial / carried over   [ ] planned
 FR IDs refer to "Software Requirements Specification - 2.txt" section 83.
 Phase details: CLAUDE.md section 7. Release notes: CHANGELOG.md. Unplanned ideas: ideas.md.
@@ -437,6 +437,59 @@ Browser tests
   [x] Review follow-ups Y-1..Y-5, Y-8: no "session ended" after your own sign-out, status
       never waits on its refresh, malformed hash and odd ids handled, failed dismiss keeps
       its page, browser tests ignore the local .env except DATABASE_URL
+
+============================================================================
+SHIPPED - v0.12.87 - Issues that fit you, in one list
+============================================================================
+
+Choice of issues (OpenSpec match-issues-by-content, evidence-for-beginner-issues,
+issues-not-ready-to-start; ideas.md module issues)
+  [x] Technologies in code blocks and version lines do not count
+  [x] Labeled issues without a technology matched by the project's main language
+  [x] "Beginner" only with a label or documentation work
+  [x] Issues their project marks as not ready are left out; more words for "help wanted"
+  [x] issue_sheet: blind sheet comparing two choices of issues
+  [~] Blind judging of the three rules by the owner (Bug_Backlog.md K-9)
+
+Issue list and facts (OpenSpec issue-list, issue-kind-and-opener, offers-on-issues)
+  [x] Page "Issues" with filters by type, label and technology; GET /api/v1/issues
+  [x] Contributing guide and setup facts on the issue page; "5 of 14 matching issues"
+  [x] Feature type from titles; "Opened by the project"
+  [x] "Somebody offered to work on this" with the date; no comment or author stored
+  [~] Author associations and comments in check_github_api, not yet run against GitHub
+
+Security
+  [x] Private repositories refused in the GitHub client; failed analyses logged by id
+  [x] A GitHub answer that does not say whether a repository is private is an error
+  [x] Pull request texts and authors never enter the GitHub request cache
+
+Review fixes (Bug_Backlog.md batches 90 and 91)
+  [x] GitHub search says when GitHub answered only in part
+  [x] Checking a project never repeats a reason that is no longer true
+  [x] Main language and technology filter without HTML and CSS
+  [x] "C-tracking-issue", "S-blocked" and similar labels count as not ready
+  [x] issue_sheet never overwrites a key
+
+============================================================================
+SHIPPED - v0.12.86 - More facts about each project, discovery that looks further
+============================================================================
+
+Project facts (OpenSpec contribution-file-facts, issues-with-open-pull-requests, newcomer-merges,
+issue-language-note; ideas.md module repositories)
+  [x] Issue templates found in .github/ISSUE_TEMPLATE; contributing guide linked
+  [~] Guide address in check_github_api, not yet run against GitHub (contribution-file-facts 1.5)
+  [x] Issues an open pull request already mentions, with the date of its last change
+  [x] Occasional contributors with a merged pull request in 90 days
+  [x] Note when many issues are in another language or script
+
+Search and refresh (OpenSpec search-one-project, refresh-what-users-keep)
+  [x] Check one project by owner/name or address: match with reasons, or why not
+  [x] Saved projects refreshed outside the pool; hidden ones take no place and no analysis
+
+Discovery (OpenSpec spread-star-ranges, stored-projects-as-candidates)
+  [x] Every second query with a lower star ceiling; both kinds in discovery_report
+  [x] Up to 10 already analyzed projects per run as candidates (DISCOVERY_STORED_MATCHES)
+  [~] Blind judging of both by the owner (Bug_Backlog.md K-8)
 
 ============================================================================
 SHIPPED - v0.12.85 - A profile you can correct, evidence from what you changed

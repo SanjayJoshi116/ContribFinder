@@ -85,6 +85,7 @@ class YieldReport:
     strategies: tuple[YieldRow, ...]
     bands: tuple[YieldRow, ...]
     strategy_bands: tuple[YieldRow, ...]
+    ceilings: tuple[YieldRow, ...]  # full star bands, and those asked with a lower ceiling
     since_days: int | None = None
 
     def as_dict(self) -> dict[str, Any]:
@@ -97,6 +98,7 @@ class YieldReport:
             "strategies": [row.as_dict() for row in self.strategies],
             "bands": [row.as_dict() for row in self.bands],
             "strategy_bands": [row.as_dict() for row in self.strategy_bands],
+            "ceilings": [row.as_dict() for row in self.ceilings],
         }
 
 
@@ -151,6 +153,7 @@ def build(runs: Iterable[Run], *, since_days: int | None = None) -> YieldReport:
     by_strategy: dict[str, _Tally] = {}
     by_band: dict[str, _Tally] = {}
     by_both: dict[tuple[str, str], _Tally] = {}
+    by_ceiling: dict[str, _Tally] = {}
     count = without_search = without = 0
     for run in runs:
         count += 1
@@ -168,6 +171,7 @@ def build(runs: Iterable[Run], *, since_days: int | None = None) -> YieldReport:
                 by_strategy.setdefault(source, _Tally()),
                 by_band.setdefault(band, _Tally()),
                 by_both.setdefault((source, band), _Tally()),
+                by_ceiling.setdefault("lowered" if found.get("lowered") else "full", _Tally()),
             ):
                 tally.add(found)
     return YieldReport(
@@ -181,5 +185,6 @@ def build(runs: Iterable[Run], *, since_days: int | None = None) -> YieldReport:
             _row(f"{s} {b}", by_both[(s, b)])
             for s, b in sorted(by_both, key=lambda k: (_strategy_key(k[0]), _band_key(k[1])))
         ),
+        ceilings=tuple(_row(name, by_ceiling[name]) for name in sorted(by_ceiling)),
         since_days=since_days,
     )

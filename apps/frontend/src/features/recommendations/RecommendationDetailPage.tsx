@@ -16,11 +16,17 @@ import {
 
 import { useRecommendation } from './api'
 import { RelevantIssues } from './RelevantIssues'
-import { ACTIVITY_TEXT, SETUP_LABELS, SIZE_TEXT, shareText } from './messages'
+import {
+  ACTIVITY_TEXT,
+  SIZE_TEXT,
+  UNAVAILABLE,
+  issueLanguageText,
+  occasionalContributorsText,
+  shareText,
+} from './messages'
 import { listPath } from './navigation'
+import { ContributingGuideLink, SetupFacts } from './ProjectFacts'
 import { MatchBadge, NewBadge, PastContribution, TechnologyChips } from './RecommendationCard'
-
-const UNAVAILABLE = 'Not available'
 
 const OPENNESS_LABELS: [keyof RecommendationDetail['openness'], string][] = [
   ['contributing', 'Contributing guide'],
@@ -34,12 +40,6 @@ const OPENNESS_LABELS: [keyof RecommendationDetail['openness'], string][] = [
 function yesNo(value: boolean | null | undefined): string {
   if (value === null || value === undefined) return UNAVAILABLE
   return value ? 'Yes' : 'No'
-}
-
-/** Setup facts: detection only looks at the root, so absence reads "Not found", never "No". */
-function foundOrNot(value: boolean | null | undefined): string {
-  if (value === null || value === undefined) return UNAVAILABLE
-  return value ? 'Found' : 'Not found'
 }
 
 function count(value: number | null | undefined, unit: string): string {
@@ -65,6 +65,13 @@ function ActivityFacts({ signals }: { signals: RecommendationDetail['activity_si
       <Fact
         term="Merged pull requests in 90 days"
         value={count(signals.prs_merged_90d, 'pull request')}
+      />
+      <Fact
+        term="Occasional contributors with a merged pull request in 90 days"
+        value={occasionalContributorsText(
+          signals.occasional_mergers_90d,
+          signals.prs_sample_capped,
+        )}
       />
       <Fact term="Contributors" value={count(signals.contributors, 'contributor')} />
       <Fact
@@ -206,7 +213,8 @@ function RecommendationView({
           {rec.activity_label ? ACTIVITY_TEXT[rec.activity_label] : 'Activity unknown'} ·{' '}
           {SIZE_TEXT[rec.size]}
         </p>
-        <RelevantIssues issues={rec.issues} />
+        {rec.issue_language && <p className="text-sm">{issueLanguageText(rec.issue_language)}</p>}
+        <RelevantIssues issues={rec.issues} matching={rec.matching_issue_count} />
       </section>
 
       <section className="space-y-4 rounded-md border p-4" aria-labelledby="github-heading">
@@ -244,21 +252,19 @@ function RecommendationView({
           <h3 className="text-sm font-medium">Contribution guidelines</h3>
           <dl>
             {OPENNESS_LABELS.map(([key, label]) => (
-              <Fact key={key} term={label} value={yesNo(rec.openness[key])} />
+              <Fact
+                key={key}
+                term={label}
+                value={yesNo(rec.openness[key])}
+                note={
+                  key === 'contributing' &&
+                  rec.contributing_url && <ContributingGuideLink url={rec.contributing_url} />
+                }
+              />
             ))}
           </dl>
         </div>
-        <div className="space-y-2">
-          <h3 className="text-sm font-medium">Setup</h3>
-          <dl>
-            {(Object.keys(SETUP_LABELS) as (keyof typeof SETUP_LABELS)[]).map((key) => (
-              <Fact key={key} term={SETUP_LABELS[key]} value={foundOrNot(rec.setup[key])} />
-            ))}
-          </dl>
-          <p className="text-muted-foreground text-xs">
-            Looked for at the repository root only: tests kept next to the code are not seen.
-          </p>
-        </div>
+        <SetupFacts setup={rec.setup} />
         <div className="space-y-2">
           <h3 className="text-sm font-medium">README</h3>
           {rec.readme_excerpt ? (

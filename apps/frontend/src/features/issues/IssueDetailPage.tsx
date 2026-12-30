@@ -1,4 +1,4 @@
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 
 import type { IssueDetail } from '@/api/types'
 import { ExternalLink } from '@/components/ExternalLink'
@@ -6,7 +6,10 @@ import { Fact } from '@/components/Fact'
 import { DetailLoaded } from '@/components/Loaded'
 import { recordFeedback } from '@/features/feedback/api'
 import { CONTRIBUTION_TYPE_TEXT, difficultyText } from '@/features/recommendations/messages'
+import { issueListPath } from '@/features/recommendations/navigation'
+import { ContributingGuideLink, SetupFacts } from '@/features/recommendations/ProjectFacts'
 import { MatchBadge } from '@/features/recommendations/RecommendationCard'
+import { IssueNotes } from '@/features/recommendations/RelevantIssues'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -31,16 +34,15 @@ export function IssueDetailPage({ id }: { id: number }) {
 }
 
 function IssueView({ issue }: { issue: IssueDetail }) {
-  const { github, analysis, id: issueId } = issue
+  const { github, project, analysis, id: issueId } = issue
   const { recommendation } = analysis
   const basis = difficultyBasis(analysis)
+  const projectPath = `/app/recommendations/${recommendation.id}`
+  const list = issueListPath(useLocation().state)
   return (
     <>
-      <Link
-        to={`/app/recommendations/${recommendation.id}`}
-        className="text-muted-foreground text-sm hover:underline"
-      >
-        ← Back to {recommendation.repository_full_name}
+      <Link to={list ?? projectPath} className="text-muted-foreground text-sm hover:underline">
+        ← Back to {list ? 'issues' : recommendation.repository_full_name}
       </Link>
 
       <header className="space-y-2">
@@ -57,7 +59,14 @@ function IssueView({ issue }: { issue: IssueDetail }) {
           >
             Open on GitHub
           </ExternalLink>
+          {list && (
+            <Link to={projectPath} className="underline-offset-2 hover:underline">
+              About this project
+            </Link>
+          )}
+          {project.contributing_url && <ContributingGuideLink url={project.contributing_url} />}
         </div>
+        <IssueNotes issue={github} className="text-sm" />
       </header>
 
       <section className="space-y-4 rounded-md border p-4" aria-labelledby="analysis-heading">
@@ -134,6 +143,7 @@ function IssueView({ issue }: { issue: IssueDetail }) {
           {github.created_at && <Fact term="Opened" value={formatDate(github.created_at)} />}
           {github.updated_at && <Fact term="Last updated" value={formatDate(github.updated_at)} />}
         </dl>
+        <SetupFacts setup={project.setup} />
         <div className="space-y-2">
           <h3 className="text-sm font-medium">Description</h3>
           {github.body ? (

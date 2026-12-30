@@ -13,7 +13,7 @@ from services.github import api_check
 from services.github import client as client_module
 from services.github.client import GitHubClient
 
-from .repo_fixtures import issue_payload, repo_payload
+from .repo_fixtures import comment_payload, issue_payload, repo_payload
 
 API = "https://api.github.com"
 FLASK = f"{API}/repos/{api_check.FLASK}"
@@ -21,8 +21,9 @@ TOKEN = "ghs_check_secret"
 NOW = "2026-12-01T10:00:00Z"
 
 REPO = repo_payload("pallets/flask", 1, created_at=NOW, updated_at=NOW)
-ISSUE = issue_payload(1)
+ISSUE = issue_payload(1, comments=2)
 FILES = ("contributing", "code_of_conduct_file", "pull_request_template")
+GUIDE = "https://github.com/pallets/flask/blob/main/CONTRIBUTING.md"
 PULL = {"number": 5, "repository_url": f"{API}/repos/o/r", "pull_request": {"merged_at": NOW}}
 
 
@@ -30,7 +31,7 @@ PULL = {"number": 5, "repository_url": f"{API}/repos/o/r", "pull_request": {"mer
 def answers(respx_mock: respx.MockRouter, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """Every request of the check, answered in full; tests change one of them."""
     monkeypatch.setenv("GITHUB_TOKEN", TOKEN)
-    community = {name: {"url": "x"} for name in FILES}
+    community = {name: {"url": "x", "html_url": GUIDE} for name in FILES}
     bodies = {
         f"{API}/versions": ["2026-03-10", "2022-11-28"],
         FLASK: REPO,
@@ -48,6 +49,7 @@ def answers(respx_mock: respx.MockRouter, monkeypatch: pytest.MonkeyPatch) -> di
         f"{FLASK}/releases/latest": {"published_at": NOW},
         f"{FLASK}/labels": [{"name": "bug"}],
         f"{API}/repos/{api_check.HELLO}/issues": [ISSUE],
+        f"{API}/repos/{api_check.HELLO}/issues/comments": [comment_payload(1, "Hi")],
         f"{API}/users/pallets/repos": [REPO],
         f"{API}/search/repositories": {"items": [REPO]},
         f"{API}/search/issues": {"items": [PULL]},
@@ -95,6 +97,13 @@ def test_missing_pull_request_details_are_named(answers: dict[str, Any]) -> None
     code, message = failure()
     assert code == 1
     assert "no pull request numbers" in message and "no changed files" in message
+
+
+def test_missing_author_association_is_named(answers: dict[str, Any]) -> None:
+    issue = {k: v for k, v in ISSUE.items() if k != "author_association"}
+    answers[f"{API}/repos/{api_check.HELLO}/issues"].respond(200, json=[issue])
+    code, message = failure()
+    assert code == 1 and "no issue author associations" in message
 
 
 def test_a_removed_address_is_a_difference(answers: dict[str, Any]) -> None:

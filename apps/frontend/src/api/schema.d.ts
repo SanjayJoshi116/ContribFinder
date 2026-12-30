@@ -218,6 +218,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/issues': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** @description The relevant issues of all the user's recommendations, best first. No score is exposed. */
+    get: operations['issues_list']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/issues/{id}': {
     parameters: {
       query?: never
@@ -683,6 +700,8 @@ export interface components {
       readonly days_since_push: number | null
       readonly commits_90d: number | null
       readonly prs_merged_90d: number | null
+      readonly prs_sample_capped: boolean
+      readonly occasional_mergers_90d: number | null
       readonly contributors: number | null
       /** Format: date-time */
       readonly latest_release_at: string | null
@@ -714,6 +733,7 @@ export interface components {
      *     * `interest_search` - Interest Search
      *     * `similar_repo` - Similar Repo
      *     * `previously_interacted` - Previously Interacted
+     *     * `stored_match` - Stored Match
      * @enum {string}
      */
     CandidateDiscoverySourceEnum:
@@ -723,6 +743,7 @@ export interface components {
       | 'interest_search'
       | 'similar_repo'
       | 'previously_interacted'
+      | 'stored_match'
     CandidateRepository: {
       readonly full_name: string
       owner: string
@@ -1038,10 +1059,23 @@ export interface components {
     IssueDetail: {
       id: number
       github: components['schemas']['IssueGitHub']
+      project: components['schemas']['IssueProject']
       analysis: components['schemas']['IssueAnalysis']
     }
     /** @description As GitHub sent it. ``body`` is plain text: render it escaped, never as HTML. */
     IssueGitHub: {
+      /**
+       * Format: date-time
+       * @description Last change of an open pull request that says it closes the issue; null when none was seen among the recently updated ones.
+       */
+      readonly open_pull_request_updated_at: string | null
+      /**
+       * Format: date-time
+       * @description Newest offer by somebody outside the project to work on the issue; null when none was seen.
+       */
+      readonly offered_at: string | null
+      /** @description Opened by an owner, member or collaborator. False when GitHub shows none. */
+      readonly opened_by_project: boolean
       repository_full_name: string
       number: number
       title: string
@@ -1056,6 +1090,71 @@ export interface components {
       /** Format: uri */
       url: string
     }
+    /**
+     * @description * `chinese` - Chinese
+     *     * `japanese` - Japanese
+     *     * `korean` - Korean
+     *     * `cyrillic` - Cyrillic
+     *     * `arabic` - Arabic
+     *     * `hebrew` - Hebrew
+     *     * `greek` - Greek
+     *     * `devanagari` - Devanagari
+     *     * `thai` - Thai
+     * @enum {string}
+     */
+    IssueLanguageEnum:
+      | 'chinese'
+      | 'japanese'
+      | 'korean'
+      | 'cyrillic'
+      | 'arabic'
+      | 'hebrew'
+      | 'greek'
+      | 'devanagari'
+      | 'thai'
+    /** @description A relevant issue as on the project page, with the recommendation it belongs to. */
+    IssueListItem: {
+      readonly id: number
+      readonly number: number
+      readonly title: string
+      /** Format: uri */
+      readonly url: string
+      /** @description Canonical label categories (ContribFinder analysis). */
+      readonly labels: string[]
+      readonly contribution_type: components['schemas']['ContributionTypeEnum']
+      /**
+       * @description Estimated; unknown when the evidence is not enough.
+       *
+       *     * `beginner` - Beginner
+       *     * `intermediate` - Intermediate
+       *     * `advanced` - Advanced
+       *     * `unknown` - Unknown
+       */
+      readonly difficulty: components['schemas']['DifficultyEnum']
+      /**
+       * Format: date-time
+       * @description Last change of an open pull request that says it closes the issue; null when none was seen among the recently updated ones.
+       */
+      readonly open_pull_request_updated_at: string | null
+      /**
+       * Format: date-time
+       * @description Newest offer by somebody outside the project to work on the issue; null when none was seen.
+       */
+      readonly offered_at: string | null
+      /** @description Opened by an owner, member or collaborator. False when GitHub shows none. */
+      readonly opened_by_project: boolean
+      readonly reasons: components['schemas']['IssueReason'][]
+      readonly recommendation: components['schemas']['IssueRecommendation']
+    }
+    /** @description What helps to start in the project, for a reader who has not seen its page. */
+    IssueProject: {
+      /**
+       * Format: uri
+       * @description The contributing guide on GitHub; empty when its address is not known.
+       */
+      contributing_url: string
+      setup: components['schemas']['Setup']
+    }
     IssueReason: {
       type: components['schemas']['IssueReasonTypeEnum']
       text: string
@@ -1065,11 +1164,12 @@ export interface components {
     }
     /**
      * @description * `technology` - technology
+     *     * `language` - language
      *     * `difficulty` - difficulty
      *     * `approachability` - approachability
      * @enum {string}
      */
-    IssueReasonTypeEnum: 'technology' | 'difficulty' | 'approachability'
+    IssueReasonTypeEnum: 'technology' | 'language' | 'difficulty' | 'approachability'
     IssueRecommendation: {
       id: number
       repository_full_name: string
@@ -1117,6 +1217,11 @@ export interface components {
       left_out_count: number
       /** @description Repositories found that could not be analyzed, so their match is unknown. */
       unchecked_count: number
+      /** @description GitHub answered the search only in part, so projects may be missing. */
+      incomplete: boolean
+      /** @description Of a completed search for one project; null for a keyword. */
+      readonly outcome:
+        (components['schemas']['OutcomeEnum'] | components['schemas']['NullEnum']) | null
       /** @description Best first. */
       results: components['schemas']['KeywordSearchResult'][]
     }
@@ -1138,6 +1243,7 @@ export interface components {
       readonly relevant_issue_count: number
     }
     KeywordSearchStartRequest: {
+      /** @description A keyword, or one project as owner/name or as its GitHub address. */
       keyword: string
     }
     LanguageShare: {
@@ -1202,6 +1308,19 @@ export interface components {
       good_first_issue: boolean | null
       help_wanted: boolean | null
     }
+    /** @enum {string} */
+    OutcomeEnum:
+      | 'match'
+      | 'no_match'
+      | 'not_found'
+      | 'own_repository'
+      | 'archived'
+      | 'fork'
+      | 'inactive'
+      | 'no_license'
+      | 'not_code'
+      | 'dismissed'
+      | 'unchecked'
     PaginatedContributionList: {
       /** @example 123 */
       count: number
@@ -1261,6 +1380,21 @@ export interface components {
        */
       previous?: string | null
       results: components['schemas']['DismissedRepository'][]
+    }
+    PaginatedIssueListItemList: {
+      /** @example 123 */
+      count: number
+      /**
+       * Format: uri
+       * @example http://api.example.org/accounts/?page=4
+       */
+      next?: string | null
+      /**
+       * Format: uri
+       * @example http://api.example.org/accounts/?page=2
+       */
+      previous?: string | null
+      results: components['schemas']['IssueListItem'][]
     }
     PaginatedRecommendationList: {
       /** @example 123 */
@@ -1398,6 +1532,21 @@ export interface components {
       /** @description A merged pull request or push of the user there is stored. */
       readonly contributed: boolean
       readonly relevant_issue_count: number
+      /**
+       * @description Language or script of many issue titles; empty when none stands out.
+       *
+       *     * `chinese` - Chinese
+       *     * `japanese` - Japanese
+       *     * `korean` - Korean
+       *     * `cyrillic` - Cyrillic
+       *     * `arabic` - Arabic
+       *     * `hebrew` - Hebrew
+       *     * `greek` - Greek
+       *     * `devanagari` - Devanagari
+       *     * `thai` - Thai
+       */
+      readonly issue_language:
+        components['schemas']['IssueLanguageEnum'] | components['schemas']['BlankEnum']
       /** Format: date-time */
       readonly generated_at: string
     }
@@ -1428,11 +1577,33 @@ export interface components {
       /** @description A merged pull request or push of the user there is stored. */
       readonly contributed: boolean
       readonly relevant_issue_count: number
+      /**
+       * @description Language or script of many issue titles; empty when none stands out.
+       *
+       *     * `chinese` - Chinese
+       *     * `japanese` - Japanese
+       *     * `korean` - Korean
+       *     * `cyrillic` - Cyrillic
+       *     * `arabic` - Arabic
+       *     * `hebrew` - Hebrew
+       *     * `greek` - Greek
+       *     * `devanagari` - Devanagari
+       *     * `thai` - Thai
+       */
+      readonly issue_language:
+        components['schemas']['IssueLanguageEnum'] | components['schemas']['BlankEnum']
       /** Format: date-time */
       readonly generated_at: string
       readonly languages: components['schemas']['LanguageShare'][]
       readonly readme_excerpt: string
+      /**
+       * Format: uri
+       * @description The contributing guide on GitHub; empty when its address is not known.
+       */
+      readonly contributing_url: string
       readonly activity_signals: components['schemas']['ActivitySignals'] | null
+      /** @description Issues that fit before the best were kept; 0 when not recorded yet. */
+      readonly matching_issue_count: number
       /** @description Best first. */
       readonly issues: components['schemas']['RelevantIssue'][]
     }
@@ -1462,6 +1633,18 @@ export interface components {
        *     * `unknown` - Unknown
        */
       readonly difficulty: components['schemas']['DifficultyEnum']
+      /**
+       * Format: date-time
+       * @description Last change of an open pull request that says it closes the issue; null when none was seen among the recently updated ones.
+       */
+      readonly open_pull_request_updated_at: string | null
+      /**
+       * Format: date-time
+       * @description Newest offer by somebody outside the project to work on the issue; null when none was seen.
+       */
+      readonly offered_at: string | null
+      /** @description Opened by an owner, member or collaborator. False when GitHub shows none. */
+      readonly opened_by_project: boolean
       readonly reasons: components['schemas']['IssueReason'][]
     }
     Repository: {
@@ -1941,6 +2124,7 @@ export interface operations {
          *     * `interest_search` - Interest Search
          *     * `similar_repo` - Similar Repo
          *     * `previously_interacted` - Previously Interacted
+         *     * `stored_match` - Stored Match
          */
         source?:
           | 'interest_search'
@@ -1948,6 +2132,7 @@ export interface operations {
           | 'previously_interacted'
           | 'similar_repo'
           | 'skill_search'
+          | 'stored_match'
           | 'topic_search'
       }
       header?: never
@@ -2102,6 +2287,411 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['Health']
+        }
+      }
+    }
+  }
+  issues_list: {
+    parameters: {
+      query?: {
+        /**
+         * @description * `code` - Code
+         *     * `documentation` - Documentation
+         *     * `testing` - Testing
+         *     * `bug_fix` - Bug Fix
+         *     * `feature` - Feature
+         *     * `devops` - Devops
+         *     * `design` - Design
+         */
+        contribution_type?:
+          'bug_fix' | 'code' | 'design' | 'devops' | 'documentation' | 'feature' | 'testing'
+        /**
+         * @description Canonical label the issue carries.
+         *
+         *     * `good_first_issue` - good_first_issue
+         *     * `help_wanted` - help_wanted
+         */
+        label?: 'good_first_issue' | 'help_wanted'
+        /** @description A page number within the paginated result set. */
+        page?: number
+        /** @description Number of results to return per page. */
+        page_size?: number
+        /**
+         * @description Catalog skill slug the issue mentions, e.g. django.
+         *
+         *     * `actix` - actix
+         *     * `aiohttp` - aiohttp
+         *     * `airflow` - airflow
+         *     * `angular` - angular
+         *     * `ansible` - ansible
+         *     * `assembly` - assembly
+         *     * `astro` - astro
+         *     * `aws` - aws
+         *     * `axum` - axum
+         *     * `azure` - azure
+         *     * `bigquery` - bigquery
+         *     * `bootstrap` - bootstrap
+         *     * `bun` - bun
+         *     * `c` - c
+         *     * `cassandra` - cassandra
+         *     * `celery` - celery
+         *     * `clickhouse` - clickhouse
+         *     * `clojure` - clojure
+         *     * `cloudflare` - cloudflare
+         *     * `cpp` - cpp
+         *     * `crystal` - crystal
+         *     * `csharp` - csharp
+         *     * `cuda` - cuda
+         *     * `cypress` - cypress
+         *     * `d3` - d3
+         *     * `dart` - dart
+         *     * `dbt` - dbt
+         *     * `deno` - deno
+         *     * `digitalocean` - digitalocean
+         *     * `django` - django
+         *     * `django-rest-framework` - django-rest-framework
+         *     * `docker` - docker
+         *     * `dotnet` - dotnet
+         *     * `dynamodb` - dynamodb
+         *     * `elasticsearch` - elasticsearch
+         *     * `electron` - electron
+         *     * `elixir` - elixir
+         *     * `elm` - elm
+         *     * `erlang` - erlang
+         *     * `eslint` - eslint
+         *     * `express` - express
+         *     * `fastapi` - fastapi
+         *     * `figma` - figma
+         *     * `firebase` - firebase
+         *     * `flask` - flask
+         *     * `flutter` - flutter
+         *     * `fortran` - fortran
+         *     * `fsharp` - fsharp
+         *     * `gcp` - gcp
+         *     * `gdscript` - gdscript
+         *     * `gin` - gin
+         *     * `git` - git
+         *     * `github-actions` - github-actions
+         *     * `gitlab-ci` - gitlab-ci
+         *     * `go` - go
+         *     * `godot` - godot
+         *     * `grafana` - grafana
+         *     * `graphql` - graphql
+         *     * `groovy` - groovy
+         *     * `grpc` - grpc
+         *     * `haskell` - haskell
+         *     * `helm` - helm
+         *     * `heroku` - heroku
+         *     * `hibernate` - hibernate
+         *     * `httpx` - httpx
+         *     * `hugging-face` - hugging-face
+         *     * `java` - java
+         *     * `javascript` - javascript
+         *     * `jenkins` - jenkins
+         *     * `jest` - jest
+         *     * `jquery` - jquery
+         *     * `julia` - julia
+         *     * `junit` - junit
+         *     * `jupyter` - jupyter
+         *     * `kafka` - kafka
+         *     * `keras` - keras
+         *     * `kotlin` - kotlin
+         *     * `kubernetes` - kubernetes
+         *     * `langchain` - langchain
+         *     * `laravel` - laravel
+         *     * `linux` - linux
+         *     * `lua` - lua
+         *     * `mariadb` - mariadb
+         *     * `matlab` - matlab
+         *     * `matplotlib` - matplotlib
+         *     * `mcp` - mcp
+         *     * `mongodb` - mongodb
+         *     * `mongoose` - mongoose
+         *     * `mysql` - mysql
+         *     * `neo4j` - neo4j
+         *     * `nestjs` - nestjs
+         *     * `netlify` - netlify
+         *     * `nextjs` - nextjs
+         *     * `nginx` - nginx
+         *     * `nim` - nim
+         *     * `nix` - nix
+         *     * `nodejs` - nodejs
+         *     * `numpy` - numpy
+         *     * `nuxt` - nuxt
+         *     * `objective-c` - objective-c
+         *     * `ocaml` - ocaml
+         *     * `openai-sdk` - openai-sdk
+         *     * `openapi` - openapi
+         *     * `opencv` - opencv
+         *     * `pandas` - pandas
+         *     * `perl` - perl
+         *     * `phoenix` - phoenix
+         *     * `php` - php
+         *     * `playwright` - playwright
+         *     * `polars` - polars
+         *     * `postgresql` - postgresql
+         *     * `postman` - postman
+         *     * `powershell` - powershell
+         *     * `prisma` - prisma
+         *     * `prometheus` - prometheus
+         *     * `pulumi` - pulumi
+         *     * `pydantic` - pydantic
+         *     * `pytest` - pytest
+         *     * `python` - python
+         *     * `pytorch` - pytorch
+         *     * `qt` - qt
+         *     * `r` - r
+         *     * `rabbitmq` - rabbitmq
+         *     * `rails` - rails
+         *     * `react` - react
+         *     * `react-native` - react-native
+         *     * `redis` - redis
+         *     * `redux` - redux
+         *     * `ruby` - ruby
+         *     * `rust` - rust
+         *     * `sass` - sass
+         *     * `scala` - scala
+         *     * `scikit-learn` - scikit-learn
+         *     * `scipy` - scipy
+         *     * `selenium` - selenium
+         *     * `serde` - serde
+         *     * `shell` - shell
+         *     * `snowflake` - snowflake
+         *     * `socketio` - socketio
+         *     * `solidity` - solidity
+         *     * `spark` - spark
+         *     * `spring` - spring
+         *     * `sql` - sql
+         *     * `sql-server` - sql-server
+         *     * `sqlalchemy` - sqlalchemy
+         *     * `sqlite` - sqlite
+         *     * `storybook` - storybook
+         *     * `streamlit` - streamlit
+         *     * `supabase` - supabase
+         *     * `svelte` - svelte
+         *     * `swift` - swift
+         *     * `swiftui` - swiftui
+         *     * `symfony` - symfony
+         *     * `tailwindcss` - tailwindcss
+         *     * `tauri` - tauri
+         *     * `tensorflow` - tensorflow
+         *     * `terraform` - terraform
+         *     * `threejs` - threejs
+         *     * `tokio` - tokio
+         *     * `typescript` - typescript
+         *     * `unity` - unity
+         *     * `unreal-engine` - unreal-engine
+         *     * `vercel` - vercel
+         *     * `vim` - vim
+         *     * `vite` - vite
+         *     * `vitest` - vitest
+         *     * `vue` - vue
+         *     * `webassembly` - webassembly
+         *     * `webpack` - webpack
+         *     * `xgboost` - xgboost
+         *     * `zig` - zig
+         */
+        technology?:
+          | 'actix'
+          | 'aiohttp'
+          | 'airflow'
+          | 'angular'
+          | 'ansible'
+          | 'assembly'
+          | 'astro'
+          | 'aws'
+          | 'axum'
+          | 'azure'
+          | 'bigquery'
+          | 'bootstrap'
+          | 'bun'
+          | 'c'
+          | 'cassandra'
+          | 'celery'
+          | 'clickhouse'
+          | 'clojure'
+          | 'cloudflare'
+          | 'cpp'
+          | 'crystal'
+          | 'csharp'
+          | 'cuda'
+          | 'cypress'
+          | 'd3'
+          | 'dart'
+          | 'dbt'
+          | 'deno'
+          | 'digitalocean'
+          | 'django'
+          | 'django-rest-framework'
+          | 'docker'
+          | 'dotnet'
+          | 'dynamodb'
+          | 'elasticsearch'
+          | 'electron'
+          | 'elixir'
+          | 'elm'
+          | 'erlang'
+          | 'eslint'
+          | 'express'
+          | 'fastapi'
+          | 'figma'
+          | 'firebase'
+          | 'flask'
+          | 'flutter'
+          | 'fortran'
+          | 'fsharp'
+          | 'gcp'
+          | 'gdscript'
+          | 'gin'
+          | 'git'
+          | 'github-actions'
+          | 'gitlab-ci'
+          | 'go'
+          | 'godot'
+          | 'grafana'
+          | 'graphql'
+          | 'groovy'
+          | 'grpc'
+          | 'haskell'
+          | 'helm'
+          | 'heroku'
+          | 'hibernate'
+          | 'httpx'
+          | 'hugging-face'
+          | 'java'
+          | 'javascript'
+          | 'jenkins'
+          | 'jest'
+          | 'jquery'
+          | 'julia'
+          | 'junit'
+          | 'jupyter'
+          | 'kafka'
+          | 'keras'
+          | 'kotlin'
+          | 'kubernetes'
+          | 'langchain'
+          | 'laravel'
+          | 'linux'
+          | 'lua'
+          | 'mariadb'
+          | 'matlab'
+          | 'matplotlib'
+          | 'mcp'
+          | 'mongodb'
+          | 'mongoose'
+          | 'mysql'
+          | 'neo4j'
+          | 'nestjs'
+          | 'netlify'
+          | 'nextjs'
+          | 'nginx'
+          | 'nim'
+          | 'nix'
+          | 'nodejs'
+          | 'numpy'
+          | 'nuxt'
+          | 'objective-c'
+          | 'ocaml'
+          | 'openai-sdk'
+          | 'openapi'
+          | 'opencv'
+          | 'pandas'
+          | 'perl'
+          | 'phoenix'
+          | 'php'
+          | 'playwright'
+          | 'polars'
+          | 'postgresql'
+          | 'postman'
+          | 'powershell'
+          | 'prisma'
+          | 'prometheus'
+          | 'pulumi'
+          | 'pydantic'
+          | 'pytest'
+          | 'python'
+          | 'pytorch'
+          | 'qt'
+          | 'r'
+          | 'rabbitmq'
+          | 'rails'
+          | 'react'
+          | 'react-native'
+          | 'redis'
+          | 'redux'
+          | 'ruby'
+          | 'rust'
+          | 'sass'
+          | 'scala'
+          | 'scikit-learn'
+          | 'scipy'
+          | 'selenium'
+          | 'serde'
+          | 'shell'
+          | 'snowflake'
+          | 'socketio'
+          | 'solidity'
+          | 'spark'
+          | 'spring'
+          | 'sql'
+          | 'sql-server'
+          | 'sqlalchemy'
+          | 'sqlite'
+          | 'storybook'
+          | 'streamlit'
+          | 'supabase'
+          | 'svelte'
+          | 'swift'
+          | 'swiftui'
+          | 'symfony'
+          | 'tailwindcss'
+          | 'tauri'
+          | 'tensorflow'
+          | 'terraform'
+          | 'threejs'
+          | 'tokio'
+          | 'typescript'
+          | 'unity'
+          | 'unreal-engine'
+          | 'vercel'
+          | 'vim'
+          | 'vite'
+          | 'vitest'
+          | 'vue'
+          | 'webassembly'
+          | 'webpack'
+          | 'xgboost'
+          | 'zig'
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PaginatedIssueListItemList']
+        }
+      }
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
         }
       }
     }

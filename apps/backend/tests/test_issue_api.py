@@ -9,14 +9,15 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from accounts.models import User
 from developers.models import DeveloperProfile
 from e2e.builders import add_candidate, make_issue
 from feedback.models import RecommendationFeedback
 from github.models import GitHubAccount
-from issues.models import Issue
+from issues.models import Issue, RecommendedIssue
 from recommendations.models import Recommendation
 
-from .factories import GitHubAccountFactory
+from .factories import GitHubAccountFactory, UserFactory
 from .test_recommendation_generation import (  # noqa: F401 - pytest fixtures
     developer,
     generate,
@@ -80,6 +81,130 @@ def walk_keys(value) -> set[str]:
     return set()
 
 
+def test_offer_shown(signed_in_client: APIClient, generated) -> None:
+    repository = generated["django"].repository
+    repository.issue_offers = {"1": "2026-12-16T10:00:00+00:00"}
+    repository.save(update_fields=["issue_offers"])
+    issues = signed_in_client.get(f"{RECS}/{generated['django'].pk}").json()["issues"]
+    assert [i["offered_at"] for i in issues] == ["2026-12-16T10:00:00Z", None]
+    detail = signed_in_client.get(f"{ISSUES}/{issues[0]['id']}").json()
+    assert detail["github"]["offered_at"] == "2026-12-16T10:00:00Z"
+
+
+def test_project_facts_with_the_issue(signed_in_client: APIClient, generated) -> None:
+    url = "https://github.com/encode/django-tool/blob/main/CONTRIBUTING.md"
+    repository = generated["django"].repository
+    repository.contributing_url, repository.has_docker_compose = url, True
+    repository.save(update_fields=["contributing_url", "has_docker_compose"])
+    issue = Issue.objects.get(repository=repository, number=1)
+    project = signed_in_client.get(f"{ISSUES}/{issue.pk}").json()["project"]
+    assert project["contributing_url"] == url
+    assert project["setup"]["docker_compose"] is True and project["setup"]["ci"] is None
+
+
+def test_matching_issue_count(signed_in_client: APIClient, user, developer) -> None:
+    repo = ready_repo(1, "a/one", topics=("django",))
+    add_candidate(developer, repo)
+    for number in range(1, 8):
+        relevant_issue(repo, number)
+    generate(user)
+    rec = Recommendation.objects.get()
+    body = signed_in_client.get(f"{RECS}/{rec.pk}").json()
+    assert (body["matching_issue_count"], len(body["issues"])) == (7, 5)
+
+
+# --- issue list ---------------------------------------------------------------------------
+
+
+def listed(client: APIClient, query: str = "") -> list[tuple[str, int]]:
+    response = client.get(f"{ISSUES}{query}")
+    assert response.status_code == 200
+    return [
+        (i["recommendation"]["repository_full_name"], i["number"])
+        for i in response.json()["results"]
+    ]
+
+
+def test_issue_list_of_all_projects_best_first(signed_in_client: APIClient, generated) -> None:
+    scores = RecommendedIssue.objects.order_by("-score", "recommendation__rank", "rank")
+    expected = [(r.recommendation.repository.full_name, r.issue.number) for r in scores]
+    assert len(expected) == 3
+    assert listed(signed_in_client) == expected
+    body = signed_in_client.get(ISSUES).json()
+    assert not {"score", "rank"} & walk_keys(body)
+    assert set(body["results"][0]["recommendation"]) == {
+        "id",
+        "repository_full_name",
+        "match_label",
+    }
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("?contribution_type=documentation", [("encode/django-tool", 1)]),
+        ("?label=help_wanted", [("someone/pylib", 3)]),
+        ("?contribution_type=documentation&label=good_first_issue", [("encode/django-tool", 1)]),
+        ("?contribution_type=documentation&label=help_wanted", []),
+        ("?technology=python&label=help_wanted", [("someone/pylib", 3)]),
+    ],
+)
+def test_issue_list_filters(signed_in_client: APIClient, generated, query: str, expected) -> None:
+    assert listed(signed_in_client, query) == expected
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["contribution_type=cooking", "label=bug", "technology=none", "technology=html"],
+)
+def test_issue_list_rejects_unknown_values(
+    signed_in_client: APIClient, generated, query: str
+) -> None:
+    assert signed_in_client.get(f"{ISSUES}?{query}").status_code == 400
+
+
+def test_issue_list_is_the_users_own(signed_in_client: APIClient, generated) -> None:
+    Recommendation.objects.filter(pk=generated["django"].pk).delete()  # as a dismissal does
+    assert listed(signed_in_client) == [("someone/pylib", 3)]
+    other = DeveloperProfile.objects.create(
+        user=cast(User, UserFactory()), analyzed_at=timezone.now()
+    )
+    Recommendation.objects.update(developer=other)
+    assert listed(signed_in_client) == []
+
+
+def test_issue_list_needs_a_session() -> None:
+    assert APIClient().get(ISSUES).status_code == 401
+
+
+def test_issue_list_query_count_is_constant(signed_in_client: APIClient, user, developer) -> None:
+    def count() -> int:
+        with CaptureQueriesContext(connection) as ctx:
+            assert signed_in_client.get(ISSUES).status_code == 200
+        return len(ctx)
+
+    for i in range(1, 5):
+        repo = ready_repo(i, f"a/r{i}", topics=("django",))
+        add_candidate(developer, repo)
+        relevant_issue(repo, 1)
+        if i == 1:
+            generate(user)
+            few = count()
+    generate(user)
+    assert RecommendedIssue.objects.count() == 4
+    assert count() == few
+
+
+def test_opened_by_the_project(signed_in_client: APIClient, generated) -> None:
+    Issue.objects.filter(repository=generated["django"].repository, number=2).update(
+        opened_by_project=True
+    )
+    body = signed_in_client.get(f"{RECS}/{generated['django'].pk}").json()
+    assert [i["opened_by_project"] for i in body["issues"]] == [False, True]
+    detail = signed_in_client.get(f"/api/v1/issues/{body['issues'][1]['id']}").json()
+    assert detail["github"]["opened_by_project"] is True
+
+
 # --- recommendation list and detail -------------------------------------------------------
 
 
@@ -129,6 +254,9 @@ def test_detail_lists_relevant_issues_in_order(signed_in_client: APIClient, gene
         "labels",
         "contribution_type",
         "difficulty",
+        "open_pull_request_updated_at",
+        "offered_at",
+        "opened_by_project",
         "reasons",
     }
     assert first["labels"] == ["good_first_issue", "documentation"]
@@ -136,6 +264,27 @@ def test_detail_lists_relevant_issues_in_order(signed_in_client: APIClient, gene
     assert first["reasons"][0].keys() == {"type", "text", "detail"}
     assert body["issues"][1]["difficulty"] == "unknown"
     assert not {"score", "rank"} & walk_keys(body["issues"])
+
+
+def test_issue_named_by_an_open_pull_request(signed_in_client: APIClient, generated) -> None:
+    rec, changed = generated["django"], "2026-12-24T10:00:00Z"
+    path = f"{RECS}/{rec.pk}"
+
+    def detail() -> tuple[list[Any], int]:
+        with CaptureQueriesContext(connection) as ctx:
+            body = signed_in_client.get(path).json()
+        return [(i["number"], i["open_pull_request_updated_at"]) for i in body["issues"]], len(ctx)
+
+    unseen, queries = detail()
+    assert unseen == [(1, None), (2, None)]
+    type(rec.repository).objects.filter(pk=rec.repository_id).update(
+        issue_pull_requests={"1": "2026-12-24T10:00:00+00:00"}
+    )
+    assert detail() == ([(1, changed), (2, None)], queries)
+    for number, expected in ((1, changed), (2, None)):
+        issue = Issue.objects.get(number=number)
+        body = signed_in_client.get(f"{ISSUES}/{issue.pk}").json()
+        assert body["github"]["open_pull_request_updated_at"] == expected
 
 
 def test_detail_without_relevant_issues(signed_in_client: APIClient, user, developer) -> None:
@@ -179,7 +328,7 @@ def test_issue_detail_separates_github_and_analysis(signed_in_client: APIClient,
     response = signed_in_client.get(f"{ISSUES}/{issue.pk}")
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"id", "github", "analysis"}
+    assert set(body) == {"id", "github", "project", "analysis"}
     github, analysis = body["github"], body["analysis"]
     assert github["repository_full_name"] == "encode/django-tool"
     assert github["labels"] == ["good first issue", "Type: Docs"]  # raw, as GitHub sent them
@@ -195,6 +344,9 @@ def test_issue_detail_separates_github_and_analysis(signed_in_client: APIClient,
         "created_at",
         "updated_at",
         "url",
+        "open_pull_request_updated_at",
+        "offered_at",
+        "opened_by_project",
     }
     assert analysis["labels"] == ["good_first_issue", "documentation"]
     assert analysis["contribution_type"] == "documentation"

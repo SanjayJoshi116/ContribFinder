@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from django.db import models
 
 from developers.models import IssueDifficulty
@@ -28,6 +30,10 @@ class ContributionType(models.TextChoices):
     UNKNOWN = "unknown"
 
 
+# What the issue and recommendation lists filter on.
+KNOWN_CONTRIBUTION_TYPES = [c for c in ContributionType.choices if c[0] != ContributionType.UNKNOWN]
+
+
 class Issue(models.Model):
     """An open GitHub issue of a pooled repository (FR-ISSUE-001), stored once and shared by
     every developer. The fetched set replaces the stored one on each refresh; analysis fields
@@ -46,6 +52,9 @@ class Issue(models.Model):
     state = models.CharField(max_length=20, default="open")
     is_locked = models.BooleanField(default=False)
     has_assignee = models.BooleanField(default=False)
+    github_type = models.CharField(max_length=100, blank=True, default="")
+    # Opened by an owner, member or collaborator, as far as GitHub shows it. Never who.
+    opened_by_project = models.BooleanField(default=False)
     comments = models.PositiveIntegerField(default=0)
     html_url = models.URLField(max_length=500)
     github_created_at = models.DateTimeField(null=True, blank=True)
@@ -102,3 +111,20 @@ class RecommendedIssue(models.Model):
 
     def __str__(self) -> str:
         return f"RecommendedIssue({self.issue_id} for {self.recommendation_id}, #{self.rank})"
+
+    @property
+    def open_pull_request_updated_at(self) -> datetime | None:
+        """When an open pull request that says it closes the issue last changed; None when none
+        was seen. Read through the recommendation, whose repository is already loaded."""
+        return self._time_of(self.recommendation.repository.issue_pull_requests)
+
+    @property
+    def offered_at(self) -> datetime | None:
+        """When somebody outside the project last offered to work on the issue; None when no
+        offer was seen."""
+        return self._time_of(self.recommendation.repository.issue_offers)
+
+    def _time_of(self, times: dict[str, str] | None) -> datetime | None:
+        """This issue's time in a repository's ``{issue number: ISO time}``."""
+        seen = (times or {}).get(str(self.issue.number))
+        return datetime.fromisoformat(seen) if seen else None

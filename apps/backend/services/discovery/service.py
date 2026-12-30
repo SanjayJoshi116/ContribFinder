@@ -2,10 +2,10 @@
 
 Steps, persisted on the SyncJob and resumable like the profile sync:
 ``queries`` (plan from the profile) → ``search`` (run queries, pre-filter, record provenance)
-→ ``interactions`` (contributed repositories) → ``pool`` (provenance pruning, not_code,
-eligibility re-check, retention and size cap) → ``analysis`` (shared repository analysis of
-the kept pool, planned once and capped per run). Searches use the developer's token;
-repository endpoints use the same token with the shared ``public`` ETag scope.
+→ ``interactions`` (contributed repositories) → ``pool`` (best stored repositories, provenance
+pruning, not_code, eligibility re-check, retention and size cap) → ``analysis`` (shared
+repository analysis of the kept pool, planned once and capped per run). Searches use the
+developer's token; repository endpoints use the same token with the shared ``public`` ETag scope.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from functools import cached_property, partial
 from typing import Any
 
 from django.conf import settings
+from django.db.models import Exists, F, OuterRef, QuerySet
 from django.utils import timezone
 
 from accounts.models import User
@@ -30,7 +31,7 @@ from repositories.models import (
     RepositoryCandidate,
     UserRepository,
 )
-from repositories.queries import counted_for_profile
+from repositories.queries import counted_for_profile, dismissed_by
 from services.errors import PermanentJobError
 from services.github.client import GitHubClient, GitHubRepo
 from services.github.errors import GitHubValidationError
@@ -40,9 +41,12 @@ from services.github.storage import (
 from services.github.usage import recorded_usage
 from services.job_guard import heartbeat, job_write, merge_metadata, save_progress
 from services.jobs import DISCOVERY_STEPS
+from services.matching.features import load_developer, load_repositories
+from services.ranking.score import Scored
+from services.ranking.service import NoScoringConfig, active_config, rank_stored
 from services.repositories.analysis import Outcome
 from services.repositories.batch import ClientFactory, analyze_batch, needs_analysis
-from services.repositories.lifecycle import recheck_eligibility
+from services.repositories.lifecycle import SCORABLE, recheck_eligibility
 
 from .developer import github_login, owned_names, skill_signals
 from .filters import (
@@ -70,10 +74,20 @@ logger = logging.getLogger(__name__)
 Step = SyncJob.StepState
 FINISHED = {Step.DONE, Step.NOT_FOUND, Step.SKIPPED}
 INTERACTED = DiscoverySource.PREVIOUSLY_INTERACTED
+STORED_MATCH = DiscoverySource.STORED_MATCH
+# shortcut: only the most recently pushed are ranked, beyond that choose by shared technologies.
+MAX_STORED_RANKED = 2000
+RANK_CHUNK = 200  # ranked at a time: their issues are all in memory
 
 
 class NotAnalyzed(PermanentJobError):
     code = "not_analyzed"
+
+
+def _delete_candidates(candidates: QuerySet[RepositoryCandidate]) -> int:
+    """How many candidates were deleted; ``delete()`` also counts their discovery records (U-3)."""
+    _, per_model = candidates.delete()
+    return per_model.get(RepositoryCandidate._meta.label, 0)
 
 
 class DiscoveryService:
@@ -138,13 +152,14 @@ class DiscoveryService:
             if query.key in done or query.key in skipped:
                 continue
             self._check_cancelled()
+            asked = {"source": query.source, "band": query.band, "lowered": query.lowered}
             try:
                 results, partial_answer = self.search_client.search_repositories(
                     query.q, settings.DISCOVERY_RESULTS_PER_QUERY
                 )
             except GitHubValidationError:
                 skipped.append(query.key)
-                yields[query.key] = {"source": query.source, "band": query.band, "refused": True}
+                yields[query.key] = {**asked, "refused": True}
                 merge_metadata(self.job, {"queries_skipped": skipped, "query_yield": yields})
                 continue
             rejected: Counter[str] = Counter()
@@ -171,8 +186,7 @@ class DiscoveryService:
                 if partial_answer:
                     incomplete.append(query.key)
                 yields[query.key] = {
-                    "source": query.source,
-                    "band": query.band,
+                    **asked,
                     "results": len(results),
                     "rejections": dict(rejected),
                     "recorded": recorded,
@@ -267,24 +281,29 @@ class DiscoveryService:
     def _step_pool(self) -> str:
         pool = RepositoryCandidate.objects.filter(developer=self.profile)
         cutoff = self.now - timedelta(days=settings.DISCOVERY_CANDIDATE_RETENTION_DAYS)
+        self._check_cancelled()
+        matches = self._stored_matches()  # ranked before the job's lock is taken
         # Fenced like every job write of user data: a cancelled or reclaimed run stops here.
         with job_write(self.job):
+            stored = Repository.objects.filter(pk__in=matches).order_by("github_id")
+            for repo in stored:
+                self._record(repo, STORED_MATCH, "", matches[repo.pk])
             pruned = self._prune_discoveries()
-            expired, _ = pool.filter(last_seen_at__lt=cutoff).delete()
+            expired = _delete_candidates(pool.filter(last_seen_at__lt=cutoff))
             # Re-checked including the lists removed next: their shared row becomes ineligible.
             pooled_ids = list(pool.values_list("repository_id", flat=True))
             not_code_removed = self._remove_not_code(pool, pooled_ids)
             eligibility_changed = recheck_eligibility(pooled_ids, now=self.now)
-            evicted = 0
-            if len(pooled_ids) - not_code_removed > settings.DISCOVERY_MAX_POOL:
-                # Keep the candidates first in the pool order, which the analysis step
-                # follows, so the kept pool is the one that gets analyzed.
-                keep = list(
-                    pool_order(pool).values_list("pk", flat=True)[: settings.DISCOVERY_MAX_POOL]
-                )
-                evicted, _ = pool.exclude(pk__in=keep).delete()
+            # The candidates first in the pool order, which the analysis step follows, are
+            # kept, so the kept pool is the one that gets analyzed.
+            visible = self._visible_pool()
+            surplus = list(
+                pool_order(visible).values_list("pk", flat=True)[settings.DISCOVERY_MAX_POOL :]
+            )
+            evicted = _delete_candidates(pool.filter(pk__in=surplus)) if surplus else 0
         self._record_pool(
             {
+                "stored_matches": len(matches),
                 "pool_pruned_discoveries": pruned,
                 "pool_expired": expired,
                 "pool_not_code": not_code_removed,
@@ -296,14 +315,61 @@ class DiscoveryService:
 
     # --- helpers ------------------------------------------------------------------------
 
+    def _stored_matches(self) -> dict[int, int]:
+        """The best stored repositories outside the pool, by id, with their place (1 = best) in the
+        developer's own ranking. Those in the pool that no other source finds any more are ranked
+        again, also without a record: they lose it when others take the places. Public data only;
+        nothing says who else a repository was stored for."""
+        limit = settings.DISCOVERY_STORED_MATCHES
+        if limit <= 0 or self.job.steps.get("search") == Step.SKIPPED:
+            return {}
+        try:
+            config = active_config()
+        except NoScoringConfig:
+            logger.warning("Discovery adds no stored repositories: no usable scoring configuration")
+            return {}
+        found_elsewhere = CandidateDiscovery.objects.filter(
+            candidate__developer=self.profile, candidate__repository=OuterRef("pk")
+        ).exclude(source=STORED_MATCH)
+        repos = (
+            Repository.objects.filter(lifecycle__in=SCORABLE, is_eligible=True)
+            .exclude(Exists(found_elsewhere))
+            .defer("description", "issue_pull_requests", "issue_offers")
+            .annotate(has_dependencies=has_dependencies_annotation())
+            .prefetch_related("topics")
+            .order_by(F("pushed_at").desc(nulls_last=True), "pk")[:MAX_STORED_RANKED]
+        )
+        owned, login = owned_names(self.user), github_login(self.user)
+        cfg, bands = FilterConfig.from_settings(), star_bands()
+        fitting = [
+            repo.pk
+            for repo in repos
+            if band_of(repo.stars, bands)
+            and prefilter(repo, login=login, owned=owned, now=self.now, cfg=cfg) is None
+        ]
+        dev = load_developer(self.profile)
+        best: list[Scored] = []
+        for start in range(0, len(fitting), RANK_CHUNK):
+            self._check_cancelled()
+            chunk = dict.fromkeys(fitting[start : start + RANK_CHUNK], 1)  # no search order
+            repositories = load_repositories(self.user.pk, chunk, now=self.now)
+            best += rank_stored(dev, repositories, config, self.now)
+            # The order of ``score.rank``, all search ranks being equal.
+            best.sort(key=lambda s: (-s.score, s.repo.full_name.lower()))
+            del best[limit:]
+        return {scored.repo.id: place for place, scored in enumerate(best, start=1)}
+
+    def _visible_pool(self) -> QuerySet[RepositoryCandidate]:
+        """The developer's candidates without the dismissed ones: those take no place in the
+        pool and no analysis, but keep their row, so restoring one brings it back at once."""
+        return RepositoryCandidate.objects.filter(developer=self.profile).exclude(
+            dismissed_by(self.user)
+        )
+
     def _record_pool(self, extra: dict[str, Any]) -> None:
         """Record ``extra`` with the pool's current size and band counts (design D2): after the
         pool step and again after the cleanup that ends the analysis step."""
-        stars = list(
-            RepositoryCandidate.objects.filter(developer=self.profile).values_list(
-                "repository__stars", flat=True
-            )
-        )
+        stars = list(self._visible_pool().values_list("repository__stars", flat=True))
         merge_metadata(
             self.job, {**extra, "pool_size": len(stars), "pool_bands": _band_counts(stars)}
         )
@@ -343,9 +409,7 @@ class DiscoveryService:
         flagged = [repo.pk for repo in repos if stored_not_code(repo, cfg)]
         if not flagged:
             return 0
-        # delete() also counts the cascaded discovery records; report candidates only (U-3).
-        _, per_model = pool.filter(repository_id__in=flagged).delete()
-        removed: int = per_model.get(RepositoryCandidate._meta.label, 0)
+        removed = _delete_candidates(pool.filter(repository_id__in=flagged))
         logger.info("Discovery for user %s removed %d not_code candidates", self.user.pk, removed)
         return removed
 
@@ -410,10 +474,9 @@ class DiscoveryService:
         return datetime.fromisoformat(started) if started else None
 
     def _pool_repositories(self) -> list[Repository]:
-        """The developer's candidate repositories in the pool order (ordering.py)."""
-        candidates = pool_order(
-            RepositoryCandidate.objects.filter(developer=self.profile).select_related("repository")
-        )
+        """The developer's candidate repositories, without dismissed ones, in the pool order
+        (ordering.py)."""
+        candidates = pool_order(self._visible_pool().select_related("repository"))
         return [c.repository for c in candidates]
 
     def _check_cancelled(self) -> None:

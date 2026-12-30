@@ -1,8 +1,7 @@
 import type { DeveloperSkill, ProfileLanguage } from '@/api/types'
 
+import type { Option } from '@/components/FilterSelect'
 import { byAmountOfCode } from '@/features/profile/languages'
-
-import { type Option } from './messages'
 
 const MAX_OWN = 8
 

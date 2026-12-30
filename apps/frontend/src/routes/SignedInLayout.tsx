@@ -32,6 +32,9 @@ export function SignedInLayout() {
         <div className="flex items-center gap-3">
           {me.avatar_url && <img src={me.avatar_url} alt="" className="size-8 rounded-full" />}
           <span className="hidden text-sm sm:inline">{me.github_username}</span>
+          <Link to="/app/issues" className="text-sm underline-offset-2 hover:underline">
+            Issues
+          </Link>
           <Link to="/app/account" className="text-sm underline-offset-2 hover:underline">
             Account
           </Link>

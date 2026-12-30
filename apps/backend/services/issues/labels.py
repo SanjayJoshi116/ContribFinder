@@ -13,10 +13,11 @@ import re
 from collections.abc import Iterable
 from typing import NamedTuple
 
-ISSUE_TAXONOMY_VERSION = "2026.11.1"
+ISSUE_TAXONOMY_VERSION = "2026.12.1"
 
 GOOD_FIRST_ISSUE = "good_first_issue"
 HELP_WANTED = "help_wanted"
+INVITING = (GOOD_FIRST_ISSUE, HELP_WANTED)  # labels that invite contributors, best first
 DOCUMENTATION = "documentation"
 BUG = "bug"
 ENHANCEMENT = "enhancement"
@@ -73,6 +74,17 @@ ALIASES: dict[str, str] = {
             "prs welcome",
             "pull request welcome",
             "up for grabs",
+            "needs contributor",
+            "contributor needed",
+            "contributors needed",
+            "contributor wanted",
+            "contributors wanted",
+            "contribution wanted",
+            "contributions wanted",
+            "oss contribution wanted",
+            "open for contribution",
+            "open for contributions",
+            "open to contributions",
         ),
         HELP_WANTED,
     ),
@@ -131,6 +143,38 @@ DIFFICULTY_SCOPES = frozenset(
 # test checks it).
 SCOPE_WORDS = DIFFICULTY_SCOPES | {"type", "kind", "area", "category", "cat", "c", "t", "a", "lang"}
 
+# Scopes that name a part of the project: "area/tracking" is a component, not a tracking issue.
+TOPIC_SCOPES = frozenset(
+    {
+        "area", "component", "components", "comp", "module", "package", "pkg", "lang", "language",
+        "topic", "domain", "subsystem", "team", "sig", "app", "plugin",
+        "product", "service", "scope",
+    }
+)  # fmt: skip
+
+# What a project says about starting an issue (``ready``); normalized forms, without scope.
+# Somebody works on it, nobody can, or it is not one task: an invitation does not change that.
+NOT_STARTABLE = frozenset(
+    {
+        "epic", "tracking", "tracking issue", "meta", "meta issue", "metaissue", "umbrella",
+        "umbrella issue", "in progress", "work in progress", "wip", "on hold", "hold", "deferred",
+        "postponed", "duplicate", "invalid", "wontfix", "wont fix", "won't fix",
+    }
+)  # fmt: skip
+# A scope written without punctuation, which ``parts`` leaves on such labels ("C-tracking-issue",
+# "S-blocked", "status-in-progress"). Not "a": "A-tracking" is an area.
+_STATUS_SCOPE = re.compile(r"^(?:[b-z]|status) ")
+# Not settled yet, or forgotten: a "good first issue" or "help wanted" label is the newer word.
+NOT_SETTLED = frozenset(
+    {
+        "triage", "needs triage", "needs triaging", "pending triage", "awaiting triage",
+        "untriaged", "needs info", "needs information", "needs more info",
+        "needs more information", "waiting for info", "waiting for response",
+        "awaiting response", "needs repro", "needs reproduction", "needs investigation",
+        "needs discussion", "needs decision", "needs design", "stale", "inactive",
+    }
+)  # fmt: skip
+
 
 class LabelParts(NamedTuple):
     """A label read once: its normalized form, its scope ("" when none) and the rest."""
@@ -175,6 +219,22 @@ def category(name: str) -> str | None:
     """The category of the normalized label, else of the same without its scope."""
     p = parts(name)
     return ALIASES.get(p.full) or ALIASES.get(p.value)
+
+
+def ready(raw: Iterable[str]) -> bool:
+    """Whether the labels leave the issue ready to start (spec: issue-matching, "Eligible
+    issues"). "blocked" also counts as the first word ("blocked-upstream")."""
+    names = list(raw)
+    forms = set()
+    for p in map(parts, names):
+        forms.add(p.full)
+        if not scoped_by(p.scope, TOPIC_SCOPES):
+            forms.add(p.value)
+            forms.add(_STATUS_SCOPE.sub("", p.full))
+    if forms & NOT_STARTABLE or any(form.split(" ")[0] == "blocked" for form in forms):
+        return False
+    invited = any(category(name) in INVITING for name in names)
+    return invited or not forms & NOT_SETTLED
 
 
 def normalize_labels(raw: Iterable[str]) -> list[str]:

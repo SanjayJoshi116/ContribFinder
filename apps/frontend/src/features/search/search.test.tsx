@@ -33,6 +33,8 @@ const NEVER = {
   analyzed_count: 0,
   left_out_count: 0,
   unchecked_count: 0,
+  incomplete: false,
+  outcome: null,
   results: [],
 }
 
@@ -100,7 +102,7 @@ describe('search page', () => {
     renderRoute('/app/search')
     expect(await screen.findByText('You have not searched yet.')).toBeInTheDocument()
 
-    await user.type(screen.getByRole('searchbox', { name: 'Keyword' }), ' parser ')
+    await user.type(screen.getByRole('searchbox', { name: 'Keyword or project' }), ' parser ')
     await user.click(screen.getByRole('button', { name: 'Search' }))
 
     expect(await screen.findByText('Starting the search…')).toBeInTheDocument()
@@ -151,6 +153,36 @@ describe('search page', () => {
     )
   })
 
+  it.each([
+    ['match', [RESULT], 'org/tool matches your profile.'],
+    ['no_match', [], 'org/tool does not match your public profile.'],
+    ['not_found', [], /No public project named org\/tool .* Check the spelling/],
+    ['no_license', [], 'ContribFinder does not recommend org/tool because it has no license.'],
+    ['dismissed', [], /because you hid it/],
+    ['unchecked', [], 'org/tool could not be checked. Try again later.'],
+  ])('says what checking one project found: %s', async (outcome, results, text) => {
+    mockFetch({
+      ...ME_ROUTE,
+      [`GET ${URL}`]: () =>
+        json(search(job('COMPLETED'), { keyword: 'org/tool', outcome, results })),
+    })
+    renderRoute('/app/search')
+
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.queryAllByRole('article')).toHaveLength(results.length)
+  })
+
+  it.each([[[]], [[RESULT]]])('says when GitHub answered only in part', async (results) => {
+    mockFetch({
+      ...ME_ROUTE,
+      [`GET ${URL}`]: () => json(search(job('COMPLETED'), { incomplete: true, results })),
+    })
+    renderRoute('/app/search')
+    expect(await screen.findByText(/GitHub answered only in part/)).not.toHaveTextContent(
+      /Try another keyword/,
+    )
+  })
+
   it('says which projects could not be checked', async () => {
     mockFetch({
       ...ME_ROUTE,
@@ -181,7 +213,7 @@ describe('search page', () => {
       '240',
       /^You searched recently\. You can search again after /,
     ],
-    ['validation_error', 400, 'Invalid input.', undefined, /at most 5 words/],
+    ['validation_error', 400, 'Invalid input.', undefined, /at most 5 words.*owner\/name/],
   ])('explains %s and keeps the keyword', async (code, status, message, retryAfter, text) => {
     mockFetch({
       ...ME_ROUTE,
@@ -191,10 +223,13 @@ describe('search page', () => {
     renderRoute('/app/search')
     await screen.findByRole('article', { name: 'lark-parser/lark' })
 
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Keyword' }), 'compiler{Enter}')
+    await userEvent.type(
+      screen.getByRole('searchbox', { name: 'Keyword or project' }),
+      'compiler{Enter}',
+    )
 
     expect(await screen.findByRole('alert')).toHaveTextContent(text)
-    expect(screen.getByRole('searchbox', { name: 'Keyword' })).toHaveValue('compiler')
+    expect(screen.getByRole('searchbox', { name: 'Keyword or project' })).toHaveValue('compiler')
     // The previous search is unchanged.
     expect(screen.getByRole('article', { name: 'lark-parser/lark' })).toBeInTheDocument()
   })
@@ -224,7 +259,10 @@ describe('search page', () => {
       [`POST ${URL}`]: () => refused(409, 'github_not_connected', 'Connect your GitHub account.'),
     })
     renderRoute('/app/search')
-    await userEvent.type(await screen.findByRole('searchbox', { name: 'Keyword' }), 'go{Enter}')
+    await userEvent.type(
+      await screen.findByRole('searchbox', { name: 'Keyword or project' }),
+      'go{Enter}',
+    )
     expect(
       await screen.findByRole('link', { name: 'Sign in with GitHub again' }),
     ).toBeInTheDocument()

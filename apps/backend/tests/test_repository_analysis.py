@@ -16,7 +16,7 @@ from services.github.errors import GitHubRateLimited
 from services.repositories.analysis import Outcome, RepositoryAnalysisService
 from services.repositories.staleness import PARTS, stale_parts
 
-from .repo_fixtures import API, analyze, mock_repo_api, repo_payload
+from .repo_fixtures import API, analyze, issue_payload, mock_repo_api, repo_payload
 from .shared_fixtures import public_client  # noqa: F401
 from .test_github_client import SECONDARY_MESSAGES
 from .test_profiling_manifests import DEEP_PACKAGE_JSON
@@ -129,6 +129,91 @@ def test_missing_optional_files_are_not_failures(client, respx_mock) -> None:
     assert repo.readme_synced_at is not None
     assert repo.has_contributing is False
     assert repo.has_good_first_issue_label is False
+
+
+@pytest.mark.parametrize(
+    ("templates", "found"),
+    [
+        (("bug.yml", "config.yml"), True),
+        (("feature.md",), True),
+        (("config.yml",), False),
+        (("config.yaml", "logo.png"), False),
+        (None, False),
+    ],
+)
+def test_issue_templates_in_their_directory(client, respx_mock, templates, found: bool) -> None:
+    repo = make_candidate_repo(7, "encode/httpx")
+    mock_repo_api(respx_mock, "encode/httpx", 7, community={}, templates=templates)
+    assert analyze(client, repo) == Outcome.ANALYZED
+    repo.refresh_from_db()
+    assert repo.has_issue_templates is found
+
+
+def test_template_directory_not_asked_for_when_a_template_is_reported(client, respx_mock) -> None:
+    repo = make_candidate_repo(7, "encode/httpx")
+    mock_repo_api(respx_mock, "encode/httpx", 7)
+    assert analyze(client, repo) == Outcome.ANALYZED
+    assert not [c for c in respx_mock.calls if "ISSUE_TEMPLATE" in c.request.url.path]
+
+
+def test_guide_address_follows_the_community_profile(client, respx_mock) -> None:
+    url = "https://github.com/encode/httpx/blob/main/CONTRIBUTING.md"
+    repo = make_candidate_repo(7, "encode/httpx")
+    routes = mock_repo_api(
+        respx_mock, "encode/httpx", 7, community={"contributing": {"html_url": url}}
+    )
+    analyze(client, repo)
+    repo.refresh_from_db()
+    assert (repo.has_contributing, repo.contributing_url) == (True, url)
+    routes["community"].respond(200, json={"files": {}})
+    analyze(client, repo, ["community"])
+    repo.refresh_from_db()
+    assert (repo.has_contributing, repo.contributing_url) == (False, "")
+
+
+def test_pull_request_facts_are_replaced_with_the_activity(client, respx_mock) -> None:
+    now = timezone.now()
+    pull = {
+        "state": "open",
+        "title": "Repair it",
+        "body": "Fixes #123",
+        "created_at": now.isoformat(),
+        "updated_at": now.isoformat(),
+        "merged_at": None,
+    }
+    merged = {
+        **pull,
+        "state": "closed",
+        "merged_at": now.isoformat(),
+        "user": {"login": "someone", "type": "User"},
+        "author_association": "CONTRIBUTOR",
+    }
+    repo = make_candidate_repo(7, "encode/httpx")
+    routes = mock_repo_api(respx_mock, "encode/httpx", 7, pulls=[pull, merged])
+    analyze(client, repo)
+    repo.refresh_from_db()
+    assert repo.issue_pull_requests == {"123": now.isoformat()}
+    assert repo.snapshots.get().occasional_mergers_90d == 1
+    analyze(client, repo, ["issues"])  # another part keeps them
+    repo.refresh_from_db()
+    assert repo.issue_pull_requests
+    routes["pulls"].respond(200, json=[])
+    analyze(client, repo, ["activity"])
+    repo.refresh_from_db()
+    assert repo.issue_pull_requests == {}
+
+
+def test_issue_language_is_stored_with_the_issues(client, respx_mock) -> None:
+    repo = make_candidate_repo(7, "encode/httpx")
+    issues = [issue_payload(n, title="修复构建错误") for n in range(1, 6)]
+    routes = mock_repo_api(respx_mock, "encode/httpx", 7, issues=issues)
+    analyze(client, repo)
+    repo.refresh_from_db()
+    assert repo.issue_language == "chinese"
+    routes["issues"].respond(200, json=[issue_payload(1)])
+    analyze(client, repo, ["issues"])
+    repo.refresh_from_db()
+    assert repo.issue_language == ""
 
 
 def test_not_found_marks_failed_and_ineligible(client, respx_mock, profile) -> None:

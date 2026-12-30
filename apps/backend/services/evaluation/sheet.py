@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Any
 
 from .dataset import GRADES, REAL, DatasetError, parse
@@ -46,7 +46,7 @@ CONTRIBUTION_FLAGS = (
 FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
 
 
-def _cell(value: Any) -> Any:
+def cell(value: Any) -> Any:
     """Repository text as a spreadsheet shows it, never a formula: a leading ``'``."""
     if isinstance(value, str) and value.startswith(FORMULA_STARTS):
         return f"'{value}"
@@ -103,6 +103,17 @@ def _languages(pairs: list[list[Any]]) -> str:
     return "; ".join(f"{name} {round(100 * size / total)}%" for name, size in top)
 
 
+def sheet_text(guide: Iterable[str], columns: Sequence[str], rows: Iterable[Sequence[Any]]) -> str:
+    """The CSV text ``graded_rows`` reads: ``guide`` as ``#`` lines, then the header and rows."""
+    out = io.StringIO()
+    for line in guide:
+        out.write(f"# {line}\n")
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(columns)
+    writer.writerows(rows)
+    return out.getvalue()
+
+
 def write_sheet(export: Mapping[str, Any]) -> str:
     """The sheet as CSV text; write it with ``encoding="utf-8-sig"`` (BOM for spreadsheets)."""
     developer = _single_developer(export)
@@ -113,60 +124,59 @@ def write_sheet(export: Mapping[str, Any]) -> str:
     for name in names:
         if not isinstance(repositories.get(name), Mapping):
             raise SheetError(f"Candidate {name} is not described in the export's repositories.")
-    out = io.StringIO()
-    for line in (f"developer: {developer.get('id', '')}", *GUIDE):
-        out.write(f"# {line}\n")
-    writer = csv.writer(out, lineterminator="\n")
-    writer.writerow(COLUMNS)
+    rows = []
     for name in names:
         repo = repositories[name]
         snapshot = repo.get("snapshot") or {}
-        writer.writerow(
+        rows.append(
             [
                 # A GitHub full name starts with a letter or digit; kept as-is so that
                 # import_sheet matches it.
                 name,
                 f"https://github.com/{name}",
-                _cell(repo.get("description", "")),
-                _cell(_languages(repo.get("languages", []))),
-                _cell("; ".join(repo.get("topics", []))),
+                cell(repo.get("description", "")),
+                cell(_languages(repo.get("languages", []))),
+                cell("; ".join(repo.get("topics", []))),
                 "; ".join(text for flag, text in CONTRIBUTION_FLAGS if repo.get(flag)),
-                _cell(snapshot.get("activity_label", "")),
+                cell(snapshot.get("activity_label", "")),
                 len(repo.get("issues", [])),
                 "",
                 "",
             ]
         )
-    return out.getvalue()
+    return sheet_text((f"developer: {developer.get('id', '')}", *GUIDE), COLUMNS, rows)
 
 
-def read_sheet(text: str) -> dict[str, str]:
-    """``{repository: grade text}`` from a filled sheet. Guide lines (``#``) are recognized only
-    before the header; the rest is one CSV stream, so quoted multi-line fields stay whole.
-    All-blank rows are skipped. Raises ``SheetError`` naming the row for a repeated repository
-    or a grade or note without a repository."""
-    lines = text.lstrip("﻿").splitlines(keepends=True)
+def graded_rows(text: str, column: str) -> Iterator[tuple[int, str, str]]:
+    """``(row number, name, grade text)`` of a filled sheet whose names are in ``column``. Guide
+    lines (``#``) are recognized only before the header; the rest is one CSV stream, so quoted
+    multi-line fields stay whole. All-blank rows are skipped. Raises ``SheetError`` naming the
+    row for a repeated name or a grade or note without a name."""
+    lines = text.lstrip("\ufeff").splitlines(keepends=True)
     start = 0
     while start < len(lines) and (lines[start].startswith("#") or not lines[start].strip()):
         start += 1
     reader = csv.DictReader(io.StringIO("".join(lines[start:])))
-    if reader.fieldnames is None or not {"repository", "grade"} <= set(reader.fieldnames):
-        raise SheetError("The sheet needs a header with at least repository and grade columns.")
-    grades: dict[str, str] = {}
+    if reader.fieldnames is None or not {column, "grade"} <= set(reader.fieldnames):
+        raise SheetError(f"The sheet needs a header with at least {column} and grade columns.")
+    seen: set[str] = set()
     for row in reader:
         cells = {key: (value or "").strip() for key, value in row.items() if key is not None}
-        if not any(cells.values()):
-            continue
         line = start + reader.line_num
-        name = cells.get("repository", "")
+        name = cells.get(column, "")
         if not name:
             if cells.get("grade") or cells.get("note"):
-                raise SheetError(f"Row {line}: a grade or note without a repository.")
+                raise SheetError(f"Row {line}: a grade or note but no {column}.")
             continue
-        if name in grades:
+        if name in seen:
             raise SheetError(f"Row {line}: {name} is listed more than once.")
-        grades[name] = cells.get("grade", "")
-    return grades
+        seen.add(name)
+        yield line, name, cells.get("grade", "")
+
+
+def read_sheet(text: str) -> dict[str, str]:
+    """``{repository: grade text}`` from a filled sheet (``graded_rows``)."""
+    return {name: grade for _, name, grade in graded_rows(text, "repository")}
 
 
 def import_sheet(export: Mapping[str, Any], grades: Mapping[str, str]) -> dict[str, Any]:

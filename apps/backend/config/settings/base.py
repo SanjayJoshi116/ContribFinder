@@ -465,6 +465,8 @@ DISCOVERY_MAX_ANALYSES_PER_RUN = env.int("DISCOVERY_MAX_ANALYSES_PER_RUN", defau
 # concurrent requests for one user trip GitHub's secondary rate limits.
 DISCOVERY_ANALYSIS_CONCURRENCY = env.int("DISCOVERY_ANALYSIS_CONCURRENCY", default=4)
 DISCOVERY_MAX_POOL = env.int("DISCOVERY_MAX_POOL", default=300)
+# Already analyzed repositories a run adds to the pool, best first (0 = none).
+DISCOVERY_STORED_MATCHES = env.int("DISCOVERY_STORED_MATCHES", default=10)
 DISCOVERY_CANDIDATE_RETENTION_DAYS = env.int("DISCOVERY_CANDIDATE_RETENTION_DAYS", default=30)
 
 REPO_README_MAX_BYTES = env.int("REPO_README_MAX_BYTES", default=200 * 1024)

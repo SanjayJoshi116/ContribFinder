@@ -1,7 +1,7 @@
 # Bug Backlog
 
 Findings from the codebase sweep on 2026-10-19 (v0.12.0, `main` @ 50acbb8) and the reviews of
-each fix release since; current through 0.12.85. Order: the full review sweep (top priority),
+each fix release since; current through 0.12.87. Order: the full review sweep (top priority),
 open items and known gaps, the release index, the fix-batch plan
 (nearly all shipped), the totals, then the review history (oldest first) with every row as
 verified.
@@ -99,7 +99,8 @@ low group reviewed as batches 63–70 (no security findings) and fixed in 0.12.6
 review sweep is complete (2026-11-15). Fix-diff review of 0.12.70–0.12.74: batch 72, fixed in
 0.12.75. 0.12.83: one `/simplify` (batch 80), one `/code-review` with older bugs (batch 81; CR10-1…CR10-5
 fixed) and one `/security-review` (no findings), all before commit. 0.12.85: one `/simplify` (batch 85), one
-`/code-review` with older bugs (batch 86, all fixed) and one `/security-review` (no findings), all before commit. 0.12.78–0.12.80: one `/simplify` (batch 77; SIM6-9…SIM6-14 skipped) and one fix-diff
+`/code-review` with older bugs (batch 86, all fixed) and one `/security-review` (no findings), all before commit. 0.12.86 and 0.12.87 together: one `/simplify`
+(batch 87), one `/code-review` with older bugs (batch 88, all fixed) and one `/security-review` (batch 89, two notes, fixed), then a second `/code-review` (batch 90, all fixed) and `/security-review` (batch 91, no findings, two notes), all before commit; tests pass (2026-12-30). 0.12.78–0.12.80: one `/simplify` (batch 77; SIM6-9…SIM6-14 skipped) and one fix-diff
 `/code-review` (batch 78; CR9-1…CR9-8 fixed, CR9-9, CR9-10 rejected), all before commit.
 Batches 44–46 (0.12.55–0.12.57): one `/simplify` (batch 51; SIM2-9…SIM2-12 skipped, SIM2-9 then
 fixed as CR-1) and one fix-diff `/code-review` (batch 52, all fixed) over their combined diff.
@@ -123,6 +124,8 @@ a fresh holdout; they no longer wait for K-1 (since 2026-10-28).
 | K-5 | Active config v2 is not an improvement over v1 on `benchmark-v1` (NDCG@10 +0.0195, P@5 −0.0333). | CLAUDE.md Phase 8b | open (a later config must win on `benchmark-v1`) |
 | K-6 | Expiring GitHub tokens are only partly checked with a real app. Seen 2026-12-27: the owner's app gives expiring tokens (access 8 hours, refresh token 182 days), stored at sign-in. Not checked: refused refresh, revocation with an expired token (mocked answers only). | OpenSpec `expiring-github-tokens` tasks 1.1, 5.3; CLAUDE_HISTORY 0.12.82 | open (before an app registered from 2027-01-05 is used) |
 | K-7 | A merged pull request counted as evidence for every main language of the project, also for those it did not touch. Measured 2026-12-28 on 8 public accounts: 101 of 249 pairs of project and language (41%). | OpenSpec `measure-pull-request-languages`, `pull-request-language-evidence` | closed in 0.12.85 (only languages whose files it changed; pushes and unread pull requests as before) |
+| K-8 | Two discovery changes are in the code before the owner's blind judging their designs ask for: lower star ceilings (at least as many relevant finds as the full plan, minus 2 of 20) and stored projects as candidates (as a share, minus 10 points). `DISCOVERY_STORED_MATCHES=0` turns off the second; the first has no switch. The time and memory of ranking the stored projects are not measured either. | OpenSpec `spread-star-ranges` 2.1, 2.2; `stored-projects-as-candidates` 1.4, 2.1, 2.2 | open |
+| K-9 | Three issue rules are in the code before the owner's blind judging their design asks for: technologies without code blocks and version lines plus the main language for labeled issues, `beginner` only with evidence, issues not ready to start left out. Accept when the mean grade of "only now" is not lower than that of "only before". Run `migrate`, then write the sheet, before any refresh or generation runs the new code. | OpenSpec `match-issues-by-content` 4.2, 4.3; `evidence-for-beginner-issues` 3.2; `issues-not-ready-to-start` 3.2 | open |
 
 ## Fixed by release
 
@@ -254,6 +257,11 @@ later reviews). Every verified row is in exactly one batch (A-10 dropped). All s
 | 84 | **Review of 0.12.84** | CR11-1 | `/code-review` (high, older bugs included) of the uncommitted 0.12.84 code after batch 83, 2026-12-28; checked by reading. Fixed in 0.12.84 (`partial-search-answers`). `/security-review` found nothing. |
 | 85 | **`/simplify` of 0.12.85** | SIM9-1…SIM9-12 | Four cleanup agents over the uncommitted 0.12.85 code, 2026-12-29. SIM9-1…SIM9-8 fixed; SIM9-9…SIM9-12 skipped. |
 | 86 | **Review of 0.12.85** | CR12-1…CR12-11 | `/code-review` (older bugs included) and `/security-review` (no findings) of the uncommitted 0.12.85 code after batch 85, 2026-12-29. All fixed in 0.12.85. CR12-11 was found by the test run after the fixes. |
+| 87 | **`/simplify` of 0.12.86 and 0.12.87** | SIM10-1…SIM10-5 | Four cleanup agents over the uncommitted code, 2026-12-29. All fixed in 0.12.87. |
+| 88 | **Review of 0.12.86 and 0.12.87** | CR13-1…CR13-6 | `/code-review` (older bugs included) after batch 87, 2026-12-29. All fixed in 0.12.87. |
+| 89 | **Security review of 0.12.86 and 0.12.87** | SEC2-1, SEC2-2 | `/security-review` after batch 88, 2026-12-29: no HIGH or MEDIUM findings, two notes. Both fixed in 0.12.87. |
+| 90 | **Second review of 0.12.87** | CR14-1…CR14-7 | `/code-review` (high, older bugs included) of the uncommitted code after batch 89, 2026-12-30. All fixed in 0.12.87. |
+| 91 | **Second security review of 0.12.87** | SEC3-1, SEC3-2 | `/security-review` after batch 90, 2026-12-30: no findings, two notes. SEC3-1 fixed in 0.12.87, SEC3-2 not needed. |
 
 Shipped: batch 1 in 0.12.1, 2 in 0.12.2, 3 in 0.12.3, 4 in 0.12.4, 5 and 12 in 0.12.5, 6 (with
 W-1…W-10) in 0.12.6, 7 and 13 in 0.12.7, 9 and 14 in 0.12.8, 10 and 15 in 0.12.9, 11 and 17 in
@@ -2259,3 +2267,63 @@ test run found CR12-11; everything passes since.
 | CR12-9 | older bug | `ranking/explain.py` | Interest names in lower case: "ai", "devops". | fixed: `in_sentence`; test |
 | CR12-10 | efficiency | `sync._read_changed_files` | A project that refuses access (403, 451) used up the budget at every sync. | fixed (owner's decision): the sync goes on with the next project; test |
 | CR12-11 | accessibility | `features/profile/HideableEntries.tsx` | After hiding an entry the focus fell back to the page when the answer came in the same render. | fixed: tied to the click, not to the running request; covered by the test that found it |
+
+## `/simplify` of 0.12.86 and 0.12.87 (2026-12-29)
+
+Batch 87. Source: four review agents (reuse, simplification, efficiency, altitude) over the uncommitted
+code of both versions. Fixes grouped here.
+
+| ID | Type | Where | Finding | Status |
+|---|---|---|---|---|
+| SIM10-1 | reuse | `issues/api.py`, `recommendations/api.py` | Repeated list pagination, query for dismissed projects and issue note fields. | fixed: `ListPagination`, `dismissed_by`, `IssueNotesSerializer` |
+| SIM10-2 | reuse | frontend lists | Two copies of filters in the address, the select and the pager. | fixed: `useListFilters`, `FilterSelect`, `Pager`, `IssueNotes` |
+| SIM10-3 | efficiency | issue list, discovery | Large columns loaded that nobody reads. | fixed: `defer`, `only` |
+| SIM10-4 | efficiency | `services/issues/offers.py` | Patterns that take quadratic time on many blank lines. | fixed: linear patterns |
+| SIM10-5 | simplification | `evaluation/sheet.py`, `repositories/setup.py` | Repeated reading of grades and of template files. | fixed: `graded_rows`, `has_issue_templates` |
+
+## Review of 0.12.86 and 0.12.87 (2026-12-29)
+
+Batch 88. Source: `/code-review --include-pre-existing` after batch 87 (its agent also ran the backend tests:
+5 failed, addressed since, not run again).
+
+| ID | Type | Where | Finding → failure | Status |
+|---|---|---|---|---|
+| CR13-1 | correctness | `services/issues/offers.py` | Questions and workarounds ("I can fix this by downgrading") counted as offers. | fixed; tests |
+| CR13-2 | correctness | `services/issues/labels.ready` | A topic label whose value is a status word made an issue "not ready". | fixed: `TOPIC_SCOPES`; test |
+| CR13-3 | correctness | `services/issues/technologies.py` | Sentences with a version or a list number were left out as version lines. | fixed (owner's decision: a line with other words counts); test |
+| CR13-4 | correctness | `services/discovery/service._stored_matches` | A project once found among the stored ones kept its place without competing again. | fixed (owner's decision): ranked again in every run; test |
+| CR13-5 | correctness | `services/discovery/service` | Candidates that expired or lost their place left records behind. | fixed: `_delete_candidates`; test |
+| CR13-6 | test | backend tests | Tests that expected older behaviour or missed the cases above. | fixed |
+
+## Security review of 0.12.86 and 0.12.87 (2026-12-29)
+
+Batch 89. Source: `/security-review` after batch 88: no HIGH or MEDIUM findings. Two notes, fixed by the
+owner's decision (`search-one-project` 1.6).
+
+| ID | Type | Where | Finding → failure | Status |
+|---|---|---|---|---|
+| SEC2-1 | hardening | `services/github/client.py` | GitHub's `private` field was not read: with a wider token scope a private project could be stored and offered to other users. | fixed: refused in the client, answered as "not found"; tests |
+| SEC2-2 | privacy | `services/repositories/analysis.py` | A failed analysis logged the project's name, which may be the last search. | fixed: logs the id; test |
+
+## Second review of 0.12.87 (2026-12-30)
+
+Batch 90. Source: `/code-review` (high, older bugs included) of the uncommitted code after batch 89.
+
+| ID | Type | Where | Finding → failure | Status |
+|---|---|---|---|---|
+| CR14-1 | bug | `services/matching/issues.py` | `main_language` counted HTML and CSS: invited issues of a Python project with much HTML were matched on HTML. | fixed: markup left out; test |
+| CR14-2 | bug | `services/keyword_search/service.py` | A project whose data was fresh kept its stored reason ("archived") after that had changed on GitHub. | fixed: eligibility is judged again after storing; test |
+| CR14-3 | bug | `issues/api.py`, `IssueListPage.tsx` | The technology filter offered HTML and CSS, which no issue ever has. | fixed: not accepted, not offered; tests |
+| CR14-4 | data loss | `issue_sheet.py` | An existing key file was overwritten, which made a graded sheet useless. | fixed: refused; test |
+| CR14-5 | bug | `services/issues/labels.py` | `C-tracking-issue`, `S-blocked` and `status-in-progress` counted as ready to start. | fixed; tests |
+| CR14-6 | bug (older) | `services/keyword_search/service.py` | A search GitHub answered only in part was shown as complete. | fixed: `KeywordSearch.incomplete`, said on the page; tests |
+| CR14-7 | privacy (older) | `services/github/client.py` | Pull request texts and authors stayed in the ETag cache for up to 24 hours. | fixed: `store=False`; test |
+
+## Second security review of 0.12.87 (2026-12-30)
+
+Batch 91. Source: `/security-review` after batch 90: no findings. Two notes.
+
+| ID | Type | Where | Finding → failure | Status |
+|---|---|---|---|---|
+| SEC3-1 | hardening | `services/github/client.py` | A GitHub answer without the `private` field was taken as public. | fixed: an invalid response; test |
+| SEC3-2 | privacy | stored repositories | Private rows stored before 0.12.87 with a wider token scope would stay until their refresh. | not needed: no installation ever ran with `GITHUB_OAUTH_SCOPES` set (owner) |

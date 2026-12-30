@@ -53,7 +53,8 @@ apps/frontend/e2e/.sessions.json
 .DS_Store
 Thumbs.db
 
-# Real-developer benchmark exports and judging sheets (README "Judging real developers")
+# Real-developer benchmark exports and judging sheets (README "Judging real developers"), also the
+# blind samples of a changed discovery or issue rule
 /judging/
 # Same, when a manage command path skips ../../ (commands run in apps/backend)
 /apps/backend/judging/

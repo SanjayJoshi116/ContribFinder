@@ -15,14 +15,15 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from issues.models import Difficulty, Issue
-from services.issues.labels import GOOD_FIRST_ISSUE, HELP_WANTED
-from services.profiling.taxonomy import SKILLS_BY_SLUG
+from services.issues.labels import GOOD_FIRST_ISSUE, HELP_WANTED, INVITING, ready
+from services.profiling.taxonomy import MARKUP, SKILLS_BY_SLUG, skill_for_linguist
 from services.ranking.config import DIFFICULTY_FIT_BEST, DIFFICULTY_FIT_WEIGHTED
 from services.text import join_names
 
 from .features import DeveloperFeatures
 from .signals import ZERO, Signal, signal_of
 
+EPIC = "epic"  # GitHub's issue type for a collection of tasks
 APPROACHABILITY_TEXT = {GOOD_FIRST_ISSUE: "good first issue", HELP_WANTED: "help wanted"}
 # Unknown means too few signals or signals that disagree (``classify.difficulty``).
 UNKNOWN_DIFFICULTY_TEXT = "Difficulty not estimated"
@@ -54,6 +55,7 @@ class MatchedIssue:
 @dataclass(frozen=True)
 class IssueMatch:
     issues: tuple[MatchedIssue, ...] = ()
+    total: int = 0  # relevant issues before the best were kept
     issue_fit: Signal = ZERO
     difficulty_fit: Signal = ZERO
 
@@ -64,18 +66,20 @@ NO_MATCH = IssueMatch()
 def load_issues(
     repository_ids: Iterable[int], now: datetime, max_age_days: int
 ) -> dict[int, list[IssueFeature]]:
-    """Eligible issues per repository: open, not locked, unassigned and updated within
-    ``max_age_days``. One query."""
+    """Eligible issues per repository: open, not locked, unassigned, updated within
+    ``max_age_days`` and ready to start (no epic, ``labels.ready``). One query."""
     ids = list(repository_ids)
     if not ids:
         return {}
-    rows = Issue.objects.filter(
+    eligible = Issue.objects.filter(
         repository_id__in=ids,
         state="open",
         is_locked=False,
         has_assignee=False,
         github_updated_at__gte=now - timedelta(days=max_age_days),
-    ).values_list(
+    ).exclude(github_type__iexact=EPIC)
+    rows = eligible.values_list(
+        "raw_labels",
         "id",
         "repository_id",
         "number",
@@ -87,7 +91,9 @@ def load_issues(
         "analyzed_at",
     )
     result: dict[int, list[IssueFeature]] = {}
-    for pk, repo_id, number, labels, ctype, difficulty, techs, updated, analyzed in rows:
+    for raw, pk, repo_id, number, labels, ctype, difficulty, techs, updated, analyzed in rows:
+        if not ready(raw):
+            continue
         result.setdefault(repo_id, []).append(
             IssueFeature(
                 id=pk,
@@ -109,6 +115,14 @@ def _name(slug: str) -> str:
     return skill.name if skill else slug
 
 
+def main_language(languages: Iterable[tuple[str, int]]) -> str | None:
+    """The skill of the language with the most code, markup left out as in
+    ``technologies.detect``; None when there is none or the catalog does not know it."""
+    skills = [(skill_for_linguist(name), size) for name, size in languages]
+    code = [item for item in skills if item[0] not in MARKUP]
+    return max(code, key=lambda item: item[1], default=(None, 0))[0]
+
+
 def _difficulty_text(level: str, fit: float) -> str:
     text = f"Estimated {level}-level"
     if fit >= 0.8:
@@ -119,9 +133,13 @@ def _difficulty_text(level: str, fit: float) -> str:
 
 
 def score_issue(
-    issue: IssueFeature, dev: DeveloperFeatures, params: Mapping[str, Any]
+    issue: IssueFeature,
+    dev: DeveloperFeatures,
+    params: Mapping[str, Any],
+    main_language: str | None = None,
 ) -> tuple[float, float, float, MatchedIssue]:
-    """``(tech, difficulty fit, approachability, scored issue)``."""
+    """``(tech, difficulty fit, approachability, scored issue)``. An issue the project offers to
+    contributors and that names no technology is matched by the project's ``main_language``."""
     weights = params["weights"]
     matched = [slug for slug in issue.technologies if dev.confidence(slug) > 0]
     tech = (
@@ -130,10 +148,11 @@ def score_issue(
         else 0.0
     )
     diff_fit = float(params["difficulty_fit"][dev.experience_level][issue.difficulty])
-    approach_label = next(
-        (label for label in (GOOD_FIRST_ISSUE, HELP_WANTED) if label in issue.labels), None
-    )
+    approach_label = next((label for label in INVITING if label in issue.labels), None)
     approach = float(params["approachability"][approach_label]) if approach_label else 0.0
+    language = main_language if approach_label and not issue.technologies else None
+    if language:
+        tech = dev.confidence(language)
     # What each part adds to the score; only a part that adds something gets a reason.
     contrib = {
         "technology": weights["technology"] * tech,
@@ -143,7 +162,18 @@ def score_issue(
     score = round(sum(contrib.values()), 4)
 
     parts: list[tuple[float, dict[str, Any]]] = []
-    if contrib["technology"] > 0:
+    if contrib["technology"] > 0 and language:
+        parts.append(
+            (
+                contrib["technology"],
+                {
+                    "type": "language",
+                    "text": f"The project's main language is {_name(language)}, which you use",
+                    "detail": {"language": {"slug": language, "name": _name(language)}},
+                },
+            )
+        )
+    elif contrib["technology"] > 0:
         names = [_name(slug) for slug in matched]
         parts.append(
             (
@@ -184,13 +214,16 @@ def score_issue(
     parts.sort(key=lambda p: -p[0])
     reasons = tuple(r for _, r in parts)
     # Like the reasons, relevance counts only parts that add to the score (a weight of 0 adds none).
-    mentions = contrib["technology"] > 0
-    relevant = mentions or contrib["approachability"] > 0
+    mentions = bool(matched) and contrib["technology"] > 0
+    relevant = contrib["technology"] > 0 or contrib["approachability"] > 0
     return tech, diff_fit, approach, MatchedIssue(issue, score, reasons, mentions, relevant)
 
 
 def match_issues(
-    issues: Iterable[IssueFeature], dev: DeveloperFeatures, params: Mapping[str, Any] | None
+    issues: Iterable[IssueFeature],
+    dev: DeveloperFeatures,
+    params: Mapping[str, Any] | None,
+    main_language: str | None = None,
 ) -> IssueMatch:
     """The developer's relevant issues in one repository (best first, at most
     ``per_recommendation``) and the two repository signals they produce. ``params`` is the
@@ -199,7 +232,7 @@ def match_issues(
         return NO_MATCH
     relevant: list[MatchedIssue] = []
     for issue in issues:
-        scored = score_issue(issue, dev, params)[3]
+        scored = score_issue(issue, dev, params, main_language)[3]
         if scored.relevant and scored.score >= params["min_score"]:
             relevant.append(scored)
     relevant.sort(
@@ -250,7 +283,9 @@ def match_issues(
     else:
         difficulty_fit = ZERO
 
-    return IssueMatch(issues=kept, issue_fit=issue_fit, difficulty_fit=difficulty_fit)
+    return IssueMatch(
+        issues=kept, total=len(relevant), issue_fit=issue_fit, difficulty_fit=difficulty_fit
+    )
 
 
 def snapshot(issues: Sequence[MatchedIssue]) -> dict[str, Any]:

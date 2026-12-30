@@ -129,7 +129,7 @@ def test_repeated_repository() -> None:
 
 def test_grade_without_repository() -> None:
     sheet = write_sheet(export())
-    with pytest.raises(SheetError, match="Row 8: a grade or note without a repository"):
+    with pytest.raises(SheetError, match="Row 8: a grade or note but no repository"):
         read_sheet(sheet + ",,,,,,,,2,\n")
     with pytest.raises(SheetError, match="Row 8"):
         read_sheet(sheet + ",,,,,,,,,see above\n")

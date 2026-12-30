@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.urls import URLPattern, URLResolver, include, path
 
 from developers.api import DeveloperProfileView, SkillCatalogView
+from issues.api import IssueListView
 from recommendations.api import RecommendationListView
 from recommendations.search_api import KeywordSearchView
 
@@ -17,6 +18,7 @@ api_v1: list[URLPattern | URLResolver] = [
     path("recommendations/", include("recommendations.urls")),
     path("keyword-search", KeywordSearchView.as_view(), name="keyword-search"),
     path("", include("feedback.urls")),
+    path("issues", IssueListView.as_view(), name="issues"),
     path("issues/", include("issues.urls")),
 ]
 

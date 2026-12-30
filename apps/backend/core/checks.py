@@ -457,6 +457,7 @@ POSITIVE_INT_SETTINGS = (
 # NUM_PROXIES: 0 trusts no forwarded header; a negative count would index forwarded addresses
 # wrongly (500s, or a client-chosen address).
 NON_NEGATIVE_INT_SETTINGS = (
+    "DISCOVERY_STORED_MATCHES",
     "SYNC_COOLDOWN_SECONDS",
     "KEYWORD_SEARCH_COOLDOWN_SECONDS",
     "REPO_DISCOVERED_GRACE_MINUTES",

@@ -3,7 +3,7 @@
 Finds open-source repositories and issues that match a developer's demonstrated skills and
 interests. It builds an evidence-backed profile from GitHub and explains every recommendation.
 
-**Version 0.12.85** (learning goals, a profile you can correct, evidence from what pull requests changed; MVP+). After signing in with
+**Version 0.12.87** (all fitting issues in one list, fewer false issue matches; MVP+). After signing in with
 GitHub, your public profile, README, repositories, dependencies and contributions are synced in
 the background and turned into an evidence-backed profile: skills (with the evidence behind each),
 interests and languages. You choose which of your repositories and
@@ -16,8 +16,10 @@ refresh everything, and delete your GitHub data or your account at any time
 (see the in-app privacy page). Each recommendation also lists the open issues that fit you, with
 their contribution type and an estimated difficulty (or "Not enough evidence"), and what was
 found at the project's root to help you set it up (CI, tests, a dev container, Docker Compose;
-shown, never scored). You can search your recommendations, or search GitHub by keyword: the
-keyword finds projects, your profile decides which ones fit. Ranking changes
+shown, never scored). The page "Issues" lists all of these issues together. You can search your recommendations, or search GitHub by keyword: the
+keyword finds projects, your profile decides which ones fit. The same search takes one project
+(`owner/name` or its GitHub address) and says whether it matches, or why not. When GitHub answers only in
+part, the page says that projects may be missing. Ranking changes
 are measured offline on a hand-judged benchmark before they count as improvements (see
 "Evaluating a ranking change"). Semantic matching comes later.
 
@@ -162,7 +164,10 @@ later syncs the rest. Repository discovery budgets, filters, staleness and
 activity thresholds (`DISCOVERY_*`, `REPO_*`, `ACTIVITY_THRESHOLDS`) are configured the same way.
 Every search query runs once per star band (`DISCOVERY_STAR_BANDS`, default `DISCOVERY_MIN_STARS`–999
 and 1000+), so the pool holds smaller projects as well as the most popular ones;
-`DISCOVERY_MAX_QUERIES` counts these requests (default 20). Repositories without a detected language
+`DISCOVERY_MAX_QUERIES` counts these requests (default 20). Every second query asks for fewer stars than
+the top of the band, since GitHub answers with the most starred first. A run also adds up to
+`DISCOVERY_STORED_MATCHES` projects that are already analyzed and rank best for the user (default 10,
+0 = none). Repositories without a detected language
 are rejected as `not_code`; suspected lists (named `awesome-*` or tagged with a
 `DISCOVERY_EXCLUDED_TOPICS` topic) are analyzed once and are `not_code` unless they declare
 manifest dependencies.
@@ -337,7 +342,8 @@ npm run manage -- discovery_report --since 30
 ```
 
 Shows how discovery's search budget was spent, from finished discovery runs: per strategy
-(language, skill, interest, topic search), per star band and per strategy and band, the
+(language, skill, interest, topic search), per star band, per strategy and band and per star ceiling
+(full or lowered; runs from before 0.12.86 count as full), the
 requests (and how many GitHub refused), the results, the rejections per reason (`no_license`,
 `archived`, …), the candidates recorded, results per request and the share of results recorded.
 Use it before changing queries, shares, bands or the budget: such a change alters what users
@@ -382,6 +388,25 @@ missing).
    npm run manage -- build_benchmark --name benchmark-v2 --out evaluation/benchmark-v2.json \
      --input evaluation/benchmark-v1.json --input ../../judging/real-a.json
    ```
+
+#### Judging issues
+
+The benchmark judges projects, not issues. After a change of the rules that choose issues, compare
+both choices blind, **before** the next refresh or generation runs with the new code (stop
+`npm start`; only the stored recommendations still hold the old choice). Run
+`npm run manage -- migrate` first: it adds columns the command reads and keeps the stored choice.
+
+```bash
+npm run manage -- issue_sheet --user-id 2 --sheet ../../judging/issues.csv --key ../../judging/issues-key.json
+# grade the sheet without opening the key, then:
+npm run manage -- issue_sheet --grades --sheet ../../judging/issues.csv --key ../../judging/issues-key.json
+```
+
+The command never overwrites an existing sheet or key: choose new names for another comparison.
+It prints the mean grade of the issues chosen "only before", "only now" and by "both". It reads
+stored data only and asks GitHub for nothing.
+
+#### After building
 
 Once `benchmark-v2.json` holds a judged real developer, it is the **selection benchmark**:
 `evaluate_ranking` uses it by default and reports the persona and real developers' means
@@ -547,6 +572,10 @@ PostgreSQL. Nothing calls GitHub: sign-in uses sessions created by a seed comman
 - **Docs-style repositories** with a code language and no list topic (for example
   `system-design-primer`) can pass the "not code" filter (K-4).
 - **Issue recommendations are not benchmarked**; only repository ranking is measured (K-3).
+- **Two discovery changes of 0.12.86 are not judged yet** (lower star ceilings, stored projects as
+  candidates): whether their finds are as relevant is open (K-8).
+- **The issue rules of 0.12.87 are not judged yet** (technologies, "beginner", not ready to start):
+  whether they choose better issues is open (K-9; "Judging issues").
 - **Public data only:** private repositories and private contributions are never read.
 
 Verified findings and their fix batches: [`Bug_Backlog.md`](Bug_Backlog.md). Release notes:

@@ -434,3 +434,19 @@ A pull request that cannot be read (not found, forbidden or another non-retryabl
 #### Scenario: GitHub limits the requests while files are read
 - **WHEN** the contributor links are stored, 10 of 30 pull requests are read, and GitHub then requires a wait above the configured maximum
 - **THEN** the links and the 10 are kept, the contributions step is recorded as unfinished, and the profile is built
+
+### Requirement: Private repositories refused
+The system SHALL NOT store, analyze or show a repository that GitHub marks as private, whatever the user's token may read. In a list or a search result it SHALL be left out; when it is asked for by name or ID, the answer SHALL be the same as for a repository that does not exist. This holds for the user's own repositories, those they contributed to, search results and a project checked by name, because stored repositories are shared by all users. An answer that does not say whether a repository is private SHALL be an unexpected response, never taken as public nor as a repository that is gone.
+
+#### Scenario: Private project checked by name
+- **WHEN** a user checks a project by name and GitHub returns it marked as private
+- **THEN** the outcome is `not_found`, and nothing about the project is stored
+
+#### Scenario: Answer without the marking
+- **WHEN** GitHub returns a repository without saying whether it is private
+- **THEN** the request fails as an unexpected response, and nothing is stored or removed because of it
+
+#### Scenario: Private repository of the user
+- **WHEN** GitHub's list of the user's repositories holds one marked as private
+- **THEN** the sync stores the others and leaves that one out
+

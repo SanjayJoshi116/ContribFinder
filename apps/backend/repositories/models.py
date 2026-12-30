@@ -30,6 +30,21 @@ class DiscoverySource(models.TextChoices):
     INTEREST_SEARCH = "interest_search"
     SIMILAR_REPO = "similar_repo"
     PREVIOUSLY_INTERACTED = "previously_interacted"
+    STORED_MATCH = "stored_match"  # already analyzed, and among the best for the developer
+
+
+class IssueLanguage(models.TextChoices):
+    """What the issue titles' script tells: a language, or only the script."""
+
+    CHINESE = "chinese"
+    JAPANESE = "japanese"
+    KOREAN = "korean"
+    CYRILLIC = "cyrillic"
+    ARABIC = "arabic"
+    HEBREW = "hebrew"
+    GREEK = "greek"
+    DEVANAGARI = "devanagari"
+    THAI = "thai"
 
 
 class Repository(models.Model):
@@ -85,6 +100,7 @@ class Repository(models.Model):
 
     # Community files and labels (null = not fetched yet).
     has_contributing = models.BooleanField(null=True, blank=True)
+    contributing_url = models.URLField(max_length=500, blank=True)
     has_code_of_conduct = models.BooleanField(null=True, blank=True)
     has_issue_templates = models.BooleanField(null=True, blank=True)
     has_pull_request_template = models.BooleanField(null=True, blank=True)
@@ -109,6 +125,13 @@ class Repository(models.Model):
     issues_synced_at = models.DateTimeField(null=True, blank=True)
     # The last issue fetch stopped at ISSUES_MAX_PAGES: older open issues were not stored.
     issues_truncated = models.BooleanField(default=False)
+    # The language or script of many issue titles; empty = none stands out. Shown, never scored.
+    issue_language = models.CharField(max_length=20, choices=IssueLanguage.choices, blank=True)
+    # Issue number (text) → when an open pull request that says it closes the issue last changed
+    # (ISO time), from the bounded sample read with the activity. Missing = none seen.
+    issue_pull_requests = models.JSONField(default=dict, blank=True)
+    # Issue number -> newest offer to work on it (ISO time). Null: comments never read.
+    issue_offers = models.JSONField(null=True, blank=True)
 
     class Meta:
         verbose_name_plural = "repositories"
@@ -246,6 +269,9 @@ class RepositorySnapshot(models.Model):
     prs_opened_90d = models.PositiveIntegerField(null=True, blank=True)
     prs_merged_90d = models.PositiveIntegerField(null=True, blank=True)
     prs_sample_capped = models.BooleanField(default=False)
+    # People outside the team, with at most two merged pull requests in the sample, who had one
+    # merged in the window. Shown, never scored.
+    occasional_mergers_90d = models.PositiveIntegerField(null=True, blank=True)
     contributors = models.PositiveIntegerField(null=True, blank=True)
     latest_release_at = models.DateTimeField(null=True, blank=True)
     activity_label = models.CharField(max_length=20, choices=ActivityLabel.choices)

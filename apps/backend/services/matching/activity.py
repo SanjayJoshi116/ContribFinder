@@ -34,6 +34,7 @@ class ActivityData:
     prs_sample_capped: bool
     contributors: int | None
     latest_release_at: datetime | None
+    occasional_mergers_90d: int | None = None
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,7 @@ class ActivitySignals:
     prs_opened_90d: int | None
     prs_merged_90d: int | None
     prs_sample_capped: bool
+    occasional_mergers_90d: int | None
     contributors: int | None
     latest_release_at: datetime | None
     activity_label: str
@@ -140,6 +142,7 @@ def compute_activity(
         prs_opened_90d=data.prs_opened_90d,
         prs_merged_90d=data.prs_merged_90d,
         prs_sample_capped=data.prs_sample_capped,
+        occasional_mergers_90d=data.occasional_mergers_90d,
         contributors=data.contributors,
         latest_release_at=data.latest_release_at,
         activity_label=activity_label(days, data.commits_90d, data.prs_merged_90d, thresholds),

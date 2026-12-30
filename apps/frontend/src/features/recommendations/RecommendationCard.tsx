@@ -11,7 +11,7 @@ import {
 import { countOf } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-import { ACTIVITY_TEXT, MATCH_TEXT, setupLine } from './messages'
+import { ACTIVITY_TEXT, MATCH_TEXT, issueLanguageText, setupLine } from './messages'
 import type { FromList } from './navigation'
 
 const MAX_TECHNOLOGIES = 8
@@ -136,6 +136,9 @@ export function RecommendationCard({
       <footer className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         {activity_label && <span>{ACTIVITY_TEXT[activity_label]}</span>}
         {setup && <span>{setup}</span>}
+        {recommendation.issue_language && (
+          <span>{issueLanguageText(recommendation.issue_language)}</span>
+        )}
         {recommendation.relevant_issue_count > 0 && (
           <Link
             to={`/app/recommendations/${recommendation.id}#relevant-issues`}

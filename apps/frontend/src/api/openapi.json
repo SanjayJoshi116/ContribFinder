@@ -336,10 +336,11 @@
                 "previously_interacted",
                 "similar_repo",
                 "skill_search",
+                "stored_match",
                 "topic_search"
               ]
             },
-            "description": "* `language_search` - Language Search\n* `topic_search` - Topic Search\n* `skill_search` - Skill Search\n* `interest_search` - Interest Search\n* `similar_repo` - Similar Repo\n* `previously_interacted` - Previously Interacted"
+            "description": "* `language_search` - Language Search\n* `topic_search` - Topic Search\n* `skill_search` - Skill Search\n* `interest_search` - Interest Search\n* `similar_repo` - Similar Repo\n* `previously_interacted` - Previously Interacted\n* `stored_match` - Stored Match"
           }
         ],
         "tags": ["discovery"],
@@ -544,6 +545,269 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/v1/issues": {
+      "get": {
+        "operationId": "issues_list",
+        "description": "The relevant issues of all the user's recommendations, best first. No score is exposed.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "contribution_type",
+            "schema": {
+              "type": "string",
+              "enum": ["bug_fix", "code", "design", "devops", "documentation", "feature", "testing"]
+            },
+            "description": "* `code` - Code\n* `documentation` - Documentation\n* `testing` - Testing\n* `bug_fix` - Bug Fix\n* `feature` - Feature\n* `devops` - Devops\n* `design` - Design"
+          },
+          {
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "type": "string",
+              "enum": ["good_first_issue", "help_wanted"]
+            },
+            "description": "Canonical label the issue carries.\n\n* `good_first_issue` - good_first_issue\n* `help_wanted` - help_wanted"
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "A page number within the paginated result set.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "required": false,
+            "in": "query",
+            "description": "Number of results to return per page.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "technology",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "actix",
+                "aiohttp",
+                "airflow",
+                "angular",
+                "ansible",
+                "assembly",
+                "astro",
+                "aws",
+                "axum",
+                "azure",
+                "bigquery",
+                "bootstrap",
+                "bun",
+                "c",
+                "cassandra",
+                "celery",
+                "clickhouse",
+                "clojure",
+                "cloudflare",
+                "cpp",
+                "crystal",
+                "csharp",
+                "cuda",
+                "cypress",
+                "d3",
+                "dart",
+                "dbt",
+                "deno",
+                "digitalocean",
+                "django",
+                "django-rest-framework",
+                "docker",
+                "dotnet",
+                "dynamodb",
+                "elasticsearch",
+                "electron",
+                "elixir",
+                "elm",
+                "erlang",
+                "eslint",
+                "express",
+                "fastapi",
+                "figma",
+                "firebase",
+                "flask",
+                "flutter",
+                "fortran",
+                "fsharp",
+                "gcp",
+                "gdscript",
+                "gin",
+                "git",
+                "github-actions",
+                "gitlab-ci",
+                "go",
+                "godot",
+                "grafana",
+                "graphql",
+                "groovy",
+                "grpc",
+                "haskell",
+                "helm",
+                "heroku",
+                "hibernate",
+                "httpx",
+                "hugging-face",
+                "java",
+                "javascript",
+                "jenkins",
+                "jest",
+                "jquery",
+                "julia",
+                "junit",
+                "jupyter",
+                "kafka",
+                "keras",
+                "kotlin",
+                "kubernetes",
+                "langchain",
+                "laravel",
+                "linux",
+                "lua",
+                "mariadb",
+                "matlab",
+                "matplotlib",
+                "mcp",
+                "mongodb",
+                "mongoose",
+                "mysql",
+                "neo4j",
+                "nestjs",
+                "netlify",
+                "nextjs",
+                "nginx",
+                "nim",
+                "nix",
+                "nodejs",
+                "numpy",
+                "nuxt",
+                "objective-c",
+                "ocaml",
+                "openai-sdk",
+                "openapi",
+                "opencv",
+                "pandas",
+                "perl",
+                "phoenix",
+                "php",
+                "playwright",
+                "polars",
+                "postgresql",
+                "postman",
+                "powershell",
+                "prisma",
+                "prometheus",
+                "pulumi",
+                "pydantic",
+                "pytest",
+                "python",
+                "pytorch",
+                "qt",
+                "r",
+                "rabbitmq",
+                "rails",
+                "react",
+                "react-native",
+                "redis",
+                "redux",
+                "ruby",
+                "rust",
+                "sass",
+                "scala",
+                "scikit-learn",
+                "scipy",
+                "selenium",
+                "serde",
+                "shell",
+                "snowflake",
+                "socketio",
+                "solidity",
+                "spark",
+                "spring",
+                "sql",
+                "sql-server",
+                "sqlalchemy",
+                "sqlite",
+                "storybook",
+                "streamlit",
+                "supabase",
+                "svelte",
+                "swift",
+                "swiftui",
+                "symfony",
+                "tailwindcss",
+                "tauri",
+                "tensorflow",
+                "terraform",
+                "threejs",
+                "tokio",
+                "typescript",
+                "unity",
+                "unreal-engine",
+                "vercel",
+                "vim",
+                "vite",
+                "vitest",
+                "vue",
+                "webassembly",
+                "webpack",
+                "xgboost",
+                "zig"
+              ]
+            },
+            "description": "Catalog skill slug the issue mentions, e.g. django.\n\n* `actix` - actix\n* `aiohttp` - aiohttp\n* `airflow` - airflow\n* `angular` - angular\n* `ansible` - ansible\n* `assembly` - assembly\n* `astro` - astro\n* `aws` - aws\n* `axum` - axum\n* `azure` - azure\n* `bigquery` - bigquery\n* `bootstrap` - bootstrap\n* `bun` - bun\n* `c` - c\n* `cassandra` - cassandra\n* `celery` - celery\n* `clickhouse` - clickhouse\n* `clojure` - clojure\n* `cloudflare` - cloudflare\n* `cpp` - cpp\n* `crystal` - crystal\n* `csharp` - csharp\n* `cuda` - cuda\n* `cypress` - cypress\n* `d3` - d3\n* `dart` - dart\n* `dbt` - dbt\n* `deno` - deno\n* `digitalocean` - digitalocean\n* `django` - django\n* `django-rest-framework` - django-rest-framework\n* `docker` - docker\n* `dotnet` - dotnet\n* `dynamodb` - dynamodb\n* `elasticsearch` - elasticsearch\n* `electron` - electron\n* `elixir` - elixir\n* `elm` - elm\n* `erlang` - erlang\n* `eslint` - eslint\n* `express` - express\n* `fastapi` - fastapi\n* `figma` - figma\n* `firebase` - firebase\n* `flask` - flask\n* `flutter` - flutter\n* `fortran` - fortran\n* `fsharp` - fsharp\n* `gcp` - gcp\n* `gdscript` - gdscript\n* `gin` - gin\n* `git` - git\n* `github-actions` - github-actions\n* `gitlab-ci` - gitlab-ci\n* `go` - go\n* `godot` - godot\n* `grafana` - grafana\n* `graphql` - graphql\n* `groovy` - groovy\n* `grpc` - grpc\n* `haskell` - haskell\n* `helm` - helm\n* `heroku` - heroku\n* `hibernate` - hibernate\n* `httpx` - httpx\n* `hugging-face` - hugging-face\n* `java` - java\n* `javascript` - javascript\n* `jenkins` - jenkins\n* `jest` - jest\n* `jquery` - jquery\n* `julia` - julia\n* `junit` - junit\n* `jupyter` - jupyter\n* `kafka` - kafka\n* `keras` - keras\n* `kotlin` - kotlin\n* `kubernetes` - kubernetes\n* `langchain` - langchain\n* `laravel` - laravel\n* `linux` - linux\n* `lua` - lua\n* `mariadb` - mariadb\n* `matlab` - matlab\n* `matplotlib` - matplotlib\n* `mcp` - mcp\n* `mongodb` - mongodb\n* `mongoose` - mongoose\n* `mysql` - mysql\n* `neo4j` - neo4j\n* `nestjs` - nestjs\n* `netlify` - netlify\n* `nextjs` - nextjs\n* `nginx` - nginx\n* `nim` - nim\n* `nix` - nix\n* `nodejs` - nodejs\n* `numpy` - numpy\n* `nuxt` - nuxt\n* `objective-c` - objective-c\n* `ocaml` - ocaml\n* `openai-sdk` - openai-sdk\n* `openapi` - openapi\n* `opencv` - opencv\n* `pandas` - pandas\n* `perl` - perl\n* `phoenix` - phoenix\n* `php` - php\n* `playwright` - playwright\n* `polars` - polars\n* `postgresql` - postgresql\n* `postman` - postman\n* `powershell` - powershell\n* `prisma` - prisma\n* `prometheus` - prometheus\n* `pulumi` - pulumi\n* `pydantic` - pydantic\n* `pytest` - pytest\n* `python` - python\n* `pytorch` - pytorch\n* `qt` - qt\n* `r` - r\n* `rabbitmq` - rabbitmq\n* `rails` - rails\n* `react` - react\n* `react-native` - react-native\n* `redis` - redis\n* `redux` - redux\n* `ruby` - ruby\n* `rust` - rust\n* `sass` - sass\n* `scala` - scala\n* `scikit-learn` - scikit-learn\n* `scipy` - scipy\n* `selenium` - selenium\n* `serde` - serde\n* `shell` - shell\n* `snowflake` - snowflake\n* `socketio` - socketio\n* `solidity` - solidity\n* `spark` - spark\n* `spring` - spring\n* `sql` - sql\n* `sql-server` - sql-server\n* `sqlalchemy` - sqlalchemy\n* `sqlite` - sqlite\n* `storybook` - storybook\n* `streamlit` - streamlit\n* `supabase` - supabase\n* `svelte` - svelte\n* `swift` - swift\n* `swiftui` - swiftui\n* `symfony` - symfony\n* `tailwindcss` - tailwindcss\n* `tauri` - tauri\n* `tensorflow` - tensorflow\n* `terraform` - terraform\n* `threejs` - threejs\n* `tokio` - tokio\n* `typescript` - typescript\n* `unity` - unity\n* `unreal-engine` - unreal-engine\n* `vercel` - vercel\n* `vim` - vim\n* `vite` - vite\n* `vitest` - vitest\n* `vue` - vue\n* `webassembly` - webassembly\n* `webpack` - webpack\n* `xgboost` - xgboost\n* `zig` - zig"
+          }
+        ],
+        "tags": ["issues"],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedIssueListItemList"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             },
@@ -2465,6 +2729,15 @@
             "readOnly": true,
             "nullable": true
           },
+          "prs_sample_capped": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "occasional_mergers_90d": {
+            "type": "integer",
+            "readOnly": true,
+            "nullable": true
+          },
           "contributors": {
             "type": "integer",
             "readOnly": true,
@@ -2487,8 +2760,10 @@
           "contributors",
           "days_since_push",
           "latest_release_at",
+          "occasional_mergers_90d",
           "open_issues",
-          "prs_merged_90d"
+          "prs_merged_90d",
+          "prs_sample_capped"
         ]
       },
       "BackgroundWorkEnum": {
@@ -2539,10 +2814,11 @@
           "skill_search",
           "interest_search",
           "similar_repo",
-          "previously_interacted"
+          "previously_interacted",
+          "stored_match"
         ],
         "type": "string",
-        "description": "* `language_search` - Language Search\n* `topic_search` - Topic Search\n* `skill_search` - Skill Search\n* `interest_search` - Interest Search\n* `similar_repo` - Similar Repo\n* `previously_interacted` - Previously Interacted"
+        "description": "* `language_search` - Language Search\n* `topic_search` - Topic Search\n* `skill_search` - Skill Search\n* `interest_search` - Interest Search\n* `similar_repo` - Similar Repo\n* `previously_interacted` - Previously Interacted\n* `stored_match` - Stored Match"
       },
       "CandidateRepository": {
         "type": "object",
@@ -3342,16 +3618,38 @@
           "github": {
             "$ref": "#/components/schemas/IssueGitHub"
           },
+          "project": {
+            "$ref": "#/components/schemas/IssueProject"
+          },
           "analysis": {
             "$ref": "#/components/schemas/IssueAnalysis"
           }
         },
-        "required": ["analysis", "github", "id"]
+        "required": ["analysis", "github", "id", "project"]
       },
       "IssueGitHub": {
         "type": "object",
         "description": "As GitHub sent it. ``body`` is plain text: render it escaped, never as HTML.",
         "properties": {
+          "open_pull_request_updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "nullable": true,
+            "description": "Last change of an open pull request that says it closes the issue; null when none was seen among the recently updated ones."
+          },
+          "offered_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "nullable": true,
+            "description": "Newest offer by somebody outside the project to work on the issue; null when none was seen."
+          },
+          "opened_by_project": {
+            "type": "boolean",
+            "readOnly": true,
+            "description": "Opened by an owner, member or collaborator. False when GitHub shows none."
+          },
           "repository_full_name": {
             "type": "string"
           },
@@ -3397,12 +3695,141 @@
           "created_at",
           "labels",
           "number",
+          "offered_at",
+          "open_pull_request_updated_at",
+          "opened_by_project",
           "repository_full_name",
           "state",
           "title",
           "updated_at",
           "url"
         ]
+      },
+      "IssueLanguageEnum": {
+        "enum": [
+          "chinese",
+          "japanese",
+          "korean",
+          "cyrillic",
+          "arabic",
+          "hebrew",
+          "greek",
+          "devanagari",
+          "thai"
+        ],
+        "type": "string",
+        "description": "* `chinese` - Chinese\n* `japanese` - Japanese\n* `korean` - Korean\n* `cyrillic` - Cyrillic\n* `arabic` - Arabic\n* `hebrew` - Hebrew\n* `greek` - Greek\n* `devanagari` - Devanagari\n* `thai` - Thai"
+      },
+      "IssueListItem": {
+        "type": "object",
+        "description": "A relevant issue as on the project page, with the recommendation it belongs to.",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "number": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "title": {
+            "type": "string",
+            "readOnly": true
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "readOnly": true
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "description": "Canonical label categories (ContribFinder analysis)."
+          },
+          "contribution_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ContributionTypeEnum"
+              }
+            ],
+            "readOnly": true
+          },
+          "difficulty": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DifficultyEnum"
+              }
+            ],
+            "readOnly": true,
+            "description": "Estimated; unknown when the evidence is not enough.\n\n* `beginner` - Beginner\n* `intermediate` - Intermediate\n* `advanced` - Advanced\n* `unknown` - Unknown"
+          },
+          "open_pull_request_updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "nullable": true,
+            "description": "Last change of an open pull request that says it closes the issue; null when none was seen among the recently updated ones."
+          },
+          "offered_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "nullable": true,
+            "description": "Newest offer by somebody outside the project to work on the issue; null when none was seen."
+          },
+          "opened_by_project": {
+            "type": "boolean",
+            "readOnly": true,
+            "description": "Opened by an owner, member or collaborator. False when GitHub shows none."
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IssueReason"
+            },
+            "readOnly": true
+          },
+          "recommendation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IssueRecommendation"
+              }
+            ],
+            "readOnly": true
+          }
+        },
+        "required": [
+          "contribution_type",
+          "difficulty",
+          "id",
+          "labels",
+          "number",
+          "offered_at",
+          "open_pull_request_updated_at",
+          "opened_by_project",
+          "reasons",
+          "recommendation",
+          "title",
+          "url"
+        ]
+      },
+      "IssueProject": {
+        "type": "object",
+        "description": "What helps to start in the project, for a reader who has not seen its page.",
+        "properties": {
+          "contributing_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The contributing guide on GitHub; empty when its address is not known."
+          },
+          "setup": {
+            "$ref": "#/components/schemas/Setup"
+          }
+        },
+        "required": ["contributing_url", "setup"]
       },
       "IssueReason": {
         "type": "object",
@@ -3421,9 +3848,9 @@
         "required": ["detail", "text", "type"]
       },
       "IssueReasonTypeEnum": {
-        "enum": ["technology", "difficulty", "approachability"],
+        "enum": ["technology", "language", "difficulty", "approachability"],
         "type": "string",
-        "description": "* `technology` - technology\n* `difficulty` - difficulty\n* `approachability` - approachability"
+        "description": "* `technology` - technology\n* `language` - language\n* `difficulty` - difficulty\n* `approachability` - approachability"
       },
       "IssueRecommendation": {
         "type": "object",
@@ -3518,6 +3945,23 @@
             "type": "integer",
             "description": "Repositories found that could not be analyzed, so their match is unknown."
           },
+          "incomplete": {
+            "type": "boolean",
+            "description": "GitHub answered the search only in part, so projects may be missing."
+          },
+          "outcome": {
+            "description": "Of a completed search for one project; null for a keyword.",
+            "nullable": true,
+            "readOnly": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutcomeEnum"
+              },
+              {
+                "$ref": "#/components/schemas/NullEnum"
+              }
+            ]
+          },
           "results": {
             "type": "array",
             "items": {
@@ -3528,9 +3972,11 @@
         },
         "required": [
           "analyzed_count",
+          "incomplete",
           "job",
           "keyword",
           "left_out_count",
+          "outcome",
           "results",
           "started_at",
           "unchecked_count"
@@ -3606,7 +4052,8 @@
           "keyword": {
             "type": "string",
             "minLength": 2,
-            "maxLength": 100
+            "description": "A keyword, or one project as owner/name or as its GitHub address.",
+            "maxLength": 500
           }
         },
         "required": ["keyword"]
@@ -3743,6 +4190,22 @@
           "pull_request_template"
         ]
       },
+      "OutcomeEnum": {
+        "enum": [
+          "match",
+          "no_match",
+          "not_found",
+          "own_repository",
+          "archived",
+          "fork",
+          "inactive",
+          "no_license",
+          "not_code",
+          "dismissed",
+          "unchecked"
+        ],
+        "type": "string"
+      },
       "PaginatedContributionList": {
         "type": "object",
         "required": ["count", "results"],
@@ -3851,6 +4314,34 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DismissedRepository"
+            }
+          }
+        }
+      },
+      "PaginatedIssueListItemList": {
+        "type": "object",
+        "required": ["count", "results"],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "example": 123
+          },
+          "next": {
+            "type": "string",
+            "nullable": true,
+            "format": "uri",
+            "example": "http://api.example.org/accounts/?page=4"
+          },
+          "previous": {
+            "type": "string",
+            "nullable": true,
+            "format": "uri",
+            "example": "http://api.example.org/accounts/?page=2"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IssueListItem"
             }
           }
         }
@@ -4147,6 +4638,18 @@
             "type": "integer",
             "readOnly": true
           },
+          "issue_language": {
+            "readOnly": true,
+            "description": "Language or script of many issue titles; empty when none stands out.\n\n* `chinese` - Chinese\n* `japanese` - Japanese\n* `korean` - Korean\n* `cyrillic` - Cyrillic\n* `arabic` - Arabic\n* `hebrew` - Hebrew\n* `greek` - Greek\n* `devanagari` - Devanagari\n* `thai` - Thai",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IssueLanguageEnum"
+              },
+              {
+                "$ref": "#/components/schemas/BlankEnum"
+              }
+            ]
+          },
           "generated_at": {
             "type": "string",
             "format": "date-time",
@@ -4159,6 +4662,7 @@
           "generated_at",
           "id",
           "is_new",
+          "issue_language",
           "match_label",
           "openness",
           "reasons",
@@ -4268,6 +4772,18 @@
             "type": "integer",
             "readOnly": true
           },
+          "issue_language": {
+            "readOnly": true,
+            "description": "Language or script of many issue titles; empty when none stands out.\n\n* `chinese` - Chinese\n* `japanese` - Japanese\n* `korean` - Korean\n* `cyrillic` - Cyrillic\n* `arabic` - Arabic\n* `hebrew` - Hebrew\n* `greek` - Greek\n* `devanagari` - Devanagari\n* `thai` - Thai",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IssueLanguageEnum"
+              },
+              {
+                "$ref": "#/components/schemas/BlankEnum"
+              }
+            ]
+          },
           "generated_at": {
             "type": "string",
             "format": "date-time",
@@ -4284,6 +4800,12 @@
             "type": "string",
             "readOnly": true
           },
+          "contributing_url": {
+            "type": "string",
+            "format": "uri",
+            "readOnly": true,
+            "description": "The contributing guide on GitHub; empty when its address is not known."
+          },
           "activity_signals": {
             "allOf": [
               {
@@ -4292,6 +4814,11 @@
             ],
             "nullable": true,
             "readOnly": true
+          },
+          "matching_issue_count": {
+            "type": "integer",
+            "readOnly": true,
+            "description": "Issues that fit before the best were kept; 0 when not recorded yet."
           },
           "issues": {
             "type": "array",
@@ -4306,12 +4833,15 @@
           "activity_label",
           "activity_signals",
           "contributed",
+          "contributing_url",
           "generated_at",
           "id",
           "is_new",
+          "issue_language",
           "issues",
           "languages",
           "match_label",
+          "matching_issue_count",
           "openness",
           "readme_excerpt",
           "reasons",
@@ -4396,6 +4926,25 @@
             "readOnly": true,
             "description": "Estimated; unknown when the evidence is not enough.\n\n* `beginner` - Beginner\n* `intermediate` - Intermediate\n* `advanced` - Advanced\n* `unknown` - Unknown"
           },
+          "open_pull_request_updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "nullable": true,
+            "description": "Last change of an open pull request that says it closes the issue; null when none was seen among the recently updated ones."
+          },
+          "offered_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "nullable": true,
+            "description": "Newest offer by somebody outside the project to work on the issue; null when none was seen."
+          },
+          "opened_by_project": {
+            "type": "boolean",
+            "readOnly": true,
+            "description": "Opened by an owner, member or collaborator. False when GitHub shows none."
+          },
           "reasons": {
             "type": "array",
             "items": {
@@ -4410,6 +4959,9 @@
           "id",
           "labels",
           "number",
+          "offered_at",
+          "open_pull_request_updated_at",
+          "opened_by_project",
           "reasons",
           "title",
           "url"

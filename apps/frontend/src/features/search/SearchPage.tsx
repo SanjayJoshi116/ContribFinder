@@ -98,8 +98,9 @@ export function SearchPage() {
         </h1>
         <p className="text-muted-foreground text-sm">
           The keyword finds projects on GitHub; your profile decides which ones fit and in what
-          order. Results are separate from your recommendations and do not change them. A new search
-          replaces the last one.
+          order. You can also check one project: enter its owner/name or its GitHub address. Results
+          are separate from your recommendations and do not change them. A new search replaces the
+          last one.
         </p>
         <form
           className="flex flex-wrap items-end gap-3"
@@ -107,14 +108,14 @@ export function SearchPage() {
           onSubmit={submit}
         >
           <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
-            Keyword
+            Keyword or project
             <input
               type="search"
               required
               minLength={2}
-              maxLength={100}
+              maxLength={500}
               name="keyword"
-              placeholder="For example: static analysis"
+              placeholder="For example: static analysis, or encode/httpx"
               className="bg-background h-8 rounded-md border px-2 text-sm"
             />
           </label>

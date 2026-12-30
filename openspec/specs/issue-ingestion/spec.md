@@ -65,3 +65,94 @@ Issues SHALL be a separate repository data type with their own last-fetched time
 - **WHEN** a repository no developer references any more is deleted
 - **THEN** its issues are deleted with it
 
+### Requirement: Language of a repository's issues
+With every fetch of a repository's issues the system SHALL store the language or script that many of its issue titles are written in, or none. A title counts for Japanese when it holds at least two kana characters, for Korean when it holds at least two Hangul characters, for Chinese when it holds at least two Han characters and does not count for Japanese or Korean, and for Cyrillic, Arabic, Hebrew, Greek, Devanagari or Thai script when it holds at least two of its letters. The value SHALL be the one with the most titles, when the repository has at least 5 stored issues and that one has at least 30% of their titles, and none otherwise. A failed fetch SHALL keep the stored value. It SHALL NOT be used by eligibility, scoring, reasons or the order of issues.
+
+#### Scenario: Mostly Chinese
+- **WHEN** 28 of 55 issue titles hold two or more Chinese characters
+- **THEN** the stored value is Chinese
+
+#### Scenario: Mixed title
+- **WHEN** a title reads "修复 TypeScript build error"
+- **THEN** it counts for Chinese
+
+#### Scenario: Japanese title with Han characters
+- **WHEN** a title holds Han characters and at least two kana
+- **THEN** it counts for Japanese, not for Chinese
+
+#### Scenario: Some titles only
+- **WHEN** 12 of 82 titles are Chinese
+- **THEN** no value is stored
+
+#### Scenario: Single symbols
+- **WHEN** titles hold a single Greek letter such as "λ calculus parser"
+- **THEN** they do not count for Greek
+
+#### Scenario: Few issues
+- **WHEN** a repository has 4 issues and all are Chinese
+- **THEN** no value is stored
+
+### Requirement: Issues mentioned by open pull requests
+When a repository's activity data is fetched, the system SHALL find the issues of that repository that its open pull requests say they close, from the same bounded sample of recently updated pull requests as the activity signals and without another request. A pull request mentions an issue when its title or description holds one of GitHub's closing keywords (close, closes, closed, fix, fixes, fixed, resolve, resolves, resolved, in any case, with an optional colon) followed by `#<number>`, `<owner>/<name>#<number>` or the issue's address, the last two only for the same repository. Text in HTML comments and code blocks SHALL be ignored.
+
+For each mentioned issue the system SHALL store its number and the latest time one of those pull requests was updated. It SHALL NOT store or log the pull request's text, number or author. Every fetch SHALL replace the stored set; a failed fetch SHALL keep it. The set SHALL NOT be used by eligibility, scoring, reasons or the order of issues.
+
+#### Scenario: Open pull request closes an issue
+- **WHEN** an open pull request updated on 24 December has "Fixes #123" in its description
+- **THEN** issue 123 is stored as mentioned, last changed on 24 December
+
+#### Scenario: Closed or merged pull request
+- **WHEN** only a closed or merged pull request names issue 123
+- **THEN** issue 123 is not stored as mentioned
+
+#### Scenario: Template text
+- **WHEN** a pull request's description holds "Fixes #123" only inside an HTML comment
+- **THEN** issue 123 is not stored as mentioned
+
+#### Scenario: Issue of another repository
+- **WHEN** a pull request of `org/tool` says "closes org/other#5"
+- **THEN** issue 5 of `org/tool` is not stored as mentioned
+
+#### Scenario: Plain reference
+- **WHEN** a pull request says "see #123" without a closing keyword
+- **THEN** issue 123 is not stored as mentioned
+
+#### Scenario: Two pull requests
+- **WHEN** two open pull requests close issue 123, updated on 3 and on 20 December
+- **THEN** the stored time is 20 December
+
+#### Scenario: Pull request gone
+- **WHEN** the next fetch no longer finds an open pull request for issue 123
+- **THEN** issue 123 is no longer stored as mentioned
+
+### Requirement: Offers to work on an issue
+When a repository's issues are refreshed, the system SHALL read one page of the repository's most recent issue comments and store, per open stored issue, the time of the newest comment in which somebody offers to work on it. An offer is a comment that holds one of a maintained list of phrases (such as "I'd like to work on this", "can I take this", "I'll open a PR", "assign me"), outside quoted lines and code. A question for help and the description of a workaround SHALL NOT count. Comments of owners, members and collaborators of the repository and of bots SHALL NOT count. The request SHALL be left out when no open issue with comments changed since the last issue refresh. An offer stored earlier SHALL be kept while its issue is stored and no newer one is found. Texts and authors of comments SHALL NOT be stored, cached or logged. A failure of this request SHALL be a failure of the issue fetch.
+
+#### Scenario: Offer found
+- **WHEN** a person from outside the project commented "I'd like to pick this up if that's okay" on open issue 28 on 5 December
+- **THEN** the repository has an offer for issue 28 with that date, and neither the text nor the person is stored
+
+#### Scenario: Member's comment
+- **WHEN** a member of the project comments "All yours if you want to pick it up"
+- **THEN** no offer is stored for that issue
+
+#### Scenario: Quoted offer
+- **WHEN** a comment only quotes another person's "I'd like to work on this" and adds a question
+- **THEN** it is not an offer
+
+#### Scenario: Question for help
+- **WHEN** somebody asks "How can I fix this?" or writes "I can fix this by downgrading to 1.2"
+- **THEN** it is not an offer
+
+#### Scenario: Nothing changed
+- **WHEN** no open issue with comments changed since the last issue refresh
+- **THEN** no comments are requested and the stored offers stay
+
+#### Scenario: Older offer beyond the page
+- **WHEN** an offer was stored last week and the newest page of comments no longer reaches back to it
+- **THEN** the offer stays stored while the issue is
+
+#### Scenario: Issue closed
+- **WHEN** an issue with an offer is no longer among the stored issues
+- **THEN** its offer is removed
+

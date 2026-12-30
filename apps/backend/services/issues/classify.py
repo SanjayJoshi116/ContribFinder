@@ -2,12 +2,14 @@
 
 Contribution type: canonical labels decide first, in a fixed priority order; title keywords
 only when no label applies, the earliest in the title winning (so a ``[Bug]:`` prefix beats a
-later "docs"); otherwise ``unknown``.
+later "docs"); words asking for a feature at the start of the title only when no other keyword
+applies; otherwise ``unknown``.
 
 Difficulty: every signal votes for a level or abstains. A level wins only with at least
 ``min_votes`` votes (configured, never fewer than two) and no vote for another level, so a
-label alone never decides and contradicting signals give ``unknown``. The evidence lists every
-signal, including abstentions.
+label alone never decides and contradicting signals give ``unknown``. ``beginner`` also needs a
+label or documentation work among its votes: a short text about one technology says nothing about
+how hard the work is. The evidence lists every signal, including abstentions.
 """
 
 from __future__ import annotations
@@ -56,6 +58,13 @@ def _keyword_pattern(words: Sequence[str]) -> re.Pattern[str]:
     return re.compile(rf"(?<![\w-])(?:{alternation})(?![\w-])", re.IGNORECASE)
 
 
+# "[Feature] ...", "feat(cli): ...", "Feature request: ..." or a verb at the start of the title.
+_FEATURE = re.compile(
+    r"^\W*(?:(feature request|feature|feat|enhancement|fr)(?:\([^)]*\))?!?\s*[\]:\uff1a\u3011]"
+    r"|(add|support|implement|allow)\b(?!\s*:))",
+    re.IGNORECASE,
+)
+
 _KEYWORDS = [(ctype, _keyword_pattern(words)) for ctype, words in KEYWORD_TYPES]
 
 # Difficulty-indicating label forms (after normalization and scope stripping).
@@ -76,6 +85,9 @@ def contribution_type(canonical: Sequence[str], title: str) -> tuple[str, dict[s
         # min keeps the first of equal starts, so _KEYWORDS order breaks a tie.
         _, ctype, match = min(found, key=lambda f: f[0])
         return str(ctype), {"by": "keyword", "value": match.group(0).lower()}
+    if feature := _FEATURE.match(title):
+        word = feature.group(1) or feature.group(2)
+        return str(CT.FEATURE), {"by": "keyword", "value": word.lower()}
     return str(CT.UNKNOWN), {}
 
 
@@ -90,6 +102,8 @@ LEVEL_VOTERS: dict[str, tuple[str, ...]] = {
     Difficulty.INTERMEDIATE: (S.LABEL, S.TECHNOLOGY_COUNT),
     Difficulty.ADVANCED: (S.LABEL, S.BODY_LENGTH, S.TECHNOLOGY_COUNT, S.COMMENTS),
 }
+# ``beginner`` needs a vote of one of these; the other signals only support it.
+BEGINNER_EVIDENCE = (S.LABEL, S.CONTRIBUTION_TYPE)
 MAX_LEVEL_VOTES = max(len(voters) for voters in LEVEL_VOTERS.values())
 
 
@@ -154,5 +168,7 @@ def difficulty(
     votes = {str(level): sum(s["vote"] == level for s in signals) for level in LEVELS}
     voted = [level for level, count in votes.items() if count]
     decided = len(voted) == 1 and votes[voted[0]] >= thresholds["min_votes"]
+    if decided and voted[0] == Difficulty.BEGINNER:
+        decided = any(s["vote"] and s["signal"] in BEGINNER_EVIDENCE for s in signals)
     level = voted[0] if decided else Difficulty.UNKNOWN
     return str(level), {"signals": signals, "votes": votes, "thresholds": dict(thresholds)}

@@ -12,7 +12,7 @@ from typing import Any
 
 from services.matching import signals as sig
 from services.matching.features import DeveloperFeatures, RepoData
-from services.matching.issues import NO_MATCH, IssueFeature, match_issues
+from services.matching.issues import NO_MATCH, IssueFeature, main_language, match_issues
 from services.matching.technologies import repository_technologies
 
 from .score import BASIS_SCORE, Scored, has_relevance, rank, score_candidate
@@ -49,7 +49,11 @@ def rank_pool(
     )
     scored = []
     for repo, techs, signals in computed:
-        match = match_issues(issues[repo.id], dev, issue_params) if repo.id in issues else NO_MATCH
+        match = (
+            match_issues(issues[repo.id], dev, issue_params, main_language(repo.languages))
+            if repo.id in issues
+            else NO_MATCH
+        )
         signals = {**signals, "issue_fit": match.issue_fit, "difficulty_fit": match.difficulty_fit}
         scored.append(score_candidate(repo, techs, signals, weights, params, match))
     return rank(

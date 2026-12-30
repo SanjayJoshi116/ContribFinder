@@ -228,7 +228,7 @@ A candidate that no discovery run has found for the configured retention period 
 
 After a run's analysis step has analyzed the repositories it planned, the run SHALL remove from the pool every candidate whose repository it analyzed and whose stored data now shows it is not a code project (the same `not_code` rule), SHALL record how many it removed, and SHALL record the pool size and band counts again. A cancelled or reclaimed run SHALL remove nothing at that point. Shared repository data SHALL NOT be deleted by this removal.
 
-The pool SHALL NOT exceed the configured size (default 300). When it would, the system SHALL keep the candidates first in the pool order (previously interacted, then best search rank, then most recently found, then repository name) and remove the rest. The cap SHALL apply before the run analyzes anything, so the run analyzes only kept candidates, in the same order. Because search ranks are counted per band, the kept pool SHALL contain candidates from every band that returned results. The discovery job SHALL record the number of pool candidates in each star band, counting a repository in the band whose range holds its current stars, under `below` when it has fewer stars than the lowest band, and under `other` when no band holds it. Deleting the developer profile SHALL delete its candidates and discovery records. Shared repository data SHALL NOT be deleted when a candidate is removed.
+The pool SHALL NOT exceed the configured size (default 300), not counting candidates whose repository the developer has dismissed. When it would, the system SHALL keep the candidates first in the pool order (previously interacted, then best search rank, then most recently found, then repository name) and remove the rest. The cap SHALL NOT remove a dismissed candidate, so that restoring it brings it back at once; the retention period SHALL still remove it. A run SHALL NOT analyze a repository the developer has dismissed. The recorded pool size and band counts SHALL leave dismissed candidates out. The cap SHALL apply before the run analyzes anything, so the run analyzes only kept candidates, in the same order. Because search ranks are counted per band, the kept pool SHALL contain candidates from every band that returned results. The discovery job SHALL record the number of pool candidates in each star band, counting a repository in the band whose range holds its current stars, under `below` when it has fewer stars than the lowest band, and under `other` when no band holds it. Deleting the developer profile SHALL delete its candidates and discovery records. Shared repository data SHALL NOT be deleted when a candidate is removed.
 
 #### Scenario: Expired candidate
 - **WHEN** a candidate was last found 31 days ago and the retention period is 30 days
@@ -277,6 +277,18 @@ The pool SHALL NOT exceed the configured size (default 300). When it would, the 
 #### Scenario: Candidate not analyzed this run
 - **WHEN** a pool candidate was not in the run's analysis plan
 - **THEN** the removal after analysis leaves it to the next run's pool step
+
+#### Scenario: Dismissed candidates make room
+- **WHEN** the cap is 40, the pool holds 45 candidates and the developer dismissed 5 of them
+- **THEN** none is removed by the cap, and the recorded pool size is 40
+
+#### Scenario: Dismissed candidate not analyzed
+- **WHEN** a dismissed candidate is first in the pool order and its data is stale
+- **THEN** the run does not analyze it, and the cap of analyses is used for other candidates
+
+#### Scenario: Restored candidate
+- **WHEN** the user restores a dismissed project that is still in their pool
+- **THEN** the next generation can recommend it again from its stored data, and the background task refreshes that data when it is stale
 
 ### Requirement: Discovery job
 Discovery SHALL run as a background job per user, tracked like a sync job: at most one active job per user, a status (PENDING, RUNNING, RETRYING, COMPLETED, FAILED or CANCELLED), attempts, a machine-readable error code on failure, and per-step status for the steps queries, search, interactions, pool and analysis, in that order. A retried job SHALL resume after its completed steps and completed per-item work. The repositories a run analyzes SHALL be chosen once, when its analysis step first starts, capped at the configured number per run (default 60); a resumed analysis step SHALL analyze only the rest of that choice and SHALL keep its recorded total. A discovery job SHALL NOT start for a user without an analyzed developer profile or without a connected GitHub account. HTTP requests SHALL NOT wait for discovery.
@@ -352,3 +364,4 @@ A state change made by the pool step's eligibility re-check (see "Candidate pool
 #### Scenario: Another developer's generation started during the run
 - **WHEN** developer A's discovery run starts at 10:00, developer B's generation starts at 10:10, and A's pool step at 10:20 makes a repository in both pools INDEXED and ineligible
 - **THEN** the repository's last transition time is 10:20, and the next freshness run starts a generation for B
+

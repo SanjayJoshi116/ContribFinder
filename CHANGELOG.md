@@ -7,6 +7,91 @@ the minor version (`0.x.0`).
 
 ## [Unreleased]
 
+## [0.12.87] - 2026-12-30
+
+Issues that fit you, in one list, with fewer false matches (OpenSpec `match-issues-by-content`,
+`evidence-for-beginner-issues`, `issues-not-ready-to-start`, `issue-kind-and-opener`, `issue-list`,
+`offers-on-issues`; ideas.md module `issues`). The API only gains fields, values and one endpoint
+(OpenAPI stays `2.0.0`). Migrations: `issues.0003`, `recommendations.0009`, `0010` and `repositories.0019`. No new
+scoring configuration, but other issues are recommended. New facts appear as each project is next
+refreshed.
+
+### Added
+
+- A page "Issues" with all issues that fit you across your recommended projects, best first, with
+  filters by type, label and technology (`GET /api/v1/issues`).
+- The issue page links the contributing guide and shows the project's setup facts.
+- "5 of 14 matching issues" when a project has more than are shown.
+- "Somebody offered to work on this" with the date, from the newest comments of the project. Only
+  issue numbers and dates are stored, never a comment or its author.
+- "Opened by the project" on issues that a member or the owner opened.
+- `issue_sheet` writes and evaluates a blind sheet that compares two choices of issues.
+
+### Changed
+
+- Technologies named only in code blocks or version lines of a bug form no longer count as what an
+  issue is about.
+- A "good first issue" or "help wanted" issue that names no technology is matched by the project's main
+  language, and says so.
+- An issue is called "beginner" only with a label or documentation work to support it, not because its
+  text is short.
+- Issues that their project marks as not ready (blocked, stale, needs triage, in progress, collections
+  of tasks and similar) are not recommended.
+- More words for "help wanted" are understood, and titles that ask for a feature have that type.
+- Every pool project that only the stored projects brought in is ranked again in each discovery run.
+
+### Fixed
+
+- Projects that lose their place in the pool are removed from it together with their search records.
+- The GitHub search says when GitHub answered only in part, so that projects may be missing.
+- Checking a project no longer gives a reason that has stopped being true, such as "it is archived".
+
+### Security
+
+- Private repositories are refused in the GitHub client, whatever a token may read. The app asks for no
+  access to them, but stored projects are shared by all users. An answer that does not say whether a
+  repository is private is an error, never taken as public.
+- Pull request texts and authors no longer stay in the GitHub request cache for up to 24 hours.
+- A failed analysis logs the project's id instead of its name, which a user may have searched for.
+
+## [0.12.86] - 2026-12-29
+
+More facts about each project, and discovery that looks further (OpenSpec `contribution-file-facts`,
+`issues-with-open-pull-requests`, `newcomer-merges`, `refresh-what-users-keep`, `issue-language-note`,
+`search-one-project`, `spread-star-ranges`, `stored-projects-as-candidates`; ideas.md module
+`repositories`). The API only gains fields and values (OpenAPI stays `2.0.0`). Migrations:
+`repositories.0014` to `0018` and `recommendations.0008`. No new scoring configuration, but discovery
+finds other projects. New facts appear as each project is next refreshed.
+
+### Added
+
+- Check one project: the GitHub search also takes `owner/name` or a GitHub address and says whether
+  the project matches your profile, or why ContribFinder does not recommend it.
+- A note on an issue that an open pull request already says it closes, with the date of that pull
+  request's last change. Only issue numbers and dates are stored, never texts.
+- How many occasional contributors had a pull request merged in the last 90 days. A minimum when the
+  project merges more than one page of pull requests; no names are stored.
+- "Many issues are written in Chinese" (or another language or script) on the card and the detail
+  page, from the titles of the stored issues.
+- The detail page links the project's contributing guide.
+- A discovery adds up to 10 projects ContribFinder has already analyzed and that rank best for you
+  (source `stored_match`, setting `DISCOVERY_STORED_MATCHES`, 0 turns it off). No extra search request.
+- `discovery_report` shows full and lowered star ceilings separately.
+
+### Changed
+
+- Every second discovery search asks for fewer stars than the top of its star band (20 to 271 instead
+  of 20 to 999), so that a run does not only find the most starred projects. Same number of requests.
+- Saved projects are kept up to date also when they are no longer among your candidates.
+- Hidden projects take no place in the candidate pool and are not analyzed again. Restoring one still
+  works at once.
+- The privacy page says that the last search may name a project.
+
+### Fixed
+
+- Issue templates in `.github/ISSUE_TEMPLATE` are found. GitHub's community profile reports only the
+  old single file, so most projects with templates were shown as having none.
+
 ## [0.12.85] - 2026-12-29
 
 A profile you can correct, and evidence that says what you did (OpenSpec

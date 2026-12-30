@@ -39,6 +39,7 @@ def repo_json(n: int, owner: str = "octocat", pushed: str = "2026-09-0{n}T10:00:
         "html_url": f"https://github.com/{owner}/r{n}",
         "fork": False,
         "archived": False,
+        "private": False,
         "topics": [f"topic{n}", "shared"],
         "pushed_at": pushed.format(n=n),
         **kw,

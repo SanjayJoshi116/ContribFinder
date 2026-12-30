@@ -9,9 +9,10 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from itertools import zip_longest
+from typing import Any
 
 from django.conf import settings
 
@@ -126,6 +127,16 @@ def band_of(stars: int, bands: Sequence[Band]) -> Band | None:
     return None
 
 
+def lower_ceiling(band: Band) -> Band:
+    """The band up to two thirds of it on a logarithmic scale (ten times the lower bound when
+    open): results come from the top of the range, so this finds other projects. The band itself
+    when that leaves nothing."""
+    low, high = band
+    start = max(low, 1)
+    ceiling = 10 * low if high is None else int(start * (high / start) ** (2 / 3))
+    return (low, ceiling) if ceiling > low else band
+
+
 def _stars(band: Band) -> str:
     low, high = band
     return f"stars:{low}..{high}" if high is not None else f"stars:>={low}"
@@ -140,15 +151,10 @@ class PlannedQuery:
     # The star band's label with more than one band, "" with one (plans stored before bands
     # were recorded load with "" too).
     band: str = ""
+    lowered: bool = False  # asked with a lower star ceiling than the band's
 
-    def as_json(self) -> dict[str, str]:
-        return {
-            "source": self.source,
-            "q": self.q,
-            "key": self.key,
-            "core": self.core,
-            "band": self.band,
-        }
+    def as_json(self) -> dict[str, Any]:
+        return asdict(self)
 
 
 def plan_queries(data: DiscoveryInput, cfg: QueryConfig) -> list[PlannedQuery]:
@@ -233,18 +239,26 @@ def plan_queries(data: DiscoveryInput, cfg: QueryConfig) -> list[PlannedQuery]:
             break
         covered = planned
     banded = len(cfg.bands) > 1
-    return [
-        PlannedQuery(
-            SOURCE_BY_STRATEGY[strategy],
-            f"{core} {qualifiers(data.login, data.now, cfg, band)}",
-            f"{key}@{index}" if banded else key,
-            core,
-            band_label(band) if banded else "",
-        )
+    chosen = [
+        (strategy, key, core)
         for strategy in STRATEGIES
         for key, core in cores.get(strategy, [])[: quotas[strategy]]
-        for index, band in enumerate(cfg.bands)
     ]
+    plan = []
+    for place, (strategy, key, core) in enumerate(chosen):
+        for index, band in enumerate(cfg.bands):
+            asked = lower_ceiling(band) if place % 2 else band  # every second query
+            plan.append(
+                PlannedQuery(
+                    SOURCE_BY_STRATEGY[strategy],
+                    f"{core} {qualifiers(data.login, data.now, cfg, asked)}",
+                    f"{key}@{index}" if banded else key,
+                    core,
+                    band_label(band) if banded else "",
+                    lowered=asked != band,
+                )
+            )
+    return plan
 
 
 def allocate(

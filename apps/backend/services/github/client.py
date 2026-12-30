@@ -15,11 +15,12 @@ import functools
 import hashlib
 import logging
 import time
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
 from django.conf import settings
@@ -28,6 +29,8 @@ from django.db import DatabaseError
 
 from accounts.models import User
 from core.backoff import Backoff
+from services.issues.mentions import closed_issues
+from services.issues.offers import is_offer
 
 from .credentials import usable_credential
 from .errors import (
@@ -58,6 +61,11 @@ PER_PAGE = 100
 EVENTS_MAX_PAGES = 3
 PULL_FILES_MAX_PAGES = 3
 LABELS_MAX_PAGES = 3
+GUIDE_URL_MAX_LENGTH = 500
+# How GitHub marks a repository's own team on a pull request, and how many merged pull requests in
+# the sample still make somebody an occasional contributor.
+TEAM = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+OCCASIONAL_MERGES = 2
 REDIRECTS = (301, 302, 307, 308)
 # Renames and transfers redirect once; more hops than this is a loop.
 MAX_REDIRECTS = 3
@@ -185,16 +193,22 @@ class CommunityProfile:
     has_code_of_conduct: bool
     has_issue_template: bool
     has_pull_request_template: bool
+    contributing_url: str = ""  # on github.com, or empty
 
 
 @dataclass(frozen=True)
 class PullSample:
     """Pull request counts over a window, from one page of recently updated PRs.
-    ``capped`` is True when the page was full and older PRs in the window may be missing."""
+    ``capped`` is True when the page was full and older PRs in the window may be missing.
+    ``occasional_mergers``: how many people outside the team, with few merged PRs in the page, had
+    one merged in the window. ``issue_mentions``: issue number → last update of the open PRs that
+    say they close it. No text and no account leaves the client."""
 
     opened: int
     merged: int
     capped: bool
+    occasional_mergers: int
+    issue_mentions: dict[int, datetime]
 
 
 @dataclass(frozen=True)
@@ -213,9 +227,12 @@ class IssueData:
     html_url: str
     created_at: datetime | None
     updated_at: datetime | None
+    type_name: str = ""  # GitHub's issue type, "" when the issue has none
+    opened_by_project: bool | None = None  # None when GitHub does not say
 
     @classmethod
     def from_api(cls, data: dict[str, Any]) -> IssueData:
+        association = data.get("author_association")
         return cls(
             github_id=int(data["id"]),
             number=int(data["number"]),
@@ -232,6 +249,8 @@ class IssueData:
             html_url=str(data["html_url"]),
             created_at=parse_dt(data.get("created_at")),
             updated_at=parse_dt(data.get("updated_at")),
+            type_name=str((data.get("type") or {}).get("name") or ""),
+            opened_by_project=association in TEAM if association else None,
         )
 
 
@@ -239,6 +258,20 @@ class IssueData:
 class IssuePage:
     issues: list[IssueData]
     truncated: bool
+
+
+# Repository rows are shared by all users, so a private one is refused here, for every caller, even
+# when a token may read it (``GITHUB_OAUTH_SCOPES``, a GitHub App's access).
+# An answer without the field is an invalid response (``KeyError``), never taken as public.
+def _public_repos(items: Iterable[dict[str, Any]]) -> list[GitHubRepo]:
+    return [GitHubRepo.from_api(item) for item in items if not item["private"]]
+
+
+def _public_repo(data: dict[str, Any]) -> GitHubRepo:
+    """The repository; a private one is answered as GitHub does without access."""
+    if data["private"]:
+        raise GitHubNotFound("The repository is private")
+    return GitHubRepo.from_api(data)
 
 
 def _repo_from_api_url(url: str) -> str:
@@ -363,7 +396,7 @@ class GitHubClient:
     @_parses_response
     def list_owned_repositories(self, login: str) -> tuple[list[GitHubRepo], bool]:
         page = self._paginate(f"/users/{login}/repos", {"type": "owner", "sort": "pushed"})
-        return [GitHubRepo.from_api(item) for item in page.items], page.truncated
+        return _public_repos(page.items), page.truncated
 
     @_parses_response
     def get_languages(self, full_name: str) -> dict[str, int]:
@@ -376,12 +409,12 @@ class GitHubClient:
 
     @_parses_response
     def get_repository(self, full_name: str) -> GitHubRepo:
-        return GitHubRepo.from_api(self._get(f"/repos/{full_name}").json())
+        return _public_repo(self._get(f"/repos/{full_name}").json())
 
     @_parses_response
     def get_repository_by_id(self, github_id: int) -> GitHubRepo:
         """The repository with this GitHub ID under its current name (renames, transfers)."""
-        return GitHubRepo.from_api(self._get(f"/repositories/{int(github_id)}").json())
+        return _public_repo(self._get(f"/repositories/{int(github_id)}").json())
 
     def list_root_contents(self, full_name: str) -> list[ContentEntry]:
         """Top-level entries of the default branch; ``[]`` for an empty repository."""
@@ -481,7 +514,7 @@ class GitHubClient:
         Raises GitHubValidationError (422) for a query GitHub rejects."""
         params = urlencode({"q": query, "per_page": min(limit, PER_PAGE)})
         data = self._get(f"/search/repositories?{params}").json()
-        found = [GitHubRepo.from_api(item) for item in data.get("items", [])[:limit]]
+        found = _public_repos(data.get("items", [])[:limit])
         return found, bool(data.get("incomplete_results"))
 
     @_parses_response
@@ -510,6 +543,7 @@ class GitHubClient:
             ),
             has_issue_template=bool(files.get("issue_template")),
             has_pull_request_template=bool(files.get("pull_request_template")),
+            contributing_url=_guide_url(files.get("contributing")),
         )
 
     @_parses_response
@@ -536,6 +570,32 @@ class GitHubClient:
             return IssuePage(issues=[], truncated=False)
         issues = [IssueData.from_api(item) for item in page.items if "pull_request" not in item]
         return IssuePage(issues=issues, truncated=page.truncated)
+
+    @_parses_response
+    def list_issue_offers(self, full_name: str) -> dict[int, datetime]:
+        """Issue number → newest offer to work on it, from the page of newest comments. Also
+        holds pull request numbers. Comments of the project's own people and of bots do not
+        count; texts and authors are never kept."""
+        try:
+            page = self._paginate(
+                f"/repos/{full_name}/issues/comments",
+                {"sort": "created", "direction": "desc"},
+                max_pages=1,
+                store=False,
+            )
+        except GitHubGone:
+            return {}
+        offers: dict[int, datetime] = {}
+        for comment in page.items:
+            outside = comment.get("author_association") not in TEAM
+            if not outside or (comment.get("user") or {}).get("type") == "Bot":
+                continue
+            created = parse_dt(comment.get("created_at"))
+            if created is None or not is_offer(comment.get("body") or ""):
+                continue
+            number = int(str(comment["issue_url"]).rsplit("/", 1)[1])
+            offers[number] = max(created, offers.get(number, created))
+        return offers
 
     @_parses_response
     def count_commits_since(self, full_name: str, since: datetime) -> int:
@@ -569,15 +629,29 @@ class GitHubClient:
         params = urlencode(
             {"state": "all", "sort": "updated", "direction": "desc", "per_page": PER_PAGE}
         )
-        items: list[dict[str, Any]] = self._get(f"/repos/{full_name}/pulls?{params}").json()
+        # Texts and authors of pull requests are never stored, the ETag cache included.
+        response = self._get(f"/repos/{full_name}/pulls?{params}", store=False)
+        items: list[dict[str, Any]] = response.json()
         opened = merged = 0
+        mentions: dict[int, datetime] = {}
         for pr in items:
             created, merged_at = parse_dt(pr.get("created_at")), parse_dt(pr.get("merged_at"))
             opened += bool(created and created >= since)
             merged += bool(merged_at and merged_at >= since)
+            updated = parse_dt(pr.get("updated_at"))
+            if pr.get("state") == "open" and updated:
+                title, body = str(pr.get("title") or ""), str(pr.get("body") or "")
+                for number in closed_issues(title, body, full_name):
+                    mentions[number] = max(updated, mentions.get(number, updated))
         oldest = parse_dt(items[-1].get("updated_at")) if items else None
         capped = len(items) >= PER_PAGE and oldest is not None and oldest >= since
-        return PullSample(opened=opened, merged=merged, capped=capped)
+        return PullSample(
+            opened=opened,
+            merged=merged,
+            capped=capped,
+            occasional_mergers=_occasional_mergers(items, since),
+            issue_mentions=mentions,
+        )
 
     @_parses_response
     def get_latest_release_date(self, full_name: str) -> datetime | None:
@@ -773,6 +847,33 @@ def _cached(call: Callable[..., Any], *args: Any) -> Any:
     """One ETag cache call, or None while the cache is failing in this process: the request
     is then sent without a condition and its result not stored."""
     return _cache_backoff.call(call, *args, fallback=lambda: None)
+
+
+def _guide_url(guide: Any) -> str:
+    """The guide's address when it can be shown as a link to GitHub, else empty."""
+    url = str((guide or {}).get("html_url") or "")
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return ""
+    trusted = parts.scheme == "https" and parts.netloc.lower() == "github.com"
+    return url if trusted and len(url) <= GUIDE_URL_MAX_LENGTH else ""
+
+
+def _occasional_mergers(pulls: Sequence[dict[str, Any]], since: datetime) -> int:
+    """People (never bots) outside the repository's team who had a pull request merged since
+    ``since`` and have at most ``OCCASIONAL_MERGES`` merged ones among ``pulls``."""
+    merges: Counter[str] = Counter()
+    recent: set[str] = set()
+    for pr in pulls:
+        author, merged_at = pr.get("user") or {}, parse_dt(pr.get("merged_at"))
+        if merged_at is None or author.get("type") != "User":
+            continue
+        login = str(author.get("login"))
+        merges[login] += 1
+        if merged_at >= since and pr.get("author_association") not in TEAM:
+            recent.add(login)
+    return sum(merges[login] <= OCCASIONAL_MERGES for login in recent)
 
 
 def _count_from_single_item_page(response: _Response) -> int:

@@ -1,24 +1,21 @@
 import { useIsMutating } from '@tanstack/react-query'
 import { memo, useEffect, useState } from 'react'
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 
 import { isWorking } from '@/app/jobTransitions'
+import { FilterSelect, type Option } from '@/components/FilterSelect'
 import { Loading } from '@/components/Loading'
+import { Pager } from '@/components/Pager'
 import { Button } from '@/components/ui/button'
 import { dismissMutationKey } from '@/features/feedback/api'
 import { type DismissedProject, DismissUndo } from '@/features/feedback/RecommendationActions'
-import { useDeveloperProfile, useSkills } from '@/features/profile/api'
-import { withoutHidden } from '@/features/profile/hiding'
+import { useDeveloperProfile } from '@/features/profile/api'
+import { useShownSkills } from '@/features/profile/hiding'
+import { useListFilters } from '@/lib/listFilters'
 import { useScrollToHash } from '@/lib/useScrollToHash'
 import { cn } from '@/lib/utils'
 
-import {
-  FILTER_KEYS,
-  type FilterKey,
-  type RecommendationFilters,
-  useRecommendationStatus,
-  useRecommendations,
-} from './api'
+import { FILTER_KEYS, type FilterKey, useRecommendationStatus, useRecommendations } from './api'
 import {
   ACTIVITY_OPTIONS,
   CONTRIBUTION_TYPE_OPTIONS,
@@ -26,7 +23,6 @@ import {
   FRAMEWORK_OPTIONS,
   LANGUAGE_OPTIONS,
   MATCH_OPTIONS,
-  type Option,
   SIZE_OPTIONS,
   emptyReason,
   isGenerating,
@@ -45,32 +41,13 @@ const FILTERS: { key: FilterKey; label: string; options: Option[] }[] = [
   { key: 'contribution_type', label: 'Contribution type', options: CONTRIBUTION_TYPE_OPTIONS },
 ]
 
-function OptionItems({ options }: { options: readonly Option[] }) {
-  return options.map((option) => (
-    <option key={option.value} value={option.value}>
-      {option.label}
-    </option>
-  ))
-}
-
 /** One API page (the backend's page size). */
 const FILTERS_MIN_COUNT = 20
-
-function readFilters(params: URLSearchParams): RecommendationFilters {
-  const filters: RecommendationFilters = {}
-  for (const key of FILTER_KEYS) {
-    const value = params.get(key)
-    if (value) filters[key] = value
-  }
-  const page = Number(params.get('page'))
-  if (Number.isInteger(page) && page > 1) filters.page = page
-  return filters
-}
 
 /** Recommended projects with URL-backed filters: a reload or shared link keeps them. */
 // memo: a refresh renders the dashboard again at every step of its progress.
 export const RecommendationList = memo(function RecommendationList() {
-  const [params, setParams] = useSearchParams()
+  const { filters, filtered, update, clear, goToPage } = useListFilters(FILTER_KEYS)
   const location = useLocation()
   const navigate = useNavigate()
   // A dismissal from the detail page arrives as navigation state. It is taken once: the state
@@ -81,17 +58,10 @@ export const RecommendationList = memo(function RecommendationList() {
     if (arrived) void navigate(location, { replace: true, state: null })
   }, [arrived, location, navigate])
   const closeUndo = () => setDismissed(null)
-  const filters = readFilters(params)
-  const filtered = FILTER_KEYS.some((key) => filters[key])
   const status = useRecommendationStatus()
   const list = useRecommendations(filters)
   const profile = useDeveloperProfile()
-  const skills = useSkills()
-  const ownSkills = withoutHidden(
-    skills.data?.results ?? [],
-    profile.data?.hidden_skills ?? [],
-    ({ skill }) => skill,
-  )
+  const ownSkills = useShownSkills()
   const own: Partial<Record<FilterKey, Option[]>> = {
     language: ownLanguages(profile.data?.languages ?? [], ownSkills),
     framework: ownFrameworks(ownSkills),
@@ -104,20 +74,8 @@ export const RecommendationList = memo(function RecommendationList() {
   // filter (e.g. from a shared link) always stays visible so it can be cleared.
   const showFilters = filtered || (status.data?.count ?? 0) > FILTERS_MIN_COUNT
 
-  const update = (key: FilterKey | 'page', value: string) => {
-    const next = new URLSearchParams(params)
-    if (value) next.set(key, value)
-    else next.delete(key)
-    if (key !== 'page') next.delete('page')
-    setParams(next, { replace: true })
-  }
-  const clearFilters = () => {
-    const next = new URLSearchParams(params)
-    for (const key of [...FILTER_KEYS, 'page']) next.delete(key)
-    setParams(next, { replace: true })
-  }
   const clearButton = (
-    <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+    <Button type="button" variant="ghost" size="sm" onClick={clear}>
       Clear filters
     </Button>
   )
@@ -152,17 +110,8 @@ export const RecommendationList = memo(function RecommendationList() {
       recoverTo = page - 1
   }
   useEffect(() => {
-    if (recoverTo === null) return
-    setParams(
-      (previous) => {
-        const next = new URLSearchParams(previous)
-        if (recoverTo > 1) next.set('page', String(recoverTo))
-        else next.delete('page')
-        return next
-      },
-      { replace: true },
-    )
-  }, [recoverTo, setParams])
+    if (recoverTo !== null) goToPage(recoverTo)
+  }, [recoverTo, goToPage])
 
   return (
     <section className="space-y-4" aria-labelledby="recommendations-heading">
@@ -213,34 +162,15 @@ export const RecommendationList = memo(function RecommendationList() {
           </Button>
           {FILTERS.map(({ key, label, options: common }) => {
             const split = splitOptions(own[key] ?? [], common)
-            const options = [...split.own, ...split.more]
             return (
-              <label key={key} className="flex flex-col gap-1 text-xs">
-                {label}
-                <select
-                  className="bg-background h-8 rounded-md border px-2 text-sm"
-                  value={filters[key] ?? ''}
-                  onChange={(event) => update(key, event.target.value)}
-                >
-                  <option value="">Any</option>
-                  {split.own.length > 0 ? (
-                    <>
-                      <optgroup label="In your profile">
-                        <OptionItems options={split.own} />
-                      </optgroup>
-                      <optgroup label="More">
-                        <OptionItems options={split.more} />
-                      </optgroup>
-                    </>
-                  ) : (
-                    <OptionItems options={split.more} />
-                  )}
-                  {/* A value from a link that is not an option is still shown as selected. */}
-                  {filters[key] && !options.some((option) => option.value === filters[key]) && (
-                    <option value={filters[key]}>{filters[key]}</option>
-                  )}
-                </select>
-              </label>
+              <FilterSelect
+                key={key}
+                label={label}
+                value={filters[key]}
+                own={split.own}
+                options={split.more}
+                onChange={(value) => update(key, value)}
+              />
             )
           })}
           {filtered && clearButton}
@@ -292,27 +222,13 @@ export const RecommendationList = memo(function RecommendationList() {
               />
             ))}
           </div>
-          {(list.data.previous || list.data.next) && (
-            <nav className="flex items-center gap-3" aria-label="Recommendation pages">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={stale || !list.data.previous}
-                onClick={() => update('page', page > 2 ? String(page - 1) : '')}
-              >
-                Previous
-              </Button>
-              <span className="text-muted-foreground text-xs">Page {page}</span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={stale || !list.data.next}
-                onClick={() => update('page', String(page + 1))}
-              >
-                Next
-              </Button>
-            </nav>
-          )}
+          <Pager
+            label="Recommendation pages"
+            page={page}
+            links={list.data}
+            disabled={stale}
+            onPage={goToPage}
+          />
         </>
       )}
     </section>

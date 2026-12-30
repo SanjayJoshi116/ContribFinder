@@ -68,7 +68,8 @@ const CATEGORIES: Category[] = [
   },
   {
     name: 'Keyword search and its results',
-    purpose: 'The last keyword you searched for on GitHub and the matching projects it found.',
+    purpose:
+      'The last keyword or project you searched for on GitHub and the matching projects it found.',
     retention:
       'Until your next search, or until you delete your GitHub data, disconnect GitHub or delete your account.',
   },

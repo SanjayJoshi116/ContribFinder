@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
 
@@ -53,6 +53,7 @@ from services.github.storage import (
 from services.github.text import cut_bytes
 from services.issues import labels
 from services.issues.analysis import IssueInput, analyze
+from services.issues.language import issue_language
 from services.matching.activity import WINDOW_DAYS, ActivityData, compute_activity
 
 from . import backlog, lifecycle, setup
@@ -82,6 +83,8 @@ ISSUE_FIELDS = (
     "state",
     "is_locked",
     "has_assignee",
+    "github_type",
+    "opened_by_project",
     "comments",
     "html_url",
     "github_created_at",
@@ -109,11 +112,14 @@ class _Fetched:
     readme: str | None = None
     readme_fetched: bool = False
     community: CommunityProfile | None = None
+    has_issue_templates: bool = False  # fetched with the community files
     labels: list[str] | None = None
     dependencies: dict[tuple[str, str], str] | None = None
     setup: SetupFacts | None = None  # fetched with the dependencies
     activity: ActivityData | None = None
+    issue_mentions: dict[int, datetime] = field(default_factory=dict)  # with the activity
     issues: IssuePage | None = None
+    offers: dict[int, datetime] | None = None  # with the issues; None when not asked for
 
 
 def merge_issue_pages(recent: IssuePage, labeled: list[IssuePage]) -> IssuePage:
@@ -168,9 +174,8 @@ class RepositoryAnalysisService:
                 code = next(code for cls, code in ERROR_CODES if isinstance(exc, cls))
                 if not lifecycle.fail(repo, code):
                     return Outcome.SKIPPED  # reclaimed meanwhile: the other analysis decides
-                logger.info(
-                    "Repository %s failed: %s (%s)", repo.full_name, code, type(exc).__name__
-                )
+                # By id: a user may have searched for the project by its name.
+                logger.info("Repository %s failed: %s (%s)", repo.pk, code, type(exc).__name__)
                 return Outcome.FAILED
             # Fetched by the stored name only when no metadata was fetched (an identity check
             # may have added it): a rename in our database meanwhile discards the data.
@@ -221,6 +226,10 @@ class RepositoryAnalysisService:
         if "community" in parts:
             self._between_parts(repo)
             out.community = c.get_community_profile(name)
+            # GitHub's profile reports only the old single file, not the template directory.
+            out.has_issue_templates = out.community.has_issue_template or setup.has_issue_templates(
+                c.list_contents(name, setup.ISSUE_TEMPLATES_PATH)
+            )
             out.labels = c.list_label_names(name)
         if "dependencies" in parts:
             self._between_parts(repo)
@@ -250,7 +259,9 @@ class RepositoryAnalysisService:
                 prs_sample_capped=pulls.capped,
                 contributors=contributors,
                 latest_release_at=release,
+                occasional_mergers_90d=pulls.occasional_mergers,
             )
+            out.issue_mentions = pulls.issue_mentions
         if "issues" in parts:
             self._between_parts(repo)
             recent = c.list_open_issues(name)
@@ -262,7 +273,19 @@ class RepositoryAnalysisService:
                     self._between_parts(repo)  # cancel check and claim renewal per request
                     labeled.append(c.list_open_issues(name, label=label))
             out.issues = merge_issue_pages(recent, labeled)
+            if self._comments_changed(repo, out.issues.issues):
+                self._between_parts(repo)
+                out.offers = c.list_issue_offers(name)
         return out
+
+    def _comments_changed(self, repo: Repository, fetched: list[IssueData]) -> bool:
+        """Whether an issue with comments changed since the last fetch (a comment changes its
+        update time), or the comments were never read."""
+        commented = [i for i in fetched if i.comments]
+        if repo.issue_offers is None or not commented:
+            return bool(commented)
+        stored = dict(repo.issues.values_list("github_id", "github_updated_at"))
+        return any(stored.get(i.github_id) != i.updated_at for i in commented)
 
     def _identity(self, repo: Repository) -> tuple[bool, GitHubRepo | None]:
         """``(confirmed, found)``: confirmed when GitHub still serves this GitHub ID under the
@@ -318,13 +341,15 @@ class RepositoryAnalysisService:
             categories = {labels.category(name) for name in f.labels or []}
             repo.has_contributing = f.community.has_contributing
             repo.has_code_of_conduct = f.community.has_code_of_conduct
-            repo.has_issue_templates = f.community.has_issue_template
+            repo.contributing_url = f.community.contributing_url
+            repo.has_issue_templates = f.has_issue_templates
             repo.has_pull_request_template = f.community.has_pull_request_template
             repo.has_good_first_issue_label = labels.GOOD_FIRST_ISSUE in categories
             repo.has_help_wanted_label = labels.HELP_WANTED in categories
             repo.community_synced_at = now
             fields += [
                 "has_contributing",
+                "contributing_url",
                 "has_code_of_conduct",
                 "has_issue_templates",
                 "has_pull_request_template",
@@ -345,13 +370,23 @@ class RepositoryAnalysisService:
             fields += ["has_ci", "has_tests", "has_dev_environment", "has_docker_compose"]
         if f.activity is not None:
             self._store_snapshot(repo, f.activity, now)
+            repo.issue_pull_requests = {
+                str(number): updated.isoformat() for number, updated in f.issue_mentions.items()
+            }
             repo.activity_synced_at = now
-            fields.append("activity_synced_at")
+            fields += ["issue_pull_requests", "activity_synced_at"]
         if f.issues is not None:
             self._store_issues(repo, f.issues.issues, now)
             repo.issues_synced_at = now
             repo.issues_truncated = f.issues.truncated
-            fields += ["issues_synced_at", "issues_truncated"]
+            repo.issue_language = issue_language([issue.title for issue in f.issues.issues])
+            if repo.issue_offers is not None or f.offers is not None:
+                # The page of comments reaches back only so far: earlier offers stay.
+                found = {str(n): at.isoformat() for n, at in (f.offers or {}).items()}
+                known = {**(repo.issue_offers or {}), **found}
+                numbers = {str(issue.number) for issue in f.issues.issues}
+                repo.issue_offers = {n: at for n, at in known.items() if n in numbers}
+            fields += ["issues_synced_at", "issues_truncated", "issue_language", "issue_offers"]
         if fields:
             repo.save(update_fields=fields)
         return topics, has_dependencies
@@ -407,6 +442,8 @@ class RepositoryAnalysisService:
                 "state": data.state,
                 "is_locked": data.is_locked,
                 "has_assignee": data.has_assignee,
+                "github_type": data.type_name[:100],
+                "opened_by_project": bool(data.opened_by_project),
                 "comments": data.comments,
                 "html_url": data.html_url,
                 "github_created_at": data.created_at,

@@ -11,8 +11,9 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from issues.models import ContributionType, Difficulty, RecommendedIssue
+from jobs.models import JobStatus
 from jobs.serializers import SyncJobSerializer
-from repositories.models import ActivityLabel, Repository, RepositorySnapshot
+from repositories.models import ActivityLabel, IssueLanguage, Repository, RepositorySnapshot
 from repositories.serializers import CandidateRepositorySerializer
 from services.keyword_search import query
 from services.matching.features import current_activity
@@ -25,6 +26,7 @@ from .models import (
     Recommendation,
     RecommendationReason,
     RepositorySize,
+    SearchOutcome,
 )
 
 # Markdown marks, never word characters: `_` only at a word's edge (``my_package`` keeps it),
@@ -59,12 +61,36 @@ class ReasonSerializer(serializers.ModelSerializer[RecommendationReason]):
 
 
 class IssueReasonSerializer(serializers.Serializer[dict[str, Any]]):
-    type = serializers.ChoiceField(choices=["technology", "difficulty", "approachability"])
+    type = serializers.ChoiceField(
+        choices=["technology", "language", "difficulty", "approachability"]
+    )
     text = serializers.CharField()
     detail = serializers.DictField()
 
 
-class RelevantIssueSerializer(serializers.ModelSerializer[RecommendedIssue]):
+class IssueNotesSerializer(serializers.Serializer[RecommendedIssue]):
+    """What is known about work on the issue: in the relevant issues and the issue detail."""
+
+    open_pull_request_updated_at = serializers.DateTimeField(
+        allow_null=True,
+        read_only=True,
+        help_text="Last change of an open pull request that says it closes the issue; "
+        "null when none was seen among the recently updated ones.",
+    )
+    offered_at = serializers.DateTimeField(
+        allow_null=True,
+        read_only=True,
+        help_text="Newest offer by somebody outside the project to work on the issue; null when "
+        "none was seen.",
+    )
+    opened_by_project = serializers.BooleanField(
+        source="issue.opened_by_project",
+        read_only=True,
+        help_text="Opened by an owner, member or collaborator. False when GitHub shows none.",
+    )
+
+
+class RelevantIssueSerializer(IssueNotesSerializer, serializers.ModelSerializer[RecommendedIssue]):
     """A relevant issue of a recommendation, without its internal score."""
 
     id = serializers.IntegerField(source="issue.id", read_only=True)
@@ -98,6 +124,9 @@ class RelevantIssueSerializer(serializers.ModelSerializer[RecommendedIssue]):
             "labels",
             "contribution_type",
             "difficulty",
+            "open_pull_request_updated_at",
+            "offered_at",
+            "opened_by_project",
             "reasons",
         ]
         read_only_fields = fields
@@ -170,6 +199,13 @@ class RecommendationSerializer(serializers.ModelSerializer[Recommendation]):
         read_only=True, help_text="A merged pull request or push of the user there is stored."
     )
     relevant_issue_count = serializers.IntegerField(read_only=True)
+    issue_language = serializers.ChoiceField(
+        choices=IssueLanguage.choices,
+        allow_blank=True,
+        read_only=True,
+        source="repository.issue_language",
+        help_text="Language or script of many issue titles; empty when none stands out.",
+    )
 
     class Meta:
         model = Recommendation
@@ -188,6 +224,7 @@ class RecommendationSerializer(serializers.ModelSerializer[Recommendation]):
             "is_new",
             "contributed",
             "relevant_issue_count",
+            "issue_language",
             "generated_at",
         ]
         read_only_fields = fields
@@ -206,6 +243,8 @@ class ActivitySignalsSerializer(serializers.ModelSerializer[RepositorySnapshot])
             "days_since_push",
             "commits_90d",
             "prs_merged_90d",
+            "prs_sample_capped",
+            "occasional_mergers_90d",
             "contributors",
             "latest_release_at",
             "open_issues",
@@ -216,7 +255,16 @@ class ActivitySignalsSerializer(serializers.ModelSerializer[RepositorySnapshot])
 class RecommendationDetailSerializer(RecommendationSerializer):
     languages = serializers.SerializerMethodField()
     readme_excerpt = serializers.SerializerMethodField()
+    contributing_url = serializers.URLField(
+        source="repository.contributing_url",
+        read_only=True,
+        help_text="The contributing guide on GitHub; empty when its address is not known.",
+    )
     activity_signals = serializers.SerializerMethodField()
+    matching_issue_count = serializers.IntegerField(
+        read_only=True,
+        help_text="Issues that fit before the best were kept; 0 when not recorded yet.",
+    )
     issues = RelevantIssueSerializer(
         source="recommended_issues", many=True, read_only=True, help_text="Best first."
     )
@@ -226,7 +274,9 @@ class RecommendationDetailSerializer(RecommendationSerializer):
             *RecommendationSerializer.Meta.fields,
             "languages",
             "readme_excerpt",
+            "contributing_url",
             "activity_signals",
+            "matching_issue_count",
             "issues",
         ]
         read_only_fields = fields
@@ -264,13 +314,18 @@ class RecommendationStatusSerializer(serializers.Serializer[dict[str, Any]]):
 
 
 class KeywordSearchStartSerializer(serializers.Serializer[dict[str, Any]]):
-    keyword = serializers.CharField(min_length=query.MIN_LENGTH, max_length=query.MAX_LENGTH)
+    keyword = serializers.CharField(
+        min_length=query.MIN_LENGTH,
+        max_length=query.MAX_INPUT_LENGTH,
+        help_text="A keyword, or one project as owner/name or as its GitHub address.",
+    )
 
     def validate_keyword(self, value: str) -> str:
-        keyword = query.normalize(value)
+        keyword = query.project(value) or query.normalize(value)
         if keyword is None:
             raise serializers.ValidationError(
-                f"Use at most {query.MAX_WORDS} words of letters, digits and . + # - _"
+                f"Use at most {query.MAX_WORDS} words ({query.MAX_LENGTH} characters) of letters, "
+                "digits and . + # - _, or one project as owner/name."
             )
         return keyword
 
@@ -312,4 +367,16 @@ class KeywordSearchSerializer(serializers.Serializer[KeywordSearch | dict[str, A
     unchecked_count = serializers.IntegerField(
         help_text="Repositories found that could not be analyzed, so their match is unknown."
     )
+    incomplete = serializers.BooleanField(
+        help_text="GitHub answered the search only in part, so projects may be missing."
+    )
+    outcome = serializers.SerializerMethodField(
+        help_text="Of a completed search for one project; null for a keyword."
+    )
     results = KeywordSearchResultSerializer(many=True, help_text="Best first.")
+
+    @extend_schema_field(serializers.ChoiceField(choices=SearchOutcome.choices, allow_null=True))
+    def get_outcome(self, obj: KeywordSearch | dict[str, Any]) -> str | None:
+        if isinstance(obj, dict) or obj.job.status != JobStatus.COMPLETED:
+            return None  # a rule may already be recorded while the job runs
+        return obj.outcome or None

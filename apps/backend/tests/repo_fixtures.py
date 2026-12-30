@@ -33,6 +33,7 @@ def repo_payload(full_name: str, github_id: int, **extra: Any) -> dict[str, Any]
         "language": "Python",
         "fork": False,
         "archived": False,
+        "private": False,
         "topics": ["python", "http"],
         "license": {"spdx_id": "MIT"},
         "pushed_at": (timezone.now() - timedelta(days=3)).isoformat(),
@@ -67,11 +68,14 @@ def mock_repo_api(
     issues: list[dict[str, Any]] | None = None,
     root: tuple[str, ...] = (),
     workflows: tuple[str, ...] | None = None,
+    templates: tuple[str, ...] | None = None,
+    pulls: list[dict[str, Any]] | None = None,
     **payload: Any,
 ) -> dict[str, respx.Route]:
     """``root``: extra root entries besides the manifests (``name/`` is a directory).
     ``workflows``: the files of ``.github/workflows`` (None = no such directory, 404); its route
-    exists only when ``root`` holds ``.github/``."""
+    exists only when ``root`` holds ``.github/``. ``templates``: the files of
+    ``.github/ISSUE_TEMPLATE`` (None = 404), asked for only when ``community`` has no template."""
     base = f"{API}/repos/{full_name}"
     now = timezone.now()
     manifests = {"pyproject.toml": '[project]\ndependencies = ["httpx", "django"]\n'} | (
@@ -124,7 +128,9 @@ def mock_repo_api(
         ),
         "pulls": router.get(f"{base}/pulls").respond(
             200,
-            json=[
+            json=pulls
+            if pulls is not None
+            else [
                 {
                     "created_at": (now - timedelta(days=5)).isoformat(),
                     "merged_at": (now - timedelta(days=2)).isoformat(),
@@ -142,6 +148,15 @@ def mock_repo_api(
         ),
         "issues": router.get(f"{base}/issues").respond(200, json=issues or []),
     }
+    if community is not None and not community.get("issue_template"):
+        routes["templates"] = router.get(f"{base}/contents/.github/ISSUE_TEMPLATE").respond(
+            *((404,) if templates is None else (200,)),
+            json=(
+                {"message": "Not Found"}
+                if templates is None
+                else [{"name": n, "type": "file", "size": 100} for n in templates]
+            ),
+        )
     for name, text in manifests.items():
         routes[f"file:{name}"] = router.get(f"{base}/contents/{name}").respond(200, text=text)
     if ".github/" in root:
@@ -168,10 +183,23 @@ def issue_payload(number: int, **extra: Any) -> dict[str, Any]:
         "state": "open",
         "locked": False,
         "assignees": [],
-        "comments": 2,
+        "author_association": "NONE",
+        "comments": 0,
         "html_url": f"https://github.com/o/r/issues/{number}",
         "created_at": (now - timedelta(days=10)).isoformat(),
         "updated_at": (now - timedelta(days=1)).isoformat(),
+        **extra,
+    }
+
+
+def comment_payload(number: int, body: str, **extra: Any) -> dict[str, Any]:
+    """One item of ``GET /repos/{o}/{r}/issues/comments``, on issue ``number``."""
+    return {
+        "body": body,
+        "issue_url": f"https://api.github.com/repos/o/r/issues/{number}",
+        "created_at": "2026-12-16T10:00:00Z",
+        "author_association": "NONE",
+        "user": {"login": "somebody", "type": "User"},
         **extra,
     }
 

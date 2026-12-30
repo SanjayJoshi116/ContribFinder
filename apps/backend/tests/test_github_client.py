@@ -33,6 +33,7 @@ def repo_json(n: int, **extra: object) -> dict[str, object]:
         "stargazers_count": n,
         "fork": False,
         "archived": False,
+        "private": False,
         "topics": ["django"],
         "license": {"spdx_id": "MIT"},
         "pushed_at": "2026-09-01T10:00:00Z",
@@ -345,6 +346,35 @@ def test_count_contributors_raises_on_secondary_limit(client) -> None:
     )
     with pytest.raises(GitHubRateLimited):
         client.count_contributors("o/r")
+
+
+@respx.mock
+def test_private_repositories_are_refused_whatever_the_token_may_read(client) -> None:
+    hidden = repo_json(1, private=True)
+    respx.get(f"{API}/repos/octocat/r1").respond(200, json=hidden)
+    respx.get(f"{API}/repositories/1").respond(200, json=hidden)
+    with pytest.raises(GitHubNotFound):
+        client.get_repository("octocat/r1")
+    with pytest.raises(GitHubNotFound):
+        client.get_repository_by_id(1)
+
+    both = [hidden, repo_json(2, private=False)]
+    respx.get(f"{API}/users/octocat/repos").respond(200, json=both)
+    respx.get(f"{API}/search/repositories").respond(200, json={"items": both})
+    assert [r.github_id for r in client.list_owned_repositories("octocat")[0]] == [2]
+    assert [r.github_id for r in client.search_repositories("x", limit=5)[0]] == [2]
+
+
+@respx.mock
+def test_an_answer_that_does_not_say_private_or_not_is_invalid(client) -> None:
+    unclear = repo_json(1)
+    del unclear["private"]
+    respx.get(f"{API}/repos/octocat/r1").respond(200, json=unclear)
+    respx.get(f"{API}/search/repositories").respond(200, json={"items": [unclear]})
+    with pytest.raises(GitHubInvalidResponse):
+        client.get_repository("octocat/r1")
+    with pytest.raises(GitHubInvalidResponse):
+        client.search_repositories("x", limit=5)
 
 
 @respx.mock

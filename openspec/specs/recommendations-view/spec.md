@@ -264,3 +264,44 @@ An opened framework skill, and an opened language skill that is among the user's
 #### Scenario: Skill without a filter
 - **WHEN** the user opens PostgreSQL among their skills
 - **THEN** no such link is offered
+
+### Requirement: Note on the language of the issues
+Each recommendation, in the list and in the detail, SHALL include the stored language or script of the repository's issues, empty when there is none. When there is one, the card and the repository detail page SHALL say so in words, for example "Many issues are written in Chinese", or "Many issues are written in Cyrillic script" when only the script is known. Without one they SHALL say nothing, and SHALL NOT claim that the issues are in English.
+
+#### Scenario: Chinese issues
+- **WHEN** a recommended repository's stored value is Chinese
+- **THEN** its card and its detail page say "Many issues are written in Chinese"
+
+#### Scenario: No value
+- **WHEN** a recommended repository has no stored value
+- **THEN** neither page mentions a language
+
+### Requirement: Open pull request note in the relevant issues
+Each relevant issue of the recommendation detail endpoint SHALL include the time the newest such pull request was last updated, or null when none was seen. The repository detail page SHALL show the same note as the issue detail page next to such an issue. The order and number of relevant issues SHALL NOT depend on it.
+
+#### Scenario: One of three issues is mentioned
+- **WHEN** a recommendation has three relevant issues and an open pull request mentions the first
+- **THEN** the page shows the note at the first issue only, and the issues keep their order
+
+### Requirement: Occasional contributors on the detail page
+The activity signals of the recommendation detail endpoint SHALL include the count of occasional contributors with a merged pull request in 90 days, and whether the sample it comes from was cut off. The repository detail page SHALL show the count as a fact, with "at least" when the sample was cut off, and "Not available" when it is unknown. With a cut-off sample and a count of 0 the page SHALL say "None seen". It SHALL NOT describe the project as open or friendly, or its contributors as new.
+
+#### Scenario: Cut-off sample
+- **WHEN** the count is 7 and the sample was cut off
+- **THEN** the fact reads "At least 7 people"
+
+#### Scenario: Complete sample without any
+- **WHEN** the count is 0 and the sample was complete
+- **THEN** the fact reads "None"
+
+#### Scenario: Older snapshot
+- **WHEN** the latest snapshot was taken before the count existed
+- **THEN** the fact reads "Not available"
+
+### Requirement: Offer note in the relevant issues
+The list of relevant issues SHALL show the offer and its date for each issue with one, with the same words as the issue page.
+
+#### Scenario: One of five
+- **WHEN** a recommendation has five relevant issues and one has an offer
+- **THEN** exactly that one shows the note
+

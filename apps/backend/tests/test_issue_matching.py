@@ -17,6 +17,7 @@ from services.matching.issues import (
     NO_MATCH,
     IssueFeature,
     load_issues,
+    main_language,
     match_issues,
     score_issue,
 )
@@ -239,6 +240,42 @@ def test_matching_is_deterministic() -> None:
 # --- repository reasons -------------------------------------------------------------------
 
 
+def test_labeled_issue_without_technology_uses_the_main_language() -> None:
+    offered = issue(labels=("good_first_issue",), techs=())
+    match = match_issues([offered], dev("intermediate"), PARAMS, "python")
+    (found,) = match.issues
+    assert found.score == round(0.6 * 0.9 + 0.25 * 0.4 + 0.15, 4)
+    reason = found.reasons[0]
+    assert reason["type"] == "language"
+    assert reason["text"] == "The project's main language is Python, which you use"
+    assert "technology" not in {r["type"] for r in found.reasons}
+    assert match.issue_fit.evidence[0]["technology_count"] == 0  # not a mention
+
+
+@pytest.mark.parametrize(
+    "unmatched",
+    [
+        (issue(labels=("good_first_issue",), techs=()), "rust"),  # not the developer's
+        (issue(labels=("good_first_issue",), techs=()), None),  # not in the catalog
+        (issue(techs=()), "python"),  # not offered to contributors
+        (issue(labels=("help_wanted",), techs=("kubernetes",)), "python"),  # about another one
+    ],
+)
+def test_main_language_does_not_count(unmatched) -> None:
+    offered, language = unmatched
+    tech, *_ = score_issue(offered, dev("intermediate"), PARAMS, language)
+    assert tech == 0
+    assert match_issues([offered], dev("intermediate"), PARAMS, language) == NO_MATCH
+
+
+def test_main_language_has_the_most_code() -> None:
+    assert main_language([("Shell", 10), ("Python", 900), ("Go", 40)]) == "python"
+    assert main_language([("Brainfuck", 900), ("Python", 10)]) is None
+    assert main_language([("HTML", 900), ("CSS", 500), ("Python", 10)]) == "python"
+    assert main_language([("HTML", 900), ("CSS", 500)]) is None
+    assert main_language([]) is None
+
+
 def test_issue_reasons_on_the_recommendation() -> None:
     match = match_issues(
         [
@@ -331,6 +368,19 @@ def test_load_issues_keeps_eligible_only(pool) -> None:
     assert pool["plain"].pk not in loaded
 
 
+@pytest.mark.django_db
+def test_load_issues_leaves_out_issues_not_ready(pool, django_assert_num_queries) -> None:
+    repo = pool["django"]
+    make_issue(repo, 1, raw_labels=["question"])
+    make_issue(repo, 2, github_type="Epic")
+    make_issue(repo, 3, raw_labels=["Status: In Progress", "help wanted"])
+    make_issue(repo, 4, raw_labels=["needs triage"])
+    make_issue(repo, 5, raw_labels=["stale", "good first issue"])
+    with django_assert_num_queries(1):
+        loaded = load_issues([repo.pk], timezone.now(), 365)
+    assert sorted(i.number for i in loaded[repo.pk]) == [1, 5]
+
+
 def django_issues(repo, count: int = 3, **fields) -> list[Issue]:
     updated = timezone.now() - timedelta(days=1)
     defaults = {
@@ -366,6 +416,14 @@ def test_generation_stores_relevant_issues_and_reasons(user, developer, pool) ->
     plain = Recommendation.objects.get(repository=pool["plain"])
     assert plain.relevant_issue_count == 0 and plain.issue_difficulties == []
     assert "issue_availability" not in {r.type for r in plain.reasons.all()}
+
+
+@pytest.mark.django_db
+def test_generation_passes_the_main_language(user, developer, pool) -> None:
+    make_issue(pool["django"], 1, labels=["good_first_issue"])
+    generate(user)
+    (stored,) = RecommendedIssue.objects.all()
+    assert stored.reasons[0]["type"] == "language"
 
 
 @pytest.mark.django_db

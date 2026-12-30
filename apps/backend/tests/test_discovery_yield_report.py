@@ -75,6 +75,17 @@ def test_yield_per_band_and_strategy_band() -> None:
     ]
 
 
+def test_yield_per_star_ceiling() -> None:
+    lowered = {**ran("skill_search", 10, {}, 9), "lowered": True}
+    full = {**ran("language_search", 30, {}, 15), "lowered": False}
+    older = ran("language_search", 20, {}, 10)  # from before the ceilings varied
+    report = build([searched(queries(full, lowered)), searched(queries(older))])
+    assert [(r.name, r.requests, r.results, r.recorded) for r in report.ceilings] == [
+        ("full", 2, 50, 25),
+        ("lowered", 1, 10, 9),
+    ]
+
+
 def test_single_band_reads_all() -> None:
     report = build([searched(queries(ran("topic_search", 5, {}, 5)))])
     assert [row.name for row in report.bands] == ["all"]
@@ -241,6 +252,7 @@ def test_json_report_is_aggregates_only(tmp_path) -> None:
         "strategies",
         "bands",
         "strategy_bands",
+        "ceilings",
     }
     assert report["strategies"][0]["recorded_share"] == 0.7
     # No query text, query key, user or job identifier.

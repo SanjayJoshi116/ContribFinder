@@ -67,6 +67,7 @@ const RECOMMENDATION = {
   is_new: false,
   contributed: false,
   relevant_issue_count: 0,
+  issue_language: '',
   generated_at: '2026-09-29T10:00:00Z',
 }
 
@@ -77,12 +78,15 @@ const DETAIL = {
     { language: 'Shell', share: 0.05 },
   ],
   issues: [],
+  contributing_url: '',
   readme_excerpt: 'HTTPX is a fully featured HTTP client for Python.',
   activity_signals: {
     captured_at: '2026-09-29T09:00:00Z',
     days_since_push: 2,
     commits_90d: 80,
     prs_merged_90d: 30,
+    prs_sample_capped: false,
+    occasional_mergers_90d: null as number | null,
     contributors: 200,
     latest_release_at: '2026-09-01T00:00:00Z',
     open_issues: 45,
@@ -587,6 +591,71 @@ describe('recommendation detail page', () => {
     expect(within(facts).getByText(/repository root only/)).toBeInTheDocument()
   })
 
+  it.each([
+    ['chinese', 'Many issues are written in Chinese'],
+    ['cyrillic', 'Many issues are written in Cyrillic script'],
+    ['', null],
+  ])('says which language many issues are in: %s', async (language, text) => {
+    mockFetch({
+      ...ME_ROUTE,
+      ...SYNCED_USER,
+      'GET /api/v1/recommendations/status': () => json(GENERATED),
+      'GET /api/v1/recommendations': () => page([{ ...RECOMMENDATION, issue_language: language }]),
+      'GET /api/v1/recommendations/7': () => json({ ...DETAIL, issue_language: language }),
+    })
+    const { unmount } = renderRoute('/app')
+    await screen.findByRole('article', { name: 'httpx' })
+    const notes = () => screen.queryAllByText(/^Many issues/).map((note) => note.textContent)
+    expect(notes()).toEqual(text ? [text] : [])
+    unmount()
+
+    renderRoute('/app/recommendations/7')
+    await screen.findByRole('heading', { level: 1 })
+    expect(notes()).toEqual(text ? [text] : [])
+  })
+
+  it.each(['https://github.com/encode/httpx/blob/master/CONTRIBUTING.md', ''])(
+    'links the contributing guide when its address is known: "%s"',
+    async (url) => {
+      mockFetch({
+        ...ME_ROUTE,
+        'GET /api/v1/recommendations/7': () => json({ ...DETAIL, contributing_url: url }),
+      })
+      renderRoute('/app/recommendations/7')
+
+      const guide = (await screen.findByText('Contributing guide')).nextElementSibling!
+      expect(guide).toHaveTextContent('Yes')
+      const link = within(guide as HTMLElement).queryByRole('link')
+      if (url) expect(link).toHaveAttribute('href', url)
+      else expect(link).not.toBeInTheDocument()
+    },
+  )
+
+  it.each([
+    [7, true, 'At least 7 people'],
+    [1, false, '1 person'],
+    [0, true, 'None seen'],
+    [0, false, 'None'],
+    [null, false, 'Not available'],
+  ])('shows occasional contributors: %s, cut off %s', async (people, cutOff, text) => {
+    mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/recommendations/7': () =>
+        json({
+          ...DETAIL,
+          activity_signals: {
+            ...DETAIL.activity_signals,
+            occasional_mergers_90d: people,
+            prs_sample_capped: cutOff,
+          },
+        }),
+    })
+    renderRoute('/app/recommendations/7')
+
+    const term = await screen.findByText(/^Occasional contributors/)
+    expect(term.nextElementSibling).toHaveTextContent(new RegExp(`^${text}$`))
+  })
+
   it('shows a missing README and unknown signals as unavailable', async () => {
     mockFetch({
       ...ME_ROUTE,
@@ -606,6 +675,7 @@ describe('recommendation detail page', () => {
         json({
           ...DETAIL,
           relevant_issue_count: 2,
+          matching_issue_count: 14,
           issues: [
             {
               id: 31,
@@ -615,6 +685,9 @@ describe('recommendation detail page', () => {
               labels: ['good_first_issue', 'documentation'],
               contribution_type: 'documentation',
               difficulty: 'beginner',
+              open_pull_request_updated_at: '2026-12-24T10:00:00Z',
+              opened_by_project: true,
+              offered_at: '2026-12-16T10:00:00Z',
               reasons: [
                 { type: 'technology', text: 'Mentions Django, which you use', detail: {} },
                 { type: 'approachability', text: 'Labeled "good first issue"', detail: {} },
@@ -628,6 +701,9 @@ describe('recommendation detail page', () => {
               labels: ['bug'],
               contribution_type: 'bug_fix',
               difficulty: 'unknown',
+              open_pull_request_updated_at: null,
+              opened_by_project: false,
+              offered_at: null,
               reasons: [{ type: 'technology', text: 'Mentions Python, which you use', detail: {} }],
             },
           ],
@@ -645,7 +721,15 @@ describe('recommendation detail page', () => {
     expect(items[0]).toHaveTextContent('Type: Documentation · Difficulty: Beginner (estimated)')
     expect(items[0]).toHaveTextContent('Mentions Django, which you use')
     expect(items[0]).not.toHaveTextContent('good first issue') // only the top reason
-    expect(items[1]).toHaveTextContent('Type: Bug fix · Difficulty: Not enough evidence')
+    expect(items[0]).toHaveTextContent('An open pull request already mentions this issue')
+    expect(items[1]).not.toHaveTextContent('open pull request')
+    expect(items[0]).toHaveTextContent('Opened by the project')
+    expect(items[0]).toHaveTextContent('Somebody offered to work on this on')
+    expect(items[1]).not.toHaveTextContent('offered')
+    expect(within(analysis).getByText('2 of 14 matching issues')).toBeInTheDocument()
+    expect(items[1]).not.toHaveTextContent('Opened by the project')
+    expect(items[1]).toHaveTextContent('Type: Bug fix')
+    expect(items[1]).not.toHaveTextContent('Difficulty')
   })
 
   it.each([

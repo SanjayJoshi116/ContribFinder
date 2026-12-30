@@ -119,6 +119,8 @@ class Recommendation(models.Model):
     )  # "" when the repository has no activity snapshot
     size = models.CharField(max_length=10, choices=RepositorySize.choices)
     relevant_issue_count = models.PositiveSmallIntegerField(default=0)
+    # Before the best were kept; 0 for rows from before it was recorded.
+    matching_issue_count = models.PositiveIntegerField(default=0)
     issue_difficulties = models.JSONField(default=list, blank=True)  # distinct values
     issue_contribution_types = models.JSONField(default=list, blank=True)  # distinct values
     generated_at = models.DateTimeField()
@@ -160,21 +162,41 @@ class RecommendationReason(models.Model):
         return f"{self.type}: {self.text}"
 
 
+class SearchOutcome(models.TextChoices):
+    """What a search for one project found. The rules are the filters' reason codes."""
+
+    MATCH = "match"
+    NO_MATCH = "no_match"
+    NOT_FOUND = "not_found"
+    OWN_REPOSITORY = "own_repository"
+    ARCHIVED = "archived"
+    FORK = "fork"
+    INACTIVE = "inactive"
+    NO_LICENSE = "no_license"
+    NOT_CODE = "not_code"
+    DISMISSED = "dismissed"
+    UNCHECKED = "unchecked"
+
+
 class KeywordSearch(models.Model):
     """A developer's latest keyword search on GitHub; a new one replaces it. Its results are
     separate from the candidate pool and the recommendations. The counts are set with the
     results: ``left_out_count`` was analyzed but is not a match, ``unchecked_count`` was found
-    but could not be analyzed."""
+    but could not be analyzed. ``incomplete``: GitHub answered a query only in part, so
+    projects may be missing. ``keyword`` may name one project (``owner/name``); ``outcome`` is
+    set only then."""
 
     developer = models.OneToOneField(
         DeveloperProfile, on_delete=models.CASCADE, related_name="keyword_search"
     )
     job = models.OneToOneField(SyncJob, on_delete=models.CASCADE, related_name="keyword_search")
-    keyword = models.CharField(max_length=100)
+    keyword = models.CharField(max_length=140)  # GitHub's longest owner/name
     started_at = models.DateTimeField()
     analyzed_count = models.PositiveSmallIntegerField(default=0)
     left_out_count = models.PositiveSmallIntegerField(default=0)
     unchecked_count = models.PositiveSmallIntegerField(default=0)
+    incomplete = models.BooleanField(default=False)
+    outcome = models.CharField(max_length=20, choices=SearchOutcome.choices, blank=True)
 
     class Meta:
         verbose_name_plural = "keyword searches"

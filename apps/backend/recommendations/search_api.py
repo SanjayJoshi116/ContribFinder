@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from django.db.models import Exists, OuterRef, Prefetch
+from django.db.models import Prefetch
 from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import APIException
 from rest_framework.request import Request
@@ -11,9 +11,9 @@ from rest_framework.views import APIView
 
 from core.authentication import current_user
 from core.serializers import error_responses
-from feedback.models import DismissedRepository
 from jobs.api import GitHubNotConnectedError, SyncCooldownError
 from jobs.serializers import SyncJobSerializer
+from repositories.queries import dismissed_by
 from services import jobs
 from services.repositories.staleness import RELEASED_MARK
 
@@ -27,6 +27,8 @@ NEVER_SEARCHED: dict[str, Any] = {
     "analyzed_count": 0,
     "left_out_count": 0,
     "unchecked_count": 0,
+    "incomplete": False,
+    "outcome": None,
     "results": [],
 }
 
@@ -64,9 +66,8 @@ class KeywordSearchView(APIView):
     )
     def get(self, request: Request) -> Response:
         user = current_user(request)
-        dismissed = DismissedRepository.objects.filter(user=user, repository=OuterRef("repository"))
         visible = (
-            KeywordSearchResult.objects.exclude(Exists(dismissed))
+            KeywordSearchResult.objects.exclude(dismissed_by(user))
             # It gave up its name: until a refresh, its name and link are another project's.
             .exclude(repository__full_name__contains=RELEASED_MARK)
             .select_related("repository")

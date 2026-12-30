@@ -12,8 +12,10 @@ from django.test import override_settings
 from django.utils import timezone
 
 from e2e.builders import add_candidate, make_candidate_repo
+from feedback.models import DismissedRepository
 from github.models import GitHubAccount
 from jobs.models import SyncJob
+from recommendations.models import Recommendation
 from repositories.models import (
     CandidateDiscovery,
     Repository,
@@ -29,6 +31,7 @@ from .factories import GitHubAccountFactory
 from .repo_fixtures import API, mock_repo_api, repo_payload
 from .shared_fixtures import developer, make_developer, single_band  # noqa: F401
 from .test_github_client import TOKEN
+from .test_recommendation_generation import generate, ready_repo
 
 pytestmark = [pytest.mark.django_db, pytest.mark.respx(assert_all_called=False)]
 
@@ -220,6 +223,7 @@ def test_invalid_query_skipped(user, developer, respx_mock, apis) -> None:
     assert job.metadata["query_yield"]["language:python"] == {
         "source": "language_search",
         "band": "",
+        "lowered": False,
         "refused": True,
     }
 
@@ -234,6 +238,7 @@ def test_yield_per_query(user, developer, respx_mock, apis) -> None:
     assert yields["language:python"] == {
         "source": "language_search",
         "band": "",  # one star band configured (spec: "One star band")
+        "lowered": False,
         "results": 4,
         "rejections": {"archived": 1, "no_license": 1},
         "recorded": 2,
@@ -324,7 +329,39 @@ def test_pool_cap_keeps_best_ranked_interacted_first(user, developer, respx_mock
         interacted.pk,
         best.pk,
     }
-    assert (job.metadata["pool_evicted"], job.metadata["pool_size"]) == (2, 2)  # + discovery row
+    assert (job.metadata["pool_evicted"], job.metadata["pool_size"]) == (1, 2)
+
+
+def test_dismissed_candidates_take_no_place_and_no_analysis(
+    user, developer, respx_mock, apis, settings
+) -> None:
+    settings.DISCOVERY_MAX_POOL = 1
+    mock_search(respx_mock, {"language:Python": [HTTPX, RICH, TOOL]})
+    dismissed = make_candidate_repo(101, "encode/httpx")
+    DismissedRepository.objects.create(user=user, repository=dismissed)
+
+    job = run(user)
+
+    pool = RepositoryCandidate.objects.values_list("repository__full_name", flat=True)
+    assert set(pool) == {"encode/httpx", "Textualize/rich"}  # the dismissed row stays
+    assert (job.metadata["pool_size"], job.metadata["pool_evicted"] > 0) == (1, True)
+    analyzed = Repository.objects.get(full_name="Textualize/rich").pk
+    assert job.metadata["analyzed"] == [analyzed]
+
+
+def test_a_restored_candidate_is_recommended_again_at_once(
+    user, developer, respx_mock, apis, settings
+) -> None:
+    settings.DISCOVERY_MAX_POOL = 1
+    mock_search(respx_mock, {"language:Python": [HTTPX]})
+    hidden = ready_repo(1, "org/hidden", topics=("developer-tools",))
+    add_candidate(developer, hidden)
+    DismissedRepository.objects.create(user=user, repository=hidden)
+    run(user)
+
+    DismissedRepository.objects.all().delete()
+    generate(user)  # no discovery in between
+    assert Recommendation.objects.filter(repository=hidden).exists()
 
 
 def test_token_rejected_fails_job(

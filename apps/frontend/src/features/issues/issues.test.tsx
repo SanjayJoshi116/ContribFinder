@@ -2,7 +2,8 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ME, json, mockFetch, noContent, renderRoute } from '@/test/render'
+import { formatDate } from '@/lib/format'
+import { ME, SKILLS, json, mockFetch, noContent, page, renderRoute } from '@/test/render'
 
 const ME_ROUTE = { 'GET /api/v1/auth/me': () => json(ME) }
 
@@ -22,6 +23,13 @@ const ISSUE = {
     created_at: '2026-09-20T10:00:00Z',
     updated_at: '2026-09-28T10:00:00Z',
     url: 'https://github.com/encode/httpx/issues/12',
+    open_pull_request_updated_at: null as string | null,
+    opened_by_project: false,
+    offered_at: null as string | null,
+  },
+  project: {
+    contributing_url: '',
+    setup: { ci: true, tests: null, dev_environment: false, docker_compose: null },
   },
   analysis: {
     labels: ['good_first_issue', 'documentation'],
@@ -73,7 +81,168 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const LIST_ITEM = {
+  id: 31,
+  number: 12,
+  title: 'Fix typo in the Django guide',
+  url: 'https://github.com/encode/httpx/issues/12',
+  labels: ['good_first_issue', 'documentation'],
+  contribution_type: 'documentation',
+  difficulty: 'unknown',
+  open_pull_request_updated_at: null,
+  offered_at: '2026-12-16T10:00:00Z',
+  opened_by_project: true,
+  reasons: [{ type: 'technology', text: 'Mentions Django, which you use', detail: {} }],
+  recommendation: { id: 7, repository_full_name: 'encode/httpx', match_label: 'strong' },
+}
+
+const listPage = (results: unknown[], links: { next?: string; previous?: string } = {}) =>
+  json({ count: results.length, next: null, previous: null, ...links, results })
+
+describe('issue list page', () => {
+  it('lists issues with their project and leads back with its filters', async () => {
+    mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/issues': () => listPage([LIST_ITEM]),
+      'GET /api/v1/issues?contribution_type=documentation': () => listPage([LIST_ITEM]),
+      'GET /api/v1/issues/31': () => json(ISSUE),
+    })
+    const user = userEvent.setup()
+    const { router } = renderRoute('/app/issues')
+
+    const item = await screen.findByRole('listitem')
+    expect(within(item).getByRole('link', { name: 'encode/httpx' })).toHaveAttribute(
+      'href',
+      '/app/recommendations/7',
+    )
+    expect(item).toHaveTextContent('Type: Documentation')
+    expect(item).not.toHaveTextContent('Difficulty')
+    expect(item).toHaveTextContent('Opened by the project')
+    expect(item).toHaveTextContent('Somebody offered to work on this on')
+
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Contribution type' }),
+      'documentation',
+    )
+    await waitFor(() =>
+      expect(router.state.location.search).toBe('?contribution_type=documentation'),
+    )
+    await user.click(await screen.findByRole('link', { name: '#12 Fix typo in the Django guide' }))
+
+    expect(await screen.findByRole('link', { name: 'About this project' })).toHaveAttribute(
+      'href',
+      '/app/recommendations/7',
+    )
+    await user.click(screen.getByRole('link', { name: '← Back to issues' }))
+    expect(router.state.location.pathname + router.state.location.search).toBe(
+      '/app/issues?contribution_type=documentation',
+    )
+  })
+
+  it('says when no issue fits the filters and clears them', async () => {
+    mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/issues': () => listPage([LIST_ITEM]),
+      'GET /api/v1/issues?label=help_wanted': () => listPage([]),
+    })
+    renderRoute('/app/issues?label=help_wanted')
+
+    expect(await screen.findByText('No issue fits these filters.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(await screen.findByRole('listitem')).toBeInTheDocument()
+  })
+
+  it('says when there are no issues at all', async () => {
+    mockFetch({ ...ME_ROUTE, 'GET /api/v1/issues': () => listPage([]) })
+    renderRoute('/app/issues')
+    expect(await screen.findByText(/No open issue that fits you was found/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'recommended projects' })).toHaveAttribute(
+      'href',
+      '/app',
+    )
+  })
+
+  it('keeps the filter and page of the address', async () => {
+    mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/issues?label=help_wanted&page=2': () => listPage([LIST_ITEM], { previous: 'x' }),
+    })
+    renderRoute('/app/issues?label=help_wanted&page=2')
+    expect(await screen.findByText('Page 2')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Label' })).toHaveValue('help_wanted')
+  })
+
+  it('offers no markup as a technology', async () => {
+    const html = { ...SKILLS[0]!, skill: { ...SKILLS[0]!.skill, slug: 'html', name: 'HTML' } }
+    mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/issues': () => listPage([LIST_ITEM]),
+      'GET /api/v1/profile/skills?page_size=200': () => page([...SKILLS, html]),
+    })
+    renderRoute('/app/issues')
+    const select = await screen.findByRole('combobox', { name: 'Technology' })
+    expect(
+      await within(select).findByRole('option', { name: SKILLS[0]!.skill.name }),
+    ).toBeInTheDocument()
+    expect(within(select).queryByRole('option', { name: 'HTML' })).not.toBeInTheDocument()
+  })
+
+  it('moves from a page past the end to the first', async () => {
+    mockFetch({
+      ...ME_ROUTE,
+      'GET /api/v1/issues': () => listPage([LIST_ITEM]),
+      'GET /api/v1/issues?page=9': () =>
+        json({ error: { code: 'not_found', message: 'Invalid page.' } }, 404),
+    })
+    const { router } = renderRoute('/app/issues?page=9')
+    expect(await screen.findByRole('listitem')).toBeInTheDocument()
+    expect(router.state.location.search).toBe('')
+  })
+})
+
 describe('issue detail page', () => {
+  it('shows an offer, the guide and the setup facts', async () => {
+    const issue = {
+      ...ISSUE,
+      github: { ...ISSUE.github, offered_at: '2026-12-16T10:00:00Z' },
+      project: { ...ISSUE.project, contributing_url: 'https://github.com/encode/httpx/guide' },
+    }
+    mockFetch({ ...ME_ROUTE, 'GET /api/v1/issues/31': () => json(issue) })
+    renderRoute('/app/issues/31')
+
+    expect(
+      await screen.findByText(
+        `Somebody offered to work on this on ${formatDate('2026-12-16T10:00:00Z')}`,
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Read the contributing guide/ })).toHaveAttribute(
+      'href',
+      'https://github.com/encode/httpx/guide',
+    )
+    const github = screen.getByRole('region', { name: 'From GitHub' })
+    expect(within(github).getByText('Found')).toBeInTheDocument()
+    expect(within(github).getByText('Not found')).toBeInTheDocument()
+    expect(within(github).getAllByText('Not available')).toHaveLength(2)
+  })
+
+  it('says nothing about offers or a guide when none is known', async () => {
+    mockFetch({ ...ME_ROUTE, 'GET /api/v1/issues/31': () => json(ISSUE) })
+    renderRoute('/app/issues/31')
+    await screen.findByRole('heading', { level: 1 })
+    expect(screen.queryByText(/offered to work/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /contributing guide/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'About this project' })).not.toBeInTheDocument()
+  })
+
+  it.each([true, false])('says when the project opened the issue (%s)', async (opened) => {
+    const issue = { ...ISSUE, github: { ...ISSUE.github, opened_by_project: opened } }
+    mockFetch({ ...ME_ROUTE, 'GET /api/v1/issues/31': () => json(issue) })
+    renderRoute('/app/issues/31')
+
+    await screen.findByRole('heading', { level: 1 })
+    expect(screen.queryAllByText('Opened by the project')).toHaveLength(opened ? 1 : 0)
+  })
+
   it('separates GitHub data from ContribFinder analysis', async () => {
     mockFetch({ ...ME_ROUTE, 'GET /api/v1/issues/31': () => json(ISSUE) })
     renderRoute('/app/issues/31')
@@ -154,6 +323,23 @@ describe('issue detail page', () => {
     expect(JSON.parse(String(init!.body))).toEqual({ action: 'opened_issue', issue_id: 31 })
     expect(init!.keepalive).toBe(true)
   })
+
+  it.each(['2026-12-24T10:00:00Z', null])(
+    'says when an open pull request mentions the issue: %s',
+    async (updatedAt) => {
+      const issue = {
+        ...ISSUE,
+        github: { ...ISSUE.github, open_pull_request_updated_at: updatedAt },
+      }
+      mockFetch({ ...ME_ROUTE, 'GET /api/v1/issues/31': () => json(issue) })
+      renderRoute('/app/issues/31')
+
+      await screen.findByRole('heading', { level: 1 })
+      const notes = screen.queryAllByText(/An open pull request already mentions this issue/)
+      expect(notes).toHaveLength(updatedAt ? 1 : 0)
+      if (updatedAt) expect(notes[0]).toHaveTextContent(formatDate(updatedAt))
+    },
+  )
 
   it('says when an issue mentions no technology', async () => {
     const plain = { ...ISSUE, analysis: { ...ISSUE.analysis, technologies: [] } }

@@ -34,6 +34,8 @@ export function useStartKeywordSearch() {
         analyzed_count: 0,
         left_out_count: 0,
         unchecked_count: 0,
+        incomplete: false,
+        outcome: null,
         results: [],
       })
     },

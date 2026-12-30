@@ -3,8 +3,9 @@
 Steps, persisted on the SyncJob and resumable: ``search`` (GitHub queries, discovery filters,
 the choice of repositories) → ``analysis`` (shared repository analysis) → ``ranking`` (the
 recommendation pipeline on those repositories only). Writes shared repository data and the
-search's own results, never the candidate pool or recommendations. The keyword is user data:
-never log it.
+search's own results, never the candidate pool or recommendations. A search for one project looks
+it up instead of searching, and records why when it is no match. The keyword is user data, also
+when it names a project: never log it.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from django.utils import timezone
 from accounts.models import User
 from feedback.models import DismissedRepository
 from jobs.models import SyncJob
-from recommendations.models import KeywordSearch, KeywordSearchResult
+from recommendations.models import KeywordSearch, KeywordSearchResult, SearchOutcome
 from repositories.models import Repository
 from services.discovery.developer import github_login, owned_names, skill_signals
 from services.discovery.filters import (
@@ -34,7 +35,12 @@ from services.discovery.filters import (
 from services.discovery.queries import QueryConfig
 from services.errors import JobCancelled, PermanentJobError
 from services.github.client import GitHubClient, GitHubRepo
-from services.github.errors import GitHubValidationError
+from services.github.errors import (
+    GitHubClientError,
+    GitHubForbidden,
+    GitHubNotFound,
+    GitHubValidationError,
+)
 from services.github.storage import store_search_results
 from services.github.usage import recorded_usage
 from services.job_guard import heartbeat, job_write, merge_metadata, save_progress
@@ -44,8 +50,9 @@ from services.matching.features import load_developer, load_repositories
 from services.ranking.explain import reasons
 from services.ranking.service import active_config, rank_stored, technologies_json
 from services.repositories.batch import analyze_batch, needs_analysis
+from services.repositories.lifecycle import recheck_eligibility
 
-from .query import plan
+from .query import plan, project
 
 Step = SyncJob.StepState
 
@@ -83,6 +90,9 @@ class KeywordSearchService:
 
     def _step_search(self) -> None:
         login = github_login(self.user)
+        if project(self.search.keyword):
+            self._look_up(login)
+            return
         queries = plan(
             self.search.keyword,
             skill_signals(self.search.developer),
@@ -91,22 +101,25 @@ class KeywordSearchService:
             cfg=QueryConfig.from_settings(),
         )
         pages: list[list[GitHubRepo]] = []
+        incomplete = False
         with GitHubClient.for_user(self.user, usage=self.usage) as client:
             for query in queries:
                 heartbeat(self.job)
                 try:
-                    page, _incomplete = client.search_repositories(
+                    page, partly = client.search_repositories(
                         query, settings.DISCOVERY_RESULTS_PER_QUERY
                     )
                 except GitHubValidationError:
                     continue
                 pages.append(page)
+                incomplete |= partly
         if not pages:
             raise SearchRefused("GitHub refused every search")
         chosen = self._choose(pages, login)
         with job_write(self.job):
-            stored = store_search_results([gh for gh, _ in chosen], self.now)
+            stored = self._store([gh for gh, _ in chosen])
             ranks = {stored[gh.github_id].pk: rank for gh, rank in chosen}
+            KeywordSearch.objects.filter(pk=self.search.pk).update(incomplete=incomplete)
             merge_metadata(
                 self.job,
                 {
@@ -169,9 +182,63 @@ class KeywordSearchService:
                 analyzed_count=len(ranks) - unchecked,
                 left_out_count=len(repositories) - len(ranked),
                 unchecked_count=unchecked,
+                outcome=self._outcome(bool(repositories), bool(ranked)),
             )
 
     # --- helpers ------------------------------------------------------------------------
+
+    def _look_up(self, login: str) -> None:
+        """The one project the search names, chosen unless a rule already leaves it out. Its stars
+        do not matter: the limits exist because a search needs a cut."""
+        gh: GitHubRepo | None = None
+        heartbeat(self.job)
+        with GitHubClient.for_user(self.user, usage=self.usage) as client:
+            try:
+                gh = client.get_repository(self.search.keyword)
+            except GitHubNotFound:
+                outcome = SearchOutcome.NOT_FOUND.value
+            except (GitHubForbidden, GitHubClientError):  # blocked, for example
+                outcome = SearchOutcome.UNCHECKED.value
+            else:
+                outcome = self._left_out(gh, login)
+        with job_write(self.job):
+            chosen = []
+            if gh is not None and not outcome:
+                chosen = [(self._store([gh])[gh.github_id].pk, 1)]
+            KeywordSearch.objects.filter(pk=self.search.pk).update(outcome=outcome)
+            merge_metadata(self.job, {"chosen": chosen})
+        self.search.outcome = outcome
+
+    def _store(self, repos: list[GitHubRepo]) -> dict[int, Repository]:
+        """Store what GitHub just answered and judge it again: a repository whose parts are all
+        fresh is not analyzed, and would keep a reason that is no longer true."""
+        stored = store_search_results(repos, self.now)
+        recheck_eligibility([repo.pk for repo in stored.values()], now=self.now)
+        return stored
+
+    def _left_out(self, gh: GitHubRepo, login: str) -> str:
+        """Why the project's GitHub data already rules it out, or empty."""
+        dismissed = DismissedRepository.objects.filter(
+            user=self.user, repository__github_id=gh.github_id
+        )
+        if dismissed.exists():
+            return SearchOutcome.DISMISSED
+        cfg, owned = FilterConfig.from_settings(), owned_names(self.user)
+        return (
+            prefilter(gh, login=login, owned=owned, now=self.now, cfg=cfg, check_stars=False) or ""
+        )
+
+    def _outcome(self, loaded: bool, matched: bool) -> str:
+        """The outcome of a search for one project; empty for a keyword."""
+        if self.search.outcome or not project(self.search.keyword):
+            return self.search.outcome
+        if loaded:
+            return SearchOutcome.MATCH if matched else SearchOutcome.NO_MATCH
+        repo = Repository.objects.filter(pk__in=self._ranks()).first()
+        if repo is not None and repo.is_eligible:  # not loaded all the same: dismissed meanwhile
+            return SearchOutcome.DISMISSED
+        reason = repo.ineligible_reason if repo is not None else ""
+        return reason if reason in SearchOutcome.values else SearchOutcome.UNCHECKED
 
     def _choose(self, pages: list[list[GitHubRepo]], login: str) -> list[tuple[GitHubRepo, int]]:
         """The first repositories that pass the discovery filters, with their search rank."""

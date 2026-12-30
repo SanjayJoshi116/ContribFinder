@@ -12,6 +12,7 @@ from django.utils import timezone
 from accounts.models import User
 from developers.models import DeveloperProfile
 from e2e.builders import add_candidate, fresh_repo, make_candidate_repo
+from feedback.models import DismissedRepository, SavedRepository
 from repositories import tasks
 from services.repositories import backlog
 
@@ -85,6 +86,37 @@ def test_idle_pool_is_still_marked_stale(developer: DeveloperProfile) -> None:
     add_candidate(developer, repo)
     assert backlog.mark_stale(timezone.now()) == 1
     assert picked() == []
+
+
+def test_saved_repository_outside_every_pool(developer: DeveloperProfile) -> None:
+    repo, orphan = fresh_repo(1), fresh_repo(2, "org/orphan")
+    for each in (repo, orphan):
+        expire_parts(each, ["activity"])
+    SavedRepository.objects.create(user=developer.user, repository=repo)
+    assert backlog.mark_stale(timezone.now()) == 1
+    signed_in_ago(developer.user, None)
+    assert picked() == []
+    signed_in_ago(developer.user, 60)
+    assert picked() == [repo.pk]
+
+
+def test_dismissed_repository_waits_until_it_is_restored(developer: DeveloperProfile) -> None:
+    repo = fresh_repo(1)
+    expire_parts(repo, ["activity"])
+    add_candidate(developer, repo)
+    dismissal = DismissedRepository.objects.create(user=developer.user, repository=repo)
+    assert backlog.mark_stale(timezone.now()) == 1
+    assert picked() == []
+    dismissal.delete()
+    assert picked() == [repo.pk]
+
+
+def test_dismissed_by_one_of_two_developers(developer: DeveloperProfile) -> None:
+    repo = make_candidate_repo(1, lifecycle="stale")
+    add_candidate(developer, repo)
+    add_candidate(make_developer(UserFactory(), "active"), repo)
+    DismissedRepository.objects.create(user=developer.user, repository=repo)
+    assert picked() == [repo.pk]
 
 
 def test_abandoned_analysis_is_recovered_for_an_idle_developer(

@@ -2228,6 +2228,74 @@ discovery. The API only gains fields and endpoints (OpenAPI stays `2.0.0`). Migr
   recommendations are new; a few are lists or course material (K-4).
 
 
+**More facts about each project, discovery that looks further**  v0.12.86
+
+Eight OpenSpec changes from the module `repositories` of `ideas.md`, five archived on 2026-12-29. Open:
+`contribution-file-facts`, `spread-star-ranges`, `stored-projects-as-candidates`. The API only gains
+fields and values (OpenAPI stays `2.0.0`). Migrations: `repositories.0014` to `0018`,
+`recommendations.0008`. No new scoring configuration.
+- `contribution-file-facts`: `.github/ISSUE_TEMPLATE` listed when the community profile reports no
+  template (at most one request more); `Repository.contributing_url`, checked to be on github.com.
+- `issues-with-open-pull-requests`: closing keywords in the pull request sample already fetched;
+  `Repository.issue_pull_requests` (issue number to last change). First step only: a note.
+- `newcomer-merges`: `RepositorySnapshot.occasional_mergers_90d`. Worded "occasional contributors", because
+  7 of 80 people counted in a check were long-time contributors.
+- `refresh-what-users-keep`: the refresh backlog covers saved projects of active users; dismissed
+  candidates count for no cap, size or analysis.
+- `issue-language-note`: `Repository.issue_language` from the script of the titles; empty when none.
+- `search-one-project`: `KeywordSearch.outcome`; `keyword` widened to 140 characters. Star limits do not
+  apply to a project the user names.
+- `spread-star-ranges`: every second query in plan order asks up to two thirds of the band on a logarithmic
+  scale (ten times the lower bound when open).
+- `stored-projects-as-candidates`: source `stored_match`, `DISCOVERY_STORED_MATCHES` (10), at most the 2,000
+  most recently pushed projects ranked.
+- Deviation: the last two were to be judged blind by the owner before release; that is still open (K-8),
+  as is the measurement of the stored ranking.
+- Checked when this entry was written: ruff, mypy, migration check, OpenAPI sync, frontend types, lint and
+  format, `openspec validate --strict`. Backend, frontend and browser tests passed later on 2026-12-29, with
+  0.12.87 (below). Not run: script tests and `check_github_api`.
+
+
+**Issues that fit you, in one list**  v0.12.87
+
+Six OpenSpec changes from the module `issues` of `ideas.md`; `offers-on-issues` archived on 2026-12-29, the
+other five open. The API only gains fields,
+values and `GET /api/v1/issues` (OpenAPI stays `2.0.0`). Migrations: `issues.0003`,
+`recommendations.0009` and `0010`, `repositories.0019`. No new scoring configuration.
+- `match-issues-by-content`: `technologies.detect` leaves out code blocks and version lines; a labeled issue
+  without a technology is matched by the project's main language (reason type `language`); command
+  `issue_sheet`. Known limit: a lone line "Upgrade to Django 5.2" still counts as a version line.
+- `evidence-for-beginner-issues`: `beginner` needs a vote of a label or of documentation work.
+- `issues-not-ready-to-start`: `labels.ready` and GitHub's type "Epic".
+- `issue-kind-and-opener`: feature words in titles; `opened_by_project`.
+- `issue-list`: page and endpoint; `Recommendation.matching_issue_count`; guide and setup facts on the
+  issue page.
+- `offers-on-issues`: one page of newest comments per project, `Repository.issue_offers` (issue number to
+  date). Found 4 of 6 known offers, measured before the phrases were narrowed in the review.
+- Deviation: the first three were to be accepted by the owner's blind sheet before release; that is still
+  open (K-9). No grades exist yet.
+- `/simplify` (batch 87), `/code-review` (batch 88) and `/security-review` (batch 89) of the uncommitted code
+  of 0.12.86 and 0.12.87. Owner decisions: a stored match competes again in every run; private repositories
+  are refused in the client and answered as "not found".
+- Checked when this entry was written: ruff, mypy, migration check, `openspec validate --strict`,
+  frontend types, lint and format. The review agent ran the backend tests once before the fixes: 5 failed,
+  all addressed since. Not run then: frontend, script and browser tests, `check_github_api`.
+  Screenshots not retaken.
+- Update 2026-12-29: all checks pass: backend tests (2858), frontend tests (399), browser tests (13), ruff,
+  mypy, migration check, frontend lint, format, types and build. Still open: script tests,
+  `check_github_api`, screenshots.
+- Second `/code-review` (batch 90, 2026-12-30), all fixed. Owner decisions: a partial GitHub search is always
+  said on the page (`KeywordSearch.incomplete`, `recommendations.0010`); the page of recent pull requests is
+  read with `store=False`, which costs one full request per activity refresh; a project with only HTML and CSS
+  has no main language.
+- Second `/security-review` (batch 91, 2026-12-30): no findings, two notes. A GitHub answer without `private`
+  is now an invalid response. No cleanup of older private rows: by the owner's word no installation ever ran
+  with `GITHUB_OAUTH_SCOPES` set.
+- Update 2026-12-30, after batch 91: the whole test suite passes: backend (2872), frontend (402), browser (13)
+  and script tests (43, 1 skipped). Also ruff, mypy, migration check, `openspec validate --strict`, frontend
+  types, lint, format and build. Still open: `check_github_api`, screenshots.
+
+
 **Post-MVP**: personalized or feedback-based ranking, notifications, contribution tracking,
 contribution plans, similar repositories, observability dashboards (Sentry, Prometheus, Grafana).
 

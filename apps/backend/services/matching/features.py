@@ -8,13 +8,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from django.conf import settings
-from django.db.models import Count, Exists, Min, OuterRef, Q
+from django.db.models import Count, Min, Q
 from django.utils import timezone
 
 from developers.models import DeveloperInterest, DeveloperProfile, DeveloperSkill, SkillSource
-from feedback.models import DismissedRepository
 from repositories.models import Repository, RepositoryCandidate, RepositorySnapshot
-from repositories.queries import latest_snapshot
+from repositories.queries import dismissed_by, latest_snapshot
 from services.repositories.lifecycle import SCORABLE
 
 from .activity import current, default_thresholds
@@ -113,12 +112,10 @@ def load_candidates(
         developer=profile, repository__lifecycle__in=SCORABLE, repository__is_eligible=True
     )
     if not include_dismissed:
-        dismissed = DismissedRepository.objects.filter(
-            user_id=profile.user_id, repository=OuterRef("repository")
-        )
-        candidates = candidates.exclude(Exists(dismissed))
+        candidates = candidates.exclude(dismissed_by(profile.user_id))
     candidates = (
         candidates.select_related("repository")
+        .defer("repository__issue_pull_requests", "repository__issue_offers")  # not scored
         .annotate(best_rank=Min("discoveries__search_rank"))
         .prefetch_related(
             "repository__languages",
@@ -140,10 +137,10 @@ def load_repositories(
     """The scorable repositories among ``search_ranks`` (repository id -> search rank) that the
     user has not dismissed, whether or not they are candidates."""
     thresholds = default_thresholds()
-    dismissed = DismissedRepository.objects.filter(user_id=user_id, repository=OuterRef("pk"))
     repositories = (
         Repository.objects.filter(pk__in=search_ranks, lifecycle__in=SCORABLE, is_eligible=True)
-        .exclude(Exists(dismissed))
+        .exclude(dismissed_by(user_id, "pk"))
+        .defer("issue_pull_requests", "issue_offers")
         .prefetch_related("languages", "topics", "dependencies", latest_snapshot())
         .order_by("full_name")
     )

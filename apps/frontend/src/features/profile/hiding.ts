@@ -5,7 +5,7 @@ import type { CatalogEntry, DeveloperProfile, HiddenEntries } from '@/api/types'
 import { patchQuery } from '@/app/patchQuery'
 import { syncStatusKey } from '@/features/sync/api'
 
-import { developerProfileKey } from './api'
+import { developerProfileKey, useDeveloperProfile, useSkills } from './api'
 
 export type EntryKind = 'skills' | 'interests'
 
@@ -25,6 +25,17 @@ export const withoutHidden = <T>(
   hidden: readonly CatalogEntry[],
   entryOf: (item: T) => { slug: string },
 ) => items.filter((item) => !hidden.some(({ slug }) => slug === entryOf(item).slug))
+
+/** The developer's skills without the hidden ones, for lists that offer them as a choice. */
+export function useShownSkills() {
+  const skills = useSkills()
+  const profile = useDeveloperProfile()
+  return withoutHidden(
+    skills.data?.results ?? [],
+    profile.data?.hidden_skills ?? [],
+    ({ skill }) => skill,
+  )
+}
 
 /** Hides one skill or interest, or shows it again: at once on the page, then in the background
  * for the searches and recommendations. */

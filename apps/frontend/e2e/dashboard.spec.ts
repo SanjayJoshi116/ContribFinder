@@ -51,6 +51,21 @@ test('dismisses a project and brings it back with Undo', async ({ page, signInAs
   await expect(page.getByText('No hidden projects.')).toBeVisible()
 })
 
+test('filters the list of issues, opens one and comes back', async ({ page, signInAs }) => {
+  await dashboard(page, signInAs)
+  await page.getByRole('link', { name: 'Issues', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Contribution type' }).selectOption('bug_fix')
+  await expect(page).toHaveURL(/contribution_type=bug_fix/)
+  await page
+    .getByRole('link', { name: /Fix the Django settings loader/ })
+    .first()
+    .click()
+  await expect(page.getByRole('region', { name: 'From GitHub' })).toBeVisible()
+
+  await page.getByRole('link', { name: '← Back to issues' }).click()
+  await expect(page.getByRole('combobox', { name: 'Contribution type' })).toHaveValue('bug_fix')
+})
+
 test('the relevant-issues link lands on the issues', async ({ page, signInAs }) => {
   await dashboard(page, signInAs)
   const card = page.getByRole('article', { name: 'project-01' })

@@ -31,6 +31,7 @@ CI_DIRS = frozenset({".circleci", ".buildkite"})
 WORKFLOW_SUFFIXES = (".yml", ".yaml")
 GITHUB_DIR = ".github"
 WORKFLOWS_PATH = ".github/workflows"
+ISSUE_TEMPLATES_PATH = ".github/ISSUE_TEMPLATE"
 
 TEST_DIRS = frozenset({"test", "tests", "spec", "specs", "__tests__", "testing"})
 TEST_FILES = frozenset(
@@ -65,6 +66,13 @@ class SetupFacts:
 
 def _names(entries: Sequence[ContentEntry], kind: str) -> set[str]:
     return {e.name.lower() for e in entries if e.type == kind}
+
+
+def has_issue_templates(entries: Sequence[ContentEntry]) -> bool:
+    """Whether ``.github/ISSUE_TEMPLATE`` holds a template: a Markdown or YAML file other than
+    the template chooser's configuration."""
+    files = _names(entries, FILE) - {"config.yml", "config.yaml"}
+    return any(name.endswith((".md", *WORKFLOW_SUFFIXES)) for name in files)
 
 
 def _root_ci(root: Sequence[ContentEntry]) -> bool:

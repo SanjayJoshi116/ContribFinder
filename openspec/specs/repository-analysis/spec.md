@@ -168,11 +168,11 @@ The system SHALL record, per repository, when its metadata, README, community fi
 - **THEN** the periodic task marks it STALE with only issues stale
 
 ### Requirement: Background refresh
-A periodic background task SHALL refresh, in batches of a configured size (default 50), the repositories that are in at least one developer's pool and are STALE, DISCOVERED and not analyzed within the configured grace period (default 10 minutes), or FAILED and due for retry. A refresh SHALL fetch only the data types that are stale when it runs, also when it was queued for particular data types, and SHALL use conditional requests. Repositories in no pool SHALL NOT be refreshed. The task SHALL also leave out repositories that are only in pools of developers whose user is deactivated or cannot have a session (the rule of the recommendation freshness run); they SHALL still be marked stale, so the task can refresh them again once such a user signs in. This SHALL NOT hold back the recovery of an analysis abandoned by a dead worker or the refresh of a released name. Refreshing SHALL NOT block any HTTP request.
+A periodic background task SHALL refresh, in batches of a configured size (default 50), the repositories that are kept by at least one user and are STALE, DISCOVERED and not analyzed within the configured grace period (default 10 minutes), or FAILED and due for retry. A refresh SHALL fetch only the data types that are stale when it runs, also when it was queued for particular data types, and SHALL use conditional requests. A user keeps a repository that is in their developer pool and that they have not dismissed, or that they have saved. Repositories in no pool that nobody saved SHALL NOT be refreshed or marked stale. The task SHALL also leave out repositories that are only dismissed, or only kept by users who are deactivated or cannot have a session (the rule of the recommendation freshness run); they SHALL still be marked stale, so the task can refresh them again once such a user signs in or restores the repository. This SHALL NOT hold back the recovery of an analysis abandoned by a dead worker or the refresh of a released name. Refreshing SHALL NOT block any HTTP request.
 
 A repository queued for a refresh SHALL NOT be queued again while that refresh can still run: until the configured stale-job time plus the maximum retry delay has passed since it was queued or since its refresh last scheduled a retry, or until an analysis completes or fails it. A refresh whose task could not be sent SHALL NOT count as queued. Overlapping background runs SHALL NOT queue the same repository twice. The recovery of an analysis abandoned by a dead worker SHALL NOT wait for this. A refresh that finds nothing stale on a repository that is not STALE (another analysis refreshed it after it was queued) SHALL change nothing, not even the time of the last transition.
 
-A repository that gives up its name and is in at least one developer's pool SHALL have its refresh queued once the change that released the name is committed, without waiting for the periodic task, and SHALL count as queued from then on. This SHALL NOT apply to a repository that is FAILED or whose queued refresh can still run; those keep the paths above. A repository that another analysis holds SHALL NOT be queued then; that analysis, which discards what it fetched under the old name, SHALL queue its refresh again when it ends. It SHALL NOT apply when the application's client credentials are not configured or when background tasks run inline: the periodic task stays the fallback, and storing a repository SHALL NOT run another repository's analysis. A recorded refresh failure SHALL NOT hold this refresh back, unless GitHub rejected the application's client credentials within the configured delay.
+A repository that gives up its name and is in at least one developer's pool or saved by a user SHALL have its refresh queued once the change that released the name is committed, without waiting for the periodic task, and SHALL count as queued from then on. This SHALL NOT apply to a repository that is FAILED or whose queued refresh can still run; those keep the paths above. A repository that another analysis holds SHALL NOT be queued then; that analysis, which discards what it fetched under the old name, SHALL queue its refresh again when it ends. It SHALL NOT apply when the application's client credentials are not configured or when background tasks run inline: the periodic task stays the fallback, and storing a repository SHALL NOT run another repository's analysis. A recorded refresh failure SHALL NOT hold this refresh back, unless GitHub rejected the application's client credentials within the configured delay.
 
 A refresh that ends without being retried and without marking the repository FAILED (for example a rate-limit wait beyond the maximum, transient failures that used up the attempts, or rejected client credentials) SHALL record its error code and time on the repository, SHALL keep the repository's state and its stored data, and SHALL NOT be queued again by the background task until a configured delay (default 60 minutes) has passed. The failure SHALL NOT be recorded on a repository that another analysis holds, or that another analysis completed or failed after this refresh started. The delay SHALL NOT hold back a FAILED repository's retry or the recovery of an analysis abandoned by a dead worker. A later completed analysis SHALL clear the recorded error.
 
@@ -197,7 +197,7 @@ A refresh that ends without being retried and without marking the repository FAI
 - **THEN** the next background run queues it again
 
 #### Scenario: Orphan repository not refreshed
-- **WHEN** a STALE repository is in no developer's pool
+- **WHEN** a STALE repository is in no developer's pool and nobody saved it
 - **THEN** the background task does not refresh it
 
 #### Scenario: Released name refreshed right away
@@ -209,7 +209,7 @@ A refresh that ends without being retried and without marking the repository FAI
 - **THEN** no refresh is queued for the holder
 
 #### Scenario: Released name of a repository in no pool
-- **WHEN** a repository in no developer's pool gives up its name
+- **WHEN** a repository in no developer's pool that nobody saved gives up its name
 - **THEN** no refresh is queued for it
 
 #### Scenario: Released name while analyzed
@@ -263,6 +263,22 @@ A refresh that ends without being retried and without marking the repository FAI
 #### Scenario: Abandoned analysis in an idle pool
 - **WHEN** a dead worker left a repository mid-analysis and only idle developers have it in their pool
 - **THEN** the background task still recovers it
+
+#### Scenario: Saved project outside every pool
+- **WHEN** a user who signed in yesterday saved a repository that has since left every pool, and its activity data is stale
+- **THEN** the background task marks it STALE and refreshes it
+
+#### Scenario: Saved by an idle user only
+- **WHEN** a repository in no pool was saved only by users who cannot have a session
+- **THEN** it is marked STALE and not refreshed until one of them signs in
+
+#### Scenario: Dismissed by its only developer
+- **WHEN** a STALE repository is only in the pool of one developer, who dismissed it
+- **THEN** the background task does not refresh it
+
+#### Scenario: Dismissed by one of two developers
+- **WHEN** a STALE repository is in the pools of two active developers and one of them dismissed it
+- **THEN** the background task refreshes it
 
 ### Requirement: Credentials for shared repository data
 Analysis during a developer's discovery run SHALL use that developer's token. Background refresh SHALL NOT use any user's token: it SHALL authenticate with the application's OAuth client credentials and request public data only. If client credentials are not configured, background refresh SHALL do nothing and log a warning. Neither tokens nor the client secret SHALL appear in repository records, task arguments, error messages or logs.
@@ -330,3 +346,4 @@ queued among themselves, and which repositories are refreshed and when they are 
 #### Scenario: Nothing else waiting
 - **WHEN** only refreshes are queued
 - **THEN** they run at once, as many at a time as the worker has slots
+

@@ -12,13 +12,13 @@ from django.http import Http404
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.generics import ListAPIView
-from rest_framework.pagination import PageNumberPagination
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.utils.urls import remove_query_param, replace_query_param
 from rest_framework.views import APIView
 
 from core.authentication import current_user
+from core.pagination import ListPagination
 from core.serializers import error_responses
 from recommendations.models import Recommendation
 from repositories.queries import contributed_by, latest_snapshot
@@ -129,7 +129,7 @@ class CursorWithPage(APIException):
     default_detail = "Send either a cursor or a page number, not both."
 
 
-class KeysetPagination(PageNumberPagination):
+class KeysetPagination(ListPagination):
     """Pages newest first by (``time_field``, pk), continuing after the previous page's last
     entry (spec recommendation-feedback, "Complete saved and hidden lists"; design D2), so
     entries added or removed between requests never shift a page. ``next`` carries an opaque
@@ -138,9 +138,6 @@ class KeysetPagination(PageNumberPagination):
     ``count`` is always the total. The paginator applies the order itself, since the keyset
     filter depends on it."""
 
-    page_size = 20
-    page_size_query_param = "page_size"
-    max_page_size = 100
     cursor_query_param = "cursor"
     time_field = ""
     total = 0
