@@ -1,7 +1,7 @@
 from django.core.exceptions import ImproperlyConfigured
 
 from .base import *  # noqa: F403
-from .base import NUM_PROXIES, env
+from .base import MIDDLEWARE, NUM_PROXIES, env
 
 # The in-process cache / eager-Celery fallback is for local development only.
 if not env("REDIS_URL", default=""):
@@ -11,6 +11,16 @@ DEBUG = False
 
 # Web server and workers refuse to start on system check errors (core.startup).
 RUN_STARTUP_CHECKS = True
+
+# The admin's styles and scripts, collected into the image (Dockerfile). Inside
+# ResponseHeadersMiddleware, so that they carry its Content Security Policy.
+_headers = MIDDLEWARE.index("core.csp.ResponseHeadersMiddleware") + 1
+MIDDLEWARE = [
+    *MIDDLEWARE[:_headers],
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    *MIDDLEWARE[_headers:],
+]
+WHITENOISE_ALLOW_ALL_ORIGINS = False
 
 # X-Forwarded-Proto is trusted only when a proxy we control sets it (NUM_PROXIES).
 if NUM_PROXIES > 0:

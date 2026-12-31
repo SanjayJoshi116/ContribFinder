@@ -11,7 +11,7 @@ from django.urls import reverse
 from accounts.models import AuditEvent
 from recommendations.models import ScoringConfig
 from services.evaluation import baseline, metrics
-from services.evaluation.dataset import DatasetError
+from services.evaluation.dataset import DEFAULT_DATASET, DatasetError, selection_dataset
 from services.evaluation.runner import ConfigSpec, Verdict
 from services.ranking import activation
 from services.ranking.activation import ActivationError, ActivationRefused, activate
@@ -114,6 +114,16 @@ def test_broken_benchmark_refuses_unless_forced() -> None:
     assert "not JSON" in result.failures[0]
 
 
+def test_damaged_real_benchmark_refuses(tmp_path, monkeypatch) -> None:
+    """EVL-13: never judged on the personas instead without a word."""
+    damaged = tmp_path / "benchmark-v2.json"
+    damaged.write_text("{broken", encoding="utf-8")
+    monkeypatch.setattr(activation, "selection_dataset", lambda: selection_dataset(damaged))
+    with pytest.raises(ActivationError, match=r"benchmark-v2.json"):
+        activate("v1-deterministic")
+    assert active() == ["v2-deterministic"]
+
+
 def test_broken_active_config_does_not_block_forced_rollback() -> None:
     ScoringConfig.objects.filter(version="v2-deterministic").update(
         weights={**V2_WEIGHTS, "skill": -1.0}
@@ -206,9 +216,10 @@ def test_nothing_active_activates_without_comparing() -> None:
 @override_settings(
     RECOMMENDATION_MIN_SCORE=baseline.MIN_SCORE, RECOMMENDATIONS_TOP_N=baseline.TOP_N
 )
-def test_benchmark_judge_refuses_v1_over_v2() -> None:
-    """The real rule on the selection benchmark (benchmark-v1 until benchmark-v2 holds a real
-    developer): v1 has a lower NDCG@10 than v2 (baselines.json)."""
+def test_benchmark_judge_refuses_v1_over_v2(monkeypatch) -> None:
+    """The real rule on benchmark-v1, where v1 has a lower NDCG@10 than v2 (baselines.json). Not on
+    the selection benchmark: benchmark-v2 is not in git."""
+    monkeypatch.setattr(activation, "selection_dataset", lambda: DEFAULT_DATASET)
     with pytest.raises(ActivationRefused) as refused:
         activate("v1-deterministic")
 

@@ -1,4 +1,3 @@
-import json
 from argparse import ArgumentParser
 from pathlib import Path
 from typing import Any
@@ -6,8 +5,8 @@ from typing import Any
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from core.reports import write_json
-from services.evaluation.issue_sheet import SIDES, read_grades, write_issue_sheet
+from services.evaluation.blind import answer_text, check_paths, read_grades, read_key, save
+from services.evaluation.issue_sheet import BEFORE, NOW, SIDES, write_issue_sheet
 from services.evaluation.sheet import SheetError
 from services.ranking.service import NoScoringConfig
 
@@ -37,26 +36,27 @@ class Command(BaseCommand):
             raise CommandError(str(exc)) from exc
 
     def _write(self, sheet: Path, key: Path, user_id: int, seed: int) -> None:
-        if sheet.exists():
-            raise CommandError(f"{sheet} exists: it may hold grades. Choose another name.")
-        if key.exists():
-            raise CommandError(f"{key} exists: another sheet may need it. Choose another name.")
+        check_paths(sheet, key)
         result = write_issue_sheet(user_id, timezone.now(), seed)
-        if result is None:
-            self.stdout.write("Both sides chose the same issues: no sheet written.")
+        if result.left_out:
+            self.stdout.write(
+                f"Projects left out, because their issues changed since the list was made: "
+                f"{result.left_out}."
+            )
+        if not result.key:
+            self.stdout.write("No issue is left that only one side chose: no sheet written.")
             return
-        write_json(key, result.key, what="Key")
-        sheet.parent.mkdir(parents=True, exist_ok=True)
-        sheet.write_text(result.text, encoding="utf-8-sig")
+        save(result, sheet, key)
         self.stdout.write(
             f"Sheet with {len(result.key)} issues written to {sheet}. Fill the grade column "
             "without opening the key, then run this command with --grades."
         )
 
     def _evaluate(self, sheet: Path, key: Path) -> None:
-        sides = json.loads(key.read_text(encoding="utf-8"))
-        means = read_grades(sheet.read_text(encoding="utf-8-sig"), sides)
+        text = sheet.read_text(encoding="utf-8-sig")
+        grades = read_grades(text, "issue", read_key(key, SIDES))
         for side in SIDES:
-            mean, count = means.get(side, (None, 0))
-            shown = "no grades" if mean is None else f"mean {mean:.2f}"
-            self.stdout.write(f"{side}: {shown} ({count} graded)")
+            found = grades[side]
+            shown = f"mean {sum(found) / len(found):.2f}" if found else "no grades"
+            self.stdout.write(f"{side}: {shown} ({len(found)} graded)")
+        self.stdout.write(answer_text(grades[BEFORE], grades[NOW]))

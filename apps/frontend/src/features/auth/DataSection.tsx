@@ -22,7 +22,7 @@ export function DataSection() {
       </h2>
       <p className="text-muted-foreground text-sm">
         ContribFinder keeps what it needs to recommend projects, until you delete it.{' '}
-        <Link to="/privacy" className="text-foreground underline-offset-2 hover:underline">
+        <Link to="/privacy" className="text-foreground underline underline-offset-2">
           What we store and why
         </Link>
       </p>

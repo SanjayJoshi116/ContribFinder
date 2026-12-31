@@ -6,7 +6,7 @@
 
 ## 2. Judge before release
 
-- [ ] 2.1 Collect the finds of the full and the lowered plan for one real profile, without writing to the pool, and make one blind sheet of 40 in the gitignored `judging/`
+- [ ] 2.1 Collect the finds of the full and the lowered plan for one real profile, without writing to the pool, and make one blind sheet of 40 in the gitignored `judging/` (`project_sheet --compare ceilings`)
 - [ ] 2.2 The owner grades the sheet; record only the totals in `design.md`. Stop here when the rule in D6 is not met
 
 ## 3. Checks and release

@@ -3,17 +3,18 @@ honor `DJANGO_DEBUG` (ROOT-6). Bug_Backlog.md batch 70."""
 
 import ast
 import importlib
-import re
 from pathlib import Path
 
 import pytest
+
+from core.checks import TEMPLATE_NAME
 
 BACKEND = Path(__file__).resolve().parents[1]
 TEMPLATE = BACKEND.parents[1] / ".env.example"
 SETTINGS = [BACKEND / "config" / "settings" / name for name in ("base.py", "production.py")]
 # Read by the test configuration only (config/settings/test.py), never set by a developer.
 NOT_IN_TEMPLATE = {"DJANGO_READ_DOTENV"}
-READERS = {"env_list", "env_words", "env_json", "env_mapping"}
+READERS = {"env_text", "env_list", "env_words", "env_json", "env_mapping"}
 
 
 def _reader(call: ast.Call) -> bool:
@@ -40,7 +41,7 @@ def _names_read(path: Path) -> set[str]:
 
 def test_the_template_lists_every_setting_read_from_the_environment() -> None:
     template = TEMPLATE.read_text(encoding="utf-8")
-    listed = set(re.findall(r"^#? ?([A-Z][A-Z0-9_]*)=", template, flags=re.MULTILINE))
+    listed = set(TEMPLATE_NAME.findall(template))
     read = set().union(*(_names_read(path) for path in SETTINGS))
     assert read, "no settings found: the reader detection is broken"
     assert sorted(read - NOT_IN_TEMPLATE - listed) == []

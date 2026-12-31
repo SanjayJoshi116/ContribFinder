@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime, timedelta
 from functools import cached_property, partial
 from typing import Any
@@ -24,6 +24,7 @@ from django.utils import timezone
 from accounts.models import User
 from developers.models import DeveloperInterest, DeveloperProfile
 from jobs.models import SyncJob
+from recommendations.models import ScoringConfig
 from repositories.models import (
     CandidateDiscovery,
     DiscoverySource,
@@ -90,6 +91,66 @@ def _delete_candidates(candidates: QuerySet[RepositoryCandidate]) -> int:
     return per_model.get(RepositoryCandidate._meta.label, 0)
 
 
+def stored_matches(
+    profile: DeveloperProfile,
+    config: ScoringConfig,
+    now: datetime,
+    limit: int,
+    check_cancelled: Callable[[], None] = lambda: None,
+) -> dict[int, int]:
+    """The best stored repositories no other source found for the developer, by id, with their
+    place in the developer's own ranking."""
+    found_elsewhere = CandidateDiscovery.objects.filter(
+        candidate__developer=profile, candidate__repository=OuterRef("pk")
+    ).exclude(source=STORED_MATCH)
+    repos = (
+        Repository.objects.filter(lifecycle__in=SCORABLE, is_eligible=True)
+        .exclude(Exists(found_elsewhere))
+        .defer("description", "issue_pull_requests", "issue_offers")
+        .annotate(has_dependencies=has_dependencies_annotation())
+        .prefetch_related("topics")
+        .order_by(F("pushed_at").desc(nulls_last=True), "pk")[:MAX_STORED_RANKED]
+    )
+    owned, login = owned_names(profile.user), github_login(profile.user)
+    cfg, bands = FilterConfig.from_settings(), star_bands()
+    fitting = [
+        repo.pk
+        for repo in repos
+        if band_of(repo.stars, bands)
+        and prefilter(repo, login=login, owned=owned, now=now, cfg=cfg) is None
+    ]
+    dev = load_developer(profile)
+    best: list[Scored] = []
+    for start in range(0, len(fitting), RANK_CHUNK):
+        check_cancelled()
+        chunk = dict.fromkeys(fitting[start : start + RANK_CHUNK], 1)  # no search order
+        repositories = load_repositories(profile.user_id, chunk, now=now)
+        best += rank_stored(dev, repositories, config, now)
+        # The order of ``score.rank``, all search ranks being equal.
+        best.sort(key=lambda s: (-s.score, s.repo.full_name.lower()))
+        del best[limit:]
+    return {scored.repo.id: place for place, scored in enumerate(best, start=1)}
+
+
+def discovery_input(profile: DeveloperProfile, now: datetime) -> DiscoveryInput:
+    interests = tuple(
+        InterestSignal(di.interest.slug, di.strength)
+        for di in DeveloperInterest.objects.filter(profile=profile).select_related("interest")
+    )
+    owned = counted_for_profile(profile.user).filter(is_fork=False).prefetch_related("topics")
+    topics = tuple(tuple(t.topic for t in repo.topics.all()) for repo in owned)
+    return DiscoveryInput(
+        login=github_login(profile.user),
+        skills=skill_signals(profile),
+        interests=interests,
+        own_repository_topics=topics,
+        now=now,
+        goals=tuple(profile.learning_goals),
+        hidden_skills=frozenset(profile.hidden_skills),
+        hidden_interests=frozenset(profile.hidden_interests),
+    )
+
+
 class DiscoveryService:
     def __init__(
         self,
@@ -106,6 +167,7 @@ class DiscoveryService:
         profile = DeveloperProfile.objects.filter(user=self.user).first()
         if profile is None:
             raise NotAnalyzed("No analyzed developer profile")
+        profile.user = self.user  # already loaded; the helpers read it from the profile
         self.profile = profile
         self.now = self._now or timezone.now()
         with (
@@ -126,7 +188,7 @@ class DiscoveryService:
     # --- steps ------------------------------------------------------------------------
 
     def _step_queries(self) -> str:
-        plan = plan_queries(self._input(), QueryConfig.from_settings())
+        plan = plan_queries(discovery_input(self.profile, self.now), QueryConfig.from_settings())
         merge_metadata(self.job, {"plan": [q.as_json() for q in plan]})
         return Step.DONE
 
@@ -328,36 +390,9 @@ class DiscoveryService:
         except NoScoringConfig:
             logger.warning("Discovery adds no stored repositories: no usable scoring configuration")
             return {}
-        found_elsewhere = CandidateDiscovery.objects.filter(
-            candidate__developer=self.profile, candidate__repository=OuterRef("pk")
-        ).exclude(source=STORED_MATCH)
-        repos = (
-            Repository.objects.filter(lifecycle__in=SCORABLE, is_eligible=True)
-            .exclude(Exists(found_elsewhere))
-            .defer("description", "issue_pull_requests", "issue_offers")
-            .annotate(has_dependencies=has_dependencies_annotation())
-            .prefetch_related("topics")
-            .order_by(F("pushed_at").desc(nulls_last=True), "pk")[:MAX_STORED_RANKED]
+        return stored_matches(
+            self.profile, config, self.now, limit, check_cancelled=self._check_cancelled
         )
-        owned, login = owned_names(self.user), github_login(self.user)
-        cfg, bands = FilterConfig.from_settings(), star_bands()
-        fitting = [
-            repo.pk
-            for repo in repos
-            if band_of(repo.stars, bands)
-            and prefilter(repo, login=login, owned=owned, now=self.now, cfg=cfg) is None
-        ]
-        dev = load_developer(self.profile)
-        best: list[Scored] = []
-        for start in range(0, len(fitting), RANK_CHUNK):
-            self._check_cancelled()
-            chunk = dict.fromkeys(fitting[start : start + RANK_CHUNK], 1)  # no search order
-            repositories = load_repositories(self.user.pk, chunk, now=self.now)
-            best += rank_stored(dev, repositories, config, self.now)
-            # The order of ``score.rank``, all search ranks being equal.
-            best.sort(key=lambda s: (-s.score, s.repo.full_name.lower()))
-            del best[limit:]
-        return {scored.repo.id: place for place, scored in enumerate(best, start=1)}
 
     def _visible_pool(self) -> QuerySet[RepositoryCandidate]:
         """The developer's candidates without the dismissed ones: those take no place in the
@@ -412,26 +447,6 @@ class DiscoveryService:
         removed = _delete_candidates(pool.filter(repository_id__in=flagged))
         logger.info("Discovery for user %s removed %d not_code candidates", self.user.pk, removed)
         return removed
-
-    def _input(self) -> DiscoveryInput:
-        interests = tuple(
-            InterestSignal(di.interest.slug, di.strength)
-            for di in DeveloperInterest.objects.filter(profile=self.profile).select_related(
-                "interest"
-            )
-        )
-        owned = counted_for_profile(self.user).filter(is_fork=False).prefetch_related("topics")
-        topics = tuple(tuple(t.topic for t in repo.topics.all()) for repo in owned)
-        return DiscoveryInput(
-            login=github_login(self.user),
-            skills=skill_signals(self.profile),
-            interests=interests,
-            own_repository_topics=topics,
-            now=self.now,
-            goals=tuple(self.profile.learning_goals),
-            hidden_skills=frozenset(self.profile.hidden_skills),
-            hidden_interests=frozenset(self.profile.hidden_interests),
-        )
 
     def _record(self, repo: Repository, source: str, query: str, rank: int | None) -> None:
         candidate, created = RepositoryCandidate.objects.get_or_create(

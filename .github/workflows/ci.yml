@@ -69,6 +69,89 @@ jobs:
       - name: Tests
         run: uv run pytest
 
+  production-image:
+    # The backend image as a deployment builds it, started with production settings: the only
+    # check that it works (no publishing, no stored secret). `background_work` is `ok` only after
+    # the scheduler sent a task through Redis and the worker completed it.
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: contribfinder
+          POSTGRES_USER: contribfinder
+          POSTGRES_PASSWORD: contribfinder
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U contribfinder"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: docker build --tag contribfinder-backend apps/backend
+      - name: No development tools inside
+        run: |
+          if docker run --rm contribfinder-backend python -c "import pytest"; then
+            echo "::error::The production image contains the test tools."
+            exit 1
+          fi
+      - name: Settings with throwaway keys
+        run: |
+          cat > "$RUNNER_TEMP/production.env" <<EOF
+          DJANGO_SECRET_KEY=$(openssl rand -hex 32)
+          TOKEN_ENCRYPTION_KEYS=$(openssl rand -base64 32 | tr '+/' '-_')
+          DATABASE_URL=postgres://contribfinder:contribfinder@localhost:5432/contribfinder
+          REDIS_URL=redis://localhost:6379/0
+          ALLOWED_HOSTS=app.example.com
+          FRONTEND_URL=https://app.example.com
+          GITHUB_CLIENT_ID=ci
+          GITHUB_CLIENT_SECRET=ci
+          NUM_PROXIES=1
+          JOB_RECOVERY_INTERVAL_SECONDS=5
+          EOF
+      - name: Migrate and start
+        run: |
+          run="docker run --network host --env-file $RUNNER_TEMP/production.env"
+          $run --rm contribfinder-backend python manage.py migrate --noinput
+          $run --detach --name web contribfinder-backend
+          $run --detach --name worker contribfinder-backend celery -A config worker --loglevel=info
+          $run --detach --name beat contribfinder-backend \
+            celery -A config beat --loglevel=info --schedule /tmp/celerybeat-schedule
+      - name: Web server, worker and scheduler work together
+        run: |
+          for _ in $(seq 60); do
+            health="$(curl --silent --max-time 5 http://127.0.0.1:8000/api/v1/health/ || true)"
+            if echo "$health" | jq --exit-status \
+              '.status == "ok" and .background_work == "ok"' > /dev/null 2>&1; then
+              echo "$health"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::Not healthy after a minute: $health"
+          exit 1
+      - name: Admin styles are served
+        run: |
+          curl --fail --silent --show-error --output /dev/null \
+            --header "Host: app.example.com" --header "X-Forwarded-Proto: https" \
+            http://127.0.0.1:8000/static/admin/css/base.css
+      - name: Logs
+        if: ${{ failure() }}
+        run: |
+          for name in web worker beat; do
+            echo "== $name"
+            docker logs "$name" 2>&1 || true
+          done
+
   frontend:
     timeout-minutes: 15
     runs-on: ubuntu-latest

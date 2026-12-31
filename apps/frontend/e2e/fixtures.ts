@@ -5,8 +5,8 @@ import { test as base, expect, type TestInfo } from '@playwright/test'
 import { SESSIONS_FILE } from './sessions.ts'
 
 /** Users created by `e2e_seed` (apps/backend/e2e). Tests that change data each own one of
- * `e2e-save`, `e2e-dismiss`, `e2e-delete`, `e2e-choose`, `e2e-search`; the others only read
- * (opening a detail page records a view, E2EC-4). */
+ * `MUTATING_USERS`; the others only read (opening a detail page records a view, E2EC-4).
+ * `e2e-devices-other` is a second session of `e2e-devices`. */
 export type SeededUser =
   | 'e2e-dashboard'
   | 'e2e-unsynced'
@@ -15,6 +15,15 @@ export type SeededUser =
   | 'e2e-delete'
   | 'e2e-choose'
   | 'e2e-search'
+  | 'e2e-logout'
+  | 'e2e-devices'
+  | 'e2e-devices-other'
+  | 'e2e-disconnect'
+  | 'e2e-delete-account'
+  | 'e2e-awkward'
+  | 'e2e-sync-failed'
+  | 'e2e-waiting'
+  | 'e2e-nothing-found'
 
 // Written by the seed after this module loads (the backend web server), so read on first use.
 let sessions: Record<string, string | string[]> | undefined
@@ -45,25 +54,42 @@ function sessionId(user: SeededUser, { retry, repeatEachIndex }: TestInfo): stri
   return id
 }
 
-/** Content Security Policy violations seen so far; `take()` returns and clears them, for a
- * test that causes one on purpose. A later entry with the same text as a taken one (Chromium
- * may log a blocked load twice) is ignored, so it cannot fail the teardown (CR3-1). */
-export type PolicyViolations = { readonly seen: readonly string[]; take(): string[] }
+/** Problems the pages reported so far; `take()` returns and clears them, for a test that causes
+ * one on purpose. A later entry with the same text as a taken one (Chromium may log a blocked
+ * load twice) is ignored, so it cannot fail the teardown (CR3-1). */
+export type PageProblems = { readonly seen: readonly string[]; take(): string[] }
 
 export const test = base.extend<{
   signInAs: (user: SeededUser) => Promise<void>
-  policyViolations: PolicyViolations
+  pageProblems: PageProblems
 }>({
-  // Fails the test on any CSP violation in its context (Chromium logs each as a console
-  // error); `policy.spec.ts` guards the wording.
-  policyViolations: [
-    async ({ context }, use) => {
+  // Fails the test on any problem in its context: an uncaught error, a console error (Chromium
+  // logs policy violations as one), an error answer or a failed load. `policy.spec.ts` proves
+  // that they are noticed.
+  pageProblems: [
+    async ({ context, baseURL }, use) => {
       let seen: string[] = []
       const taken = new Set<string>()
+      const report = (text: string) => {
+        if (!taken.has(text)) seen.push(text)
+      }
+      context.on('weberror', (error) => report(`Uncaught ${String(error.error())}`))
       context.on('console', (message) => {
         const text = message.text()
-        if (message.type() !== 'error' || !text.includes('Content Security Policy')) return
-        if (!taken.has(text)) seen.push(text)
+        // The same failed load is reported below, with its address.
+        if (message.type() !== 'error' || text.startsWith('Failed to load resource')) return
+        report(text)
+      })
+      context.on('response', (response) => {
+        // 401 is the normal answer to "who is signed in?" on every signed-out page.
+        if (response.status() < 400 || response.status() === 401) return
+        report(`${response.status()} ${response.request().method()} ${response.url()}`)
+      })
+      context.on('requestfailed', (request) => {
+        const reason = request.failure()?.errorText ?? 'failed'
+        // Leaving a page cancels its requests. A blocked foreign address is a policy violation.
+        if (reason === 'net::ERR_ABORTED' || !request.url().startsWith(`${baseURL}/`)) return
+        report(`${reason} ${request.method()} ${request.url()}`)
       })
       await use({
         get seen() {
@@ -76,7 +102,7 @@ export const test = base.extend<{
           return result
         },
       })
-      expect(seen, 'Content Security Policy violations').toEqual([])
+      expect(seen, 'Problems reported by the page').toEqual([])
     },
     { auto: true },
   ],

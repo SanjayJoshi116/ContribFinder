@@ -10,3 +10,4 @@ def test_task_results_are_not_stored() -> None:
     from config.celery import app
 
     assert app.conf.task_ignore_result is True
+    assert app.conf.result_backend is None

@@ -20,6 +20,7 @@
     "vite.config.ts",
     "csp.config.ts",
     "csp.config.test.ts",
+    "e2e-pages.test.ts",
     "playwright.config.ts",
     "e2e"
   ]

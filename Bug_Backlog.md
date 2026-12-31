@@ -1,7 +1,7 @@
 # Bug Backlog
 
 Findings from the codebase sweep on 2026-10-19 (v0.12.0, `main` @ 50acbb8) and the reviews of
-each fix release since; current through 0.12.88. Order: the full review sweep (top priority),
+each fix release since; current through 0.12.89. Order: the full review sweep (top priority),
 open items and known gaps, the release index, the fix-batch plan
 (nearly all shipped), the totals, then the review history (oldest first) with every row as
 verified.
@@ -117,15 +117,15 @@ a fresh holdout; they no longer wait for K-1 (since 2026-10-28).
 
 | ID | Item | Source | Status |
 |---|---|---|---|
-| K-1 | Judge `real-a-v2`, build `benchmark-v2`, evaluate v1/v2 (all/persona/real), `--write-baseline`. Optional since 2026-10-28 (owner decision): no longer blocks ranking changes, which are judged on the selection benchmark (`benchmark-v1` until `benchmark-v2` exists) and a fresh holdout. | features.txt:664, CLAUDE.md §7 | open (optional) |
+| K-1 | Judge `real-a-v2`, build `benchmark-v2`, evaluate v1/v2 (all/persona/real), `--write-baseline`. Optional since 2026-10-28 (owner decision): no longer blocks ranking changes, which are judged on the selection benchmark (`personas-v2` until `benchmark-v2` exists; that file stays out of git) and a fresh holdout. | features.txt:664, CLAUDE.md §7 | open (optional) |
 | K-2 | Docker Compose verification from a fresh `.env`. | features.txt:663 | closed (verified by the owner 2026-11-18) |
 | K-3 | Issue-level evaluation (benchmark covers repositories only). | features.txt:673 | open |
 | K-4 | Docs-style repositories with a code language and no list topic (`system-design-primer`, `developer-roadmap`) pass `not_code`. Since 0.12.7 a suspected list (`awesome-*`, list topic) that declares manifest dependencies (lint or site tooling) passes too. Seen again 2026-12-29 on the real profile: an internship list and a course repository among 40 recommendations. | CHANGELOG 0.12.0, 0.12.7 | open (known limit; `ideas.md` §11) |
-| K-5 | Active config v2 is not an improvement over v1 on `benchmark-v1` (NDCG@10 +0.0195, P@5 −0.0333). | CLAUDE.md Phase 8b | open (a later config must win on `benchmark-v1`) |
+| K-5 | Active config v2 is not an improvement over v1 on `benchmark-v1` (NDCG@10 +0.0195, P@5 −0.0333). On `personas-v2`, the selection benchmark since 0.12.89, v1 is ahead on all five metrics (NDCG@10 0.8308 to 0.8200; 95% interval of the difference -0.010 to +0.031, inconclusive). v2 stays active (owner, 2026-12-31). | CLAUDE.md Phase 8b; OpenSpec `longer-benchmark-pools` D10 | open (a later config must win against both on the selection benchmark) |
 | K-6 | Expiring GitHub tokens are only partly checked with a real app. Seen 2026-12-27: the owner's app gives expiring tokens (access 8 hours, refresh token 182 days), stored at sign-in. Not checked: refused refresh, revocation with an expired token (mocked answers only). | OpenSpec `expiring-github-tokens` tasks 1.1, 5.3; CLAUDE_HISTORY 0.12.82 | open (before an app registered from 2027-01-05 is used) |
 | K-7 | A merged pull request counted as evidence for every main language of the project, also for those it did not touch. Measured 2026-12-28 on 8 public accounts: 101 of 249 pairs of project and language (41%). | OpenSpec `measure-pull-request-languages`, `pull-request-language-evidence` | closed in 0.12.85 (only languages whose files it changed; pushes and unread pull requests as before) |
-| K-8 | Two discovery changes are in the code before the owner's blind judging their designs ask for: lower star ceilings (at least as many relevant finds as the full plan, minus 2 of 20) and stored projects as candidates (as a share, minus 10 points). `DISCOVERY_STORED_MATCHES=0` turns off the second; the first has no switch. The time and memory of ranking the stored projects are not measured either. | OpenSpec `spread-star-ranges` 2.1, 2.2; `stored-projects-as-candidates` 1.4, 2.1, 2.2 | open |
-| K-9 | Three issue rules are in the code before the owner's blind judging their design asks for: technologies without code blocks and version lines plus the main language for labeled issues, `beginner` only with evidence, issues not ready to start left out. Accept when the mean grade of "only now" is not lower than that of "only before". Run `migrate`, then write the sheet, before any refresh or generation runs the new code. | OpenSpec `match-issues-by-content` 4.2, 4.3; `evidence-for-beginner-issues` 3.2; `issues-not-ready-to-start` 3.2 | open |
+| K-8 | Two discovery changes are in the code before the owner's blind judging their designs ask for: lower star ceilings (at least as many relevant finds as the full plan, minus 2 of 20) and stored projects as candidates (as a share, minus 10 points). `DISCOVERY_STORED_MATCHES=0` turns off the second; the first has no switch. The time and memory of ranking the stored projects are not measured either. Sheets: `project_sheet --compare ceilings` and `--compare stored` (README "Judging projects from discovery"). | OpenSpec `spread-star-ranges` 2.1, 2.2; `stored-projects-as-candidates` 1.4, 2.1, 2.2 | open |
+| K-9 | Three issue rules are in the code before the owner's blind judging their design asks for: technologies without code blocks and version lines plus the main language for labeled issues, `beginner` only with evidence, issues not ready to start left out. Accept when the mean grade of "only now" is not lower than that of "only before". Run `migrate`, then write the sheet, before any refresh or generation runs the new code. The sheet now answers better, worse or "cannot be told" (`blind-sheets-that-decide`); what happens at the last one is the owner's open decision, to make before opening the key (recommended: keep the rules unless "worse"). | OpenSpec `match-issues-by-content` 4.2, 4.3; `evidence-for-beginner-issues` 3.2; `issues-not-ready-to-start` 3.2 | open |
 
 ## Fixed by release
 
@@ -266,6 +266,12 @@ later reviews). Every verified row is in exactly one batch (A-10 dropped). All s
 | 93 | **Review of 0.12.88** | CR15-1…CR15-5 | `/code-review` (older bugs included) after batch 92, 2026-12-30. All fixed in 0.12.88. |
 | 94 | **Security review of 0.12.88** | none | `/security-review` after batch 93, 2026-12-30: no findings. |
 | 95 | **First full test run of 0.12.88** | TST-88-1 | Backend, frontend and browser tests after batch 94, 2026-12-30. One wrong test, fixed in 0.12.88. |
+| 96 | **Review of the module `evaluation`** | EVL-11…EVL-13 | Review of the ideas, 2026-12-31. All fixed in 0.12.89. |
+| 97 | **Accessibility of every page** | A11Y-1…A11Y-4 | Review of the module `e2e` with a temporary browser test, 2026-12-31. All fixed in 0.12.89 and checked in the browser. |
+| 98 | **`/simplify` of 0.12.89** | SIM12-1…SIM12-6 | Four cleanup agents over the uncommitted 0.12.89 code, 2026-12-31. All fixed in 0.12.89, two suggestions skipped. |
+| 99 | **Review of 0.12.89** | CR16-1…CR16-7 | `/code-review` (older bugs included) after batch 98, 2026-12-31. Five fixed in 0.12.89, CR16-1 decided by the owner, CR16-2 closed by installing `axe-core`. |
+| 100 | **Security review of 0.12.89** | none | `/security-review` after batch 99, 2026-12-31: no findings. |
+| 101 | **First check of every page** | LAY-1…LAY-3, A11Y-5, TST-89-1, DEP-1 | First run of `e2e/pages.spec.ts` and the dependency audit, 2026-12-31. All fixed in 0.12.89. |
 
 Shipped: batch 1 in 0.12.1, 2 in 0.12.2, 3 in 0.12.3, 4 in 0.12.4, 5 and 12 in 0.12.5, 6 (with
 W-1…W-10) in 0.12.6, 7 and 13 in 0.12.7, 9 and 14 in 0.12.8, 10 and 15 in 0.12.9, 11 and 17 in
@@ -2372,3 +2378,73 @@ no page errors, nothing wider than the screen.
 | TST-88-1 | test | `feedback.test.tsx` | "links no project whose name on GitHub belongs to another one" answered addresses without `?page_size=50` and wrapped `page()` in `json()`, so the page showed its error text. The app was right. | fixed |
 
 Also added: a test that `check_github_api` names a missing address of the contributing guide.
+
+## Review of the module `evaluation` (2026-12-31)
+
+Batch 96. Source: the review of the ideas in `ideas.md`, module `evaluation`, by reading the code and by measuring in memory. No tests were run.
+
+| ID | Type | Where | Finding → failure | Status |
+|---|---|---|---|---|
+| EVL-11 | bug | `services/evaluation/issue_sheet.py` | "Only before" holds every stored issue the running code does not choose, also one that was closed, locked, assigned or became too old since the generation; the issue that moves up in its project counts as "only now". The sheet then compares events, not rules. None of the 100 stored issues of the local profile is affected on 2026-12-31. | fixed in 0.12.89: change `blind-sheets-that-decide` |
+| EVL-12 | bug | `commands/benchmark_sheet.py` | Writing a sheet to a path that holds a graded one replaces it without asking: the grades are lost. `issue_sheet` refuses. | fixed in 0.12.89: change `blind-sheets-that-decide` |
+| EVL-13 | gap | `services/evaluation/dataset.py`, `.gitignore` | A `benchmark-v2.json` that is damaged, or missing although its results are recorded, is passed over: evaluation and activation judge on `benchmark-v1` without a word. The file is also not ignored by git, although it describes a real person and the repository is public. It does not exist yet. | fixed in 0.12.89: change `private-real-benchmark` |
+
+## Accessibility of every page (2026-12-31)
+
+Batch 97. Source: the review of the ideas in `ideas.md`, module `e2e`. A temporary browser test opened every page with seeded data at 1280 and 375 px, light and dark,
+and ran axe-core 4.14.1. No page error, no server error, nothing wider than the window. Closed menus and dialogs were not checked.
+
+| ID | Type | Where | Finding → failure | Status |
+|---|---|---|---|---|
+| A11Y-1 | bug | `features/profile/LanguageChart.tsx` | The chart is hidden from screen readers (`aria-hidden`), but the drawing takes the keyboard focus: a screen reader user lands on something without a name. | fixed in 0.12.89: change `check-every-page-in-browser` |
+| A11Y-2 | bug | `components/ui/button.tsx`, `index.css` | Dark colors: white text on the light red of "Disconnect GitHub", "Delete GitHub data" and "Delete account" has a contrast of 2.88 (4.5 needed). | fixed in 0.12.89: change `check-every-page-in-browser` |
+| A11Y-3 | bug | `features/sync/RepositoryList.tsx` | Light colors: topics are gray on a gray chip, contrast 4.34 (4.5 needed). | fixed in 0.12.89: change `check-every-page-in-browser` |
+| A11Y-4 | bug | `features/auth/DataSection.tsx` | Dark colors: the link inside the sentence is underlined only under the pointer and differs from the text by 2.47 (3 needed). | fixed in 0.12.89: change `check-every-page-in-browser` |
+
+## `/simplify` of 0.12.89 (2026-12-31)
+
+Batch 98. Source: four review agents (reuse, simplification, efficiency, altitude) over the uncommitted code. Fixes grouped here.
+
+| ID | Type | Where | Finding | Status |
+|---|---|---|---|---|
+| SIM12-1 | reuse | `services/evaluation/holdouts.py`, `runner.py` | The rule "no metric dropped by more than the tolerance" was written twice; activation relies on both. | fixed: `runner.drops` |
+| SIM12-2 | structure | `services/evaluation/sheet.py`, `blind.py`, `judge.py` | Each reader of a sheet checked the grades itself. | fixed: `graded_rows` checks |
+| SIM12-3 | structure | `commands/project_sheet.py` | The acceptance rule of K-8 lived in the command. | fixed: `relevant`, `margin_met` in the service |
+| SIM12-4 | reuse | sheet commands, `core/checks.py`, `e2e/*.spec.ts` | Profile lookup, writing a sheet, the name pattern of `.env.example` and the question to the stand-in were repeated. | fixed: `analyzed_profile`, `skills_line`, `save_sheet`, `TEMPLATE_NAME`, `standInRequests` |
+| SIM12-5 | simplification | `project_sheet.py`, `evaluate_ranking.py`, `judge.py` | An option nobody passed, a second loop for the same check, two filters of the same rows. | fixed |
+| SIM12-6 | structure | `core/checks.py` | Two checks for missing GitHub credentials that pointed at each other. | fixed: `github_oauth_check` alone |
+
+Skipped: moving `selection_dataset` to `baseline.py` (large, little gain); one constant for the health address (two tested lines).
+
+## Review of 0.12.89 (2026-12-31)
+
+Batch 99. Source: `/code-review --include-pre-existing` after batch 98. Its agent ran the full backend suite before the fixes: 3,155
+passed, 2 failed (CR16-1 and CR16-3). After the fixes backend 3,162, frontend 433, scripts 54 (1 skipped) and 20 browser tests pass; `pages.spec.ts` followed in batch 101.
+
+| ID | Type | Where | Finding → failure | Status |
+|---|---|---|---|---|
+| CR16-1 | decision | `evaluation/personas-v2.json` | The new selection benchmark ranks v1 above the active v2, and an activation test expected the opposite. | v2 and the rule stay (owner; K-5) |
+| CR16-2 | build | `apps/frontend/package.json` | `e2e/pages.spec.ts` imports `axe-core`, which is not installed: type check and build fail, in CI too. | fixed: installed by the owner, build passes |
+| CR16-3 | test | `tests/test_evaluation_dataset.py` | `holdout-uses.json` was loaded as a benchmark. | fixed: left out |
+| CR16-4 | security | `apps/backend/.dockerignore` | An image built where `benchmark-v2.json` or judging sheets exist would contain them. Neither has existed in that folder so far. | fixed: left out, reports too |
+| CR16-5 | bug | `services/evaluation/holdouts.py` | `--record-holdout` with the configurations in the wrong order used the holdout up for nothing. | fixed: refused before evaluating; tests |
+| CR16-6 | test | `tests/test_activation.py` | The test of the real rule would fail in CI once results of the gitignored `benchmark-v2` are recorded. | fixed: uses `benchmark-v1` |
+| CR16-7 | bug | `services/evaluation/project_sheet.py` | The "found by searches" side also held projects that are never recommended, which favors the stored side. | fixed: both sides only what can be recommended; test |
+
+## Security review of 0.12.89 (2026-12-31)
+
+Batch 100. Source: `/security-review` after batch 99, by reading only: no findings.
+
+## First check of every page (2026-12-31)
+
+Batch 101. Source: the first run of `e2e/pages.spec.ts` (16 of 20 passed) and `npm run audit:deps`. After the fixes the audit
+and all 40 browser tests pass, twice in a row. Each new browser test was seen to fail with its promise broken.
+
+| ID | Type | Where | Finding → failure | Status |
+|---|---|---|---|---|
+| LAY-1 | bug | `RecommendationDetailPage.tsx` | The longest name GitHub allows makes the page 969 px too wide at 1280 px and 1610 px at 375 px: in a flex row `break-words` does not let the box shrink. | fixed: `wrap-anywhere`, topics too |
+| LAY-2 | bug | `IssueListPage.tsx` | The same for the project name of an entry: 608 px at 375 px. | fixed: `wrap-anywhere` |
+| LAY-3 | bug | `IssueDetailPage.tsx`, `index.css` | The same for the project name and the link back: 118 px and 759 px. | fixed: `wrap-anywhere`; `body` breaks words that do not fit |
+| A11Y-5 | bug | `SavedPage.tsx` | Saved projects were level 3 headings directly below level 1. | fixed: level 2 |
+| TST-89-1 | test | `e2e/pages.spec.ts` | The check of the dashboard hung in two full runs: it waited for `finished` of a color transition inside a closed section, which did not resolve. | fixed: asks for running transitions |
+| DEP-1 | security | `tools/api-types/package-lock.json` | `js-yaml` 4.3.2 (GHSA-2xrw-5p2q-h55j, high, development only), pinned by `@redocly/openapi-core`. | fixed: `@redocly/openapi-core` 1.34.25 |

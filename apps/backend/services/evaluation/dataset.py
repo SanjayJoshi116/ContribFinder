@@ -23,7 +23,8 @@ from services.profiling.taxonomy import INTERESTS_BY_SLUG, SKILLS_BY_SLUG
 
 FORMAT = 1
 DATASETS_DIR = Path(__file__).resolve().parents[2] / "evaluation"
-DEFAULT_DATASET = DATASETS_DIR / "benchmark-v1.json"
+DEFAULT_DATASET = DATASETS_DIR / "benchmark-v1.json"  # the seed; its short pools choose nothing
+PERSONA_BENCHMARK = DATASETS_DIR / "personas-v2.json"
 REAL_BENCHMARK = DATASETS_DIR / "benchmark-v2.json"
 GRADES = (0, 1, 2)
 PERSONA = "persona"
@@ -45,6 +46,7 @@ class BenchmarkDeveloper:
     candidates: tuple[RepoData, ...]
     issues: Mapping[int, list[IssueFeature]]  # repository id -> eligible issues
     judgments: Mapping[str, int]  # repository full name -> grade
+    goals: tuple[str, ...] = ()  # skills the developer wants to learn
     kind: str = PERSONA  # persona (invented) or real (judged export of a real developer)
 
 
@@ -59,24 +61,42 @@ class Dataset:
 
 def selection_dataset(real_benchmark: Path = REAL_BENCHMARK) -> Path:
     """The dataset candidate configurations are chosen on: ``benchmark-v2`` once it exists with
-    a judged real developer, otherwise ``benchmark-v1``."""
-    try:
-        raw = json.loads(real_benchmark.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return DEFAULT_DATASET
-    developers = raw.get("developers", []) if isinstance(raw, dict) else []
+    a judged real developer, otherwise the personas. ``DatasetError`` when it should exist but
+    does not (its results are recorded; the file is kept out of git), or cannot be read."""
+    if not real_benchmark.exists():
+        if _recorded(real_benchmark):
+            raise DatasetError(
+                [
+                    f"{real_benchmark}: missing, although its results are recorded in "
+                    "baselines.json. Copy the file here, or name a dataset."
+                ]
+            )
+        return PERSONA_BENCHMARK
+    raw = read_json(real_benchmark)
+    if not isinstance(raw, dict):
+        raise DatasetError([f"{real_benchmark}: must be a JSON object"])
+    developers = raw.get("developers", [])
     if any(isinstance(d, dict) and d.get("kind") == REAL for d in developers):
         return real_benchmark
-    return DEFAULT_DATASET
+    return PERSONA_BENCHMARK
+
+
+def read_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise DatasetError([f"{path}: {exc}"]) from exc
+
+
+def _recorded(dataset: Path) -> bool:
+    """Whether the baselines file next to ``dataset`` holds results for it."""
+    baselines = dataset.with_name("baselines.json")
+    return baselines.exists() and dataset.stem in read_json(baselines).get("datasets", {})
 
 
 def load(path: Path | str = DEFAULT_DATASET) -> Dataset:
     path = Path(path)
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise DatasetError([f"{path}: {exc}"]) from exc
-    return parse(raw, source=str(path))
+    return parse(read_json(path), source=str(path))
 
 
 def parse(raw: Any, source: str = "") -> Dataset:
@@ -320,6 +340,14 @@ def _developer(
         else:
             interests[slug] = (INTERESTS_BY_SLUG[slug].name, float(strength))
 
+    goals = data.get("goals", [])
+    if not _str_list(goals):
+        errors.append(f"{where}: goals must be a list of skill slugs")
+        goals = []
+    for slug in goals:
+        if slug not in SKILLS_BY_SLUG:
+            errors.append(f"{where}: unknown goal {slug!r}")
+
     candidates: list[RepoData] = []
     pool: set[str] = set()
     candidates_raw = data.get("candidates", [])
@@ -387,5 +415,6 @@ def _developer(
         candidates=tuple(sorted(candidates, key=lambda r: r.full_name)),
         issues={repo_id: found for repo_id, found in issues.items() if repo_id in pool_ids},
         judgments=judgments,
+        goals=tuple(goals),
         kind=kind,
     )

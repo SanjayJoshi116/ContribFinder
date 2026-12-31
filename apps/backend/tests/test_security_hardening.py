@@ -1,6 +1,7 @@
 """Trusted proxies, health probes and production defaults (change security-hardening)."""
 
 import runpy
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -141,12 +142,56 @@ def test_plain_http_health_probe_is_not_redirected(
     assert api_client.get("/api/v1/_test/protected/").status_code == 301
 
 
+@pytest.mark.parametrize("host", ["10.0.0.5", "10.0.0.5:8000", "[::1]"])
+def test_health_answers_for_any_host(settings, host: str) -> None:
+    settings.ALLOWED_HOSTS = ["app.example.com"]
+    with patch("core.health.check_redis", return_value="ok"):
+        assert Client().get(HEALTH, HTTP_HOST=host).status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/api/v1/health", "/api/v1/_test/protected/", "/admin/login/"])
+def test_other_pages_keep_the_host_check(settings, path: str) -> None:
+    settings.ALLOWED_HOSTS = ["app.example.com"]
+    assert Client().get(path, HTTP_HOST="10.0.0.5").status_code == 400
+
+
+# --- Admin files (change production-image) ----------------------------------
+
+
+@pytest.fixture
+def static_client(settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Client:
+    """Production's middleware over a folder with one collected file and a secret beside it."""
+    (tmp_path / "secret.py").write_text("SECRET")
+    collected = tmp_path / "staticfiles" / "admin"
+    collected.mkdir(parents=True)
+    (collected / "base.css").write_text("body {}")
+    settings.STATIC_ROOT = tmp_path / "staticfiles"
+    settings.MIDDLEWARE = _production(monkeypatch)["MIDDLEWARE"]
+    return Client()
+
+
+def test_admin_styles_are_served_with_the_security_headers(static_client: Client) -> None:
+    response = static_client.get("/static/admin/base.css")
+    assert response.status_code == 200
+    assert response.headers["Content-Type"].startswith("text/css")
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert "default-src 'self'" in response.headers["Content-Security-Policy"]
+    response.close()
+
+
+@pytest.mark.parametrize(
+    "path", ["/static/missing.css", "/static/../secret.py", "/static/%2e%2e/secret.py"]
+)
+def test_only_collected_files_are_served(static_client: Client, path: str) -> None:
+    assert static_client.get(path).status_code == 404
+
+
 # --- Framework-level errors ------------------------------------------------
 
 
 def test_disallowed_host_uses_error_envelope(settings) -> None:
     settings.ALLOWED_HOSTS = ["testserver"]
-    response = Client().get(HEALTH, HTTP_HOST="evil.example")
+    response = Client().get("/api/v1/_test/protected/", HTTP_HOST="evil.example")
     assert response.status_code == 400
     assert response.json() == {"error": {"code": "bad_request", "message": "Bad request."}}
 

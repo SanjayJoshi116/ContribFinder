@@ -3,6 +3,7 @@ import path from 'node:path'
 import { defineConfig, devices } from '@playwright/test'
 
 import { SESSIONS_FILE } from './e2e/sessions.ts'
+import { STAND_IN_PORT, STAND_IN_REQUESTS } from './e2e/stand-in.ts'
 
 const PORT = 5174
 const BASE_URL = `http://localhost:${PORT}`
@@ -25,7 +26,8 @@ const repoRoot = path.resolve(import.meta.dirname, '..', '..')
 const RETRIES = process.env.CI ? 1 : 0
 
 // Browser tests against the real backend and PostgreSQL (database contribfinder_e2e, settings
-// config.settings.e2e). Ports 8001 and 5174 keep clear of the `npm start` stack.
+// config.settings.e2e) and a stand-in for GitHub. Ports 8001, 8002 and 5174 keep clear of the
+// `npm start` stack.
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
@@ -39,6 +41,11 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
+    {
+      command: `node ${JSON.stringify(path.join(repoRoot, 'scripts', 'e2e-github.mjs'))} ${STAND_IN_PORT}`,
+      url: STAND_IN_REQUESTS,
+      reuseExistingServer: false,
+    },
     {
       // Seeds (fresh data on every run), then serves Django.
       command: `node ${JSON.stringify(path.join(repoRoot, 'scripts', 'e2e-backend.mjs'))} ${JSON.stringify(SESSIONS_FILE)} ${RETRIES + 1}`,

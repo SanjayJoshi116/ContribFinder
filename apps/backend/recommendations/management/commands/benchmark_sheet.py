@@ -5,7 +5,13 @@ from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
 
-from services.evaluation.sheet import SheetError, candidate_count, write_sheet
+from services.evaluation.sheet import (
+    SheetError,
+    candidate_count,
+    refuse_existing,
+    save_sheet,
+    write_sheet,
+)
 
 
 class Command(BaseCommand):
@@ -19,13 +25,13 @@ class Command(BaseCommand):
         parser.add_argument("--out", required=True, metavar="PATH", help="Sheet to write (CSV).")
 
     def handle(self, *args: Any, **options: Any) -> None:
+        out = Path(options["out"])
         try:
+            refuse_existing(out)
             export = json.loads(Path(options["export"]).read_text(encoding="utf-8"))
             text = write_sheet(export)
             rows = candidate_count(export)
-            out = Path(options["out"])
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(text, encoding="utf-8-sig")
+            save_sheet(out, text)
         except (OSError, ValueError, KeyError, SheetError) as exc:
             raise CommandError(f"Cannot write a sheet: {exc}") from exc
         self.stdout.write(

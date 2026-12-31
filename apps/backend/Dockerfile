@@ -12,10 +12,15 @@ COPY --from=ghcr.io/astral-sh/uv:0.12 /uv /usr/local/bin/uv
 
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-ARG UV_SYNC_ARGS="--frozen"
+# Without the test and lint tools; docker-compose.yml (development) passes its own value.
+ARG UV_SYNC_ARGS="--frozen --no-dev"
 RUN uv sync $UV_SYNC_ARGS --no-install-project
 
 COPY . .
+
+# The admin's static files, served by the web server. Values for this one command only: it
+# connects to nothing.
+RUN DJANGO_SECRET_KEY=build REDIS_URL=redis://build python manage.py collectstatic --noinput
 
 RUN useradd --create-home --uid 1000 app && chown -R app /app
 USER app

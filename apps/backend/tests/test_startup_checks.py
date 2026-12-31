@@ -14,6 +14,8 @@ from django.db.migrations.recorder import MigrationRecorder
 from config.celery import _check_configuration
 from core.startup import run_startup_checks
 
+from .checks_helpers import use_production_values
+
 
 @pytest.fixture
 def close(db: None) -> Iterator[MagicMock]:
@@ -29,13 +31,13 @@ def test_inactive_unless_enabled(settings) -> None:
 
 
 def test_valid_configuration_passes(settings, close: MagicMock) -> None:
-    settings.RUN_STARTUP_CHECKS = True
+    use_production_values(settings)
     run_startup_checks()
     close.assert_called_once_with()
 
 
 def test_invalid_configuration_refuses_to_start(settings) -> None:
-    settings.RUN_STARTUP_CHECKS = True
+    use_production_values(settings)
     canned = [Error("keys missing", id="core.E001"), Warning("minor", id="core.W002")]
     with (
         patch("core.startup.checks.run_checks", return_value=canned),
@@ -48,7 +50,7 @@ def test_invalid_configuration_refuses_to_start(settings) -> None:
 def test_warnings_are_logged_not_fatal(
     settings, close: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
-    settings.RUN_STARTUP_CHECKS = True
+    use_production_values(settings)
     canned = [Warning("proxy", id="core.W002")]
     with patch("core.startup.checks.run_checks", return_value=canned):
         run_startup_checks()
@@ -82,7 +84,7 @@ def _forget_last_migration() -> None:
 
 
 def test_a_missing_migration_refuses_to_start(settings, close: MagicMock) -> None:
-    settings.RUN_STARTUP_CHECKS = True
+    use_production_values(settings)
     _forget_last_migration()
     with pytest.raises(CommandError, match=r"lacks 1 migration\(s\).*manage\.py migrate"):
         run_startup_checks()
@@ -90,7 +92,7 @@ def test_a_missing_migration_refuses_to_start(settings, close: MagicMock) -> Non
 
 
 def test_a_migration_of_a_newer_version_does_not_block(settings, close: MagicMock) -> None:
-    settings.RUN_STARTUP_CHECKS = True
+    use_production_values(settings)
     MigrationRecorder(connection).record_applied("accounts", "9999_from_a_newer_version")
     run_startup_checks()
 
@@ -98,7 +100,7 @@ def test_a_migration_of_a_newer_version_does_not_block(settings, close: MagicMoc
 def test_a_database_outage_only_warns(
     settings, close: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
-    settings.RUN_STARTUP_CHECKS = True
+    use_production_values(settings)
     error = OperationalError("connection to host db.internal failed")
     with patch("core.startup.MigrationExecutor", side_effect=error):
         run_startup_checks()
@@ -114,6 +116,6 @@ def test_missing_migrations_are_ignored_outside_production(settings, close: Magi
 
 
 def test_the_migrate_command_is_not_blocked(settings, close: MagicMock) -> None:
-    settings.RUN_STARTUP_CHECKS = True
+    use_production_values(settings)
     _forget_last_migration()
     call_command("migrate", plan=True, skip_checks=False, verbosity=0)

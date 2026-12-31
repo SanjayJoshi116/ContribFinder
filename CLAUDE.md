@@ -118,10 +118,11 @@ ContribFinder/
 │  │  │                     builders, also re-exported to tests; imports nothing from tests/);
 │  │  │                     installed only by config/settings/e2e.py, never in production
 │  │  ├─ embeddings/        (Phase 6, future)
-│  │  ├─ evaluation/        data only: benchmark-v1.json (seed benchmark), holdout-v1.json to
+│  │  ├─ evaluation/        data only: personas-v2.json (persona benchmark, long pools), benchmark-v1.json
+│  │  │                     (seed, for recorded results only), holdout-uses.json, holdout-v1.json to
 │  │  │                     holdout-v3.json (acceptance only, never for choosing; all used, so
 │  │  │                     the next search adds holdout-v4), benchmark-v2.json (personas plus
-│  │  │                     judged real developers; selection benchmark once it exists),
+│  │  │                     judged real developers; gitignored; selection benchmark once it exists),
 │  │  │                     baselines.json (format 4, keyed by dataset, top N each)
 │  │  └─ services/          crypto.py (token encryption), sessions.py (renewal), audit.py (+ retention), jobs.py (start/claim/finish
 │  │     │                  jobs), errors.py (PermanentJobError, JobCancelled, log_failure),
@@ -174,7 +175,7 @@ ContribFinder/
 │                           redis (WSL), child (process-tree runner, .run/ records), stack
 │                           (stop matching), env, wait-port, uv, manage, check-version,
 │                           restarts (keep-alive restart budget), e2e-backend (seed + Django for
-│                           Playwright), audit (dependency audit); *.test.mjs (node --test)
+│                           Playwright), e2e-github (stand-in for GitHub), audit (dependency audit); *.test.mjs (node --test)
 ├─ package.json             root runner: npm run setup / npm start / stop / manage / check:version
 │                           / lint:scripts / format:scripts / audit:deps; audit-accepted.json
 │                           (accepted advisories); eslint.config.mjs (scripts only),
@@ -269,10 +270,12 @@ Local, no Docker (primary on this machine):
   benchmark (`apps/backend/evaluation/`); a ranking change is an improvement only if it wins there
   (README "Evaluating a ranking change"). After an intended ranking change, rerun with
   `--write-baseline` and commit `baselines.json`, or the baseline test fails. Without `--dataset`
-  it rewrites `benchmark-v1`, recorded datasets and the selection benchmark, merging per config
+  it rewrites `benchmark-v1`, `personas-v2`, recorded datasets and the selection benchmark, merging per config
   (format 4, top N per dataset); it refuses `--min-score`. A new config also
   must not regress on a fresh acceptance holdout (`holdout-v1` to `-v3` are used; add `holdout-v4`
-  first; spec `recommendation-evaluation`). A config's own `min_score` wins over the setting;
+  first; spec `recommendation-evaluation`): `--record-holdout` with the active and the chosen config, once;
+  an unused holdout is never evaluated without it. Simple orders, `--signals` and `--goal-confidence` are
+  information only. A config's own `min_score` wins over the setting;
   `--min-score` overrides it. Each candidate also gets a paired bootstrap block (95% interval per
   metric over developers, `*` when it excludes 0; `--resamples`, `--seed`, JSON `comparisons`):
   information only, the improvement rule ignores it (since 0.12.19).
@@ -280,7 +283,8 @@ Local, no Docker (primary on this machine):
   to switch the active config (`services/ranking/activation.py`; the admin has no activation
   action since 0.12.18, its change page shows this command): refused unless an improvement over
   the active one on the selection benchmark (pinned baseline min score and top N), audited
-  (`scoring_config_activated`, `via: "command"`). It does not read a holdout.
+  (`scoring_config_activated`, `via: "command"`), and without a passed use in `holdout-uses.json` against the
+  active one. It reads that record, never a holdout.
 - `npm run manage -- preview_config --user-id N (--config V | --config-file PATH) [--against V]
   [--json OUT]`: what a configuration would change in one user's stored list (enter, leave, label,
   moves of 5 places or more). Read-only and no verdict: `evaluate_ranking` decides.
@@ -298,6 +302,10 @@ Local, no Docker (primary on this machine):
 - `npm run manage -- issue_sheet --user-id N --sheet CSV --key JSON`, then the same with `--grades`
   (0.12.87): blind sheet comparing the stored choice of issues with that of the current code (README
   "Judging issues"). Stored data only. Run it after a change of issue rules, before the next refresh.
+- `npm run manage -- project_sheet --compare stored|ceilings --user-id N --sheet CSV --key JSON`, then with
+  `--grades`: blind sheet of projects found in two ways (K-8). `ceilings` searches GitHub. Never writes the pool.
+- `npm run manage -- judge_sheet --sheet CSV`: grades any of these sheets row by row in the terminal; each grade is
+  saved at once. Needs a real terminal.
 - `npm run manage -- pull_request_language_report --login <account>... [--limit N] [--json OUT]`
   (0.12.84): how often merged pull requests touch the languages they count for, on public accounts
   the owner names (token from `GITHUB_TOKEN`). Totals only, stores nothing. Measured 2026-12-28:
@@ -315,14 +323,16 @@ Local, no Docker (primary on this machine):
 - Real judged developers (README "Judging real developers"): `export_benchmark_developer` →
   `benchmark_sheet` (blind CSV) → `import_judgments` → `build_benchmark`. `evaluate_ranking`
   defaults to the selection benchmark: `benchmark-v2` once it holds a `real` developer, else
-  `benchmark-v1`. Exports and sheets go in the gitignored `judging/` (paths `../../judging/...`,
-  since commands run in `apps/backend`); committing `benchmark-v2` is the judge's call.
+  `personas-v2`; recorded but missing or damaged is an error. Exports and sheets go in the gitignored `judging/` (paths `../../judging/...`,
+  since commands run in `apps/backend`); `benchmark-v2.json` is gitignored too, only its results are committed.
 
 Docker (verified working 2026-11-18, K-2 closed; local stays the primary path):
 `docker compose up --build`. Compose overrides `DATABASE_URL` / `REDIS_URL` with container hostnames; Postgres is on host port 5433, Redis is not published
 (the WSL Redis keeps 6379), backend and frontend listen on 127.0.0.1 only, and
 `DJANGO_SETTINGS_MODULE` comes from `.env`. After a frontend dependency change:
 `docker compose up --build --renew-anon-volumes`.
+CI's job `production-image` builds the backend image, starts web server, worker and beat with production
+settings and checks them together: the only check of that image (this machine may have no Docker).
 
 Backend (`apps/backend`, uses `uv`):
 - `uv sync`: install deps
@@ -341,8 +351,10 @@ Frontend (`apps/frontend`, npm):
 - `npm run e2e`: Playwright (Chromium) against the real backend on :8001 and the production
   build (`vite build` into `dist-e2e`, `vite preview`) on :5174 (database `contribfinder_e2e`,
   re-seeded every run; one-time `npx playwright install chromium`). The auto fixture
-  `policyViolations` (`e2e/fixtures.ts`) fails a test on any Content Security Policy console
-  error in its context (canary `e2e/policy.spec.ts`); specs import `test` from `fixtures.ts`. `E2E_DEV_SERVER=1` runs the dev server (local
+  `pageProblems` (`e2e/fixtures.ts`) fails a test on any uncaught error, console error (policy violations
+  too), error answer but 401, or failed load; `take()` expects one (canaries `e2e/policy.spec.ts`). `e2e/pages.ts` lists
+  every route for the width, heading and axe checks: add a new route there (`e2e-pages.test.ts`). GitHub is a stand-in on
+  :8002 (`scripts/e2e-github.mjs`): a new GitHub request of the app needs an answer there. Specs import `test` from `fixtures.ts`. `E2E_DEV_SERVER=1` runs the dev server (local
   only, no policy). Mutating specs each own a seeded user, one per attempt (`e2e_seed --attempts` from
   `RETRIES` in `playwright.config.ts`; the sessions file maps them to a list). New queries go through the shared client
   (`src/app/queryClient.ts`): 4xx are never retried, any 401 ends the session, and derived data
@@ -367,7 +379,7 @@ Frontend (`apps/frontend`, npm):
 
 ## 7. Status and roadmap
 
-Current: **v0.12.88**. Phases 1–5, 7, 8a, 8b shipped; MVP definition of done (SRS-2 §82) met
+Current: **v0.12.89**. Phases 1–5, 7, 8a, 8b shipped; MVP definition of done (SRS-2 §82) met
 in v0.6.0. The full per-release record (phase FRs, deviations as built, carry-overs, every fix
 release since 0.12.1) lives in **`CLAUDE_HISTORY.md`**: read the entry for an area before
 changing it. Per-release detail also in `CHANGELOG.md`; accepted behaviour in `openspec/specs/`.
@@ -376,13 +388,17 @@ New work: one OpenSpec change per phase or fix batch before implementing. `Bug_B
 verified findings and fix batches (review sweep workflow there).
 
 **Ranking changes** (owner decision 2026-10-28, K-1 no longer gates): need an OpenSpec change,
-must be an improvement on the selection benchmark (`benchmark-v1` until `benchmark-v2` holds a
+must be an improvement on the selection benchmark (`personas-v2` until `benchmark-v2` holds a
 judged real developer), must not regress on a fresh holdout (add `holdout-v4` first), and end
 with `--write-baseline`. Judging `real-a-v2` / building `benchmark-v2` is optional.
 
-**Next** (`ideas.md`, each needs an OpenSpec change). The repository is public since 2026-11-16
+**Next** (`ideas.md`, each needs an OpenSpec change). Before anything else, 0.12.89: all suites passed on
+2026-12-31, nine of its fifteen changes are archived, six are open. Left:
+the baseline for `personas-v2` (`longer-benchmark-pools` 3.2), the first run of CI's `production-image` and whether it
+becomes a required check, a try with an encrypted Redis (`production-start-safeguards` 3.3), and the owner's answer what a
+K-9 sheet that "cannot be told" means (`blind-sheets-that-decide` 3.2, before the key is opened). The repository is public since 2026-11-16
 (PUB-3 done; `main` ruleset requires a pull request and the six CI checks, the owner bypasses).
-First: the open tasks of
+Then: the open tasks of
 `expiring-github-tokens` (refused refresh and revoking an expired token with the owner's app; K-6),
 before an OAuth app registered from 2027-01-05 is used; and the last
 task of `learning-goals` (one goal with a real discovery: does 0.40 stay?), then archive it. Then the
@@ -515,6 +531,10 @@ GitHub and data:
 - A new difficulty signal is a `issues.models.DifficultySignal` member (the classifier writes
   only those, `tests/test_difficulty_signals.py`); after `api:sync`, `SIGNAL_TEXT` in
   `features/issues/evidence.ts` (`Record<DifficultySignal, …>`) fails `tsc` until it has words.
+- A sheet is read only through `sheet.graded_rows` (checks names and grades) and written through `save_sheet`; "no metric
+  dropped" is `runner.drops`. `activate_scoring_config` compares with the active config only: compare with the other stored
+  ones by `evaluate_ranking` first. Grades are written before any ranking is seen, never adjusted afterwards.
+- A file about real people that `.gitignore` keeps out also goes in `apps/backend/.dockerignore`.
 - Scoring configs are immutable once stored; new seeds after v2 use `migrations/_seeding.py`
   (stored inactive); activation only through `activate_scoring_config`.
 - A user-scope ETag cache write is checked against `User.github_cache_generation` afterwards
@@ -559,6 +579,8 @@ Frontend:
   Tests that remount a hash page rely on `forgetScrolledEntries` (cleared in `test/setup.ts`).
 - Skills and interests are keyed by catalog slug, never row id: each analysis recreates the rows.
   Lists on one page have distinct accessible names.
+- Long names: `body` breaks words that do not fit; a name inside a flex row needs `wrap-anywhere`, because `break-words` does
+  not let its box shrink.
 - A detail route wraps its page in `RouteId`. Lazy components only via `src/app/lazyLoaders.ts`.
 - `mockFetch` matches the exact address, query string included, and `page()` is already a response.
 - A list link into a detail page passes `listState(location.search)`; the page returns
@@ -578,6 +600,8 @@ Frontend:
   (`useMutationState`), not from the new component's mutation, filtered to the current page
   visit (`usePageVisit`, `features/feedback/visit.ts`). Failed actions show inline text
   (`FAILED_TEXT`, `Failed`) next to their control.
+- A browser test waits for transitions by `playState === 'running'`, never by `finished` (it may never resolve inside a closed
+  section). See a new one fail once with its promise broken; disconnecting ends the session in two places, so break both.
 - New script, image or API origin goes in `csp.config.ts`. Refetch tests wait (`settle`) after
   `refetchQueries`. Playwright: data-changing specs own a seeded user (`MUTATING_USERS`); match
   exact names (`{ name: 'Dismiss', exact: true }`).

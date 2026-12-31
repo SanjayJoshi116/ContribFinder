@@ -119,7 +119,7 @@ export function IssueListPage() {
                     <p className="flex flex-wrap items-center gap-2 text-xs">
                       <Link
                         to={`/app/recommendations/${issue.recommendation.id}`}
-                        className="break-words hover:underline"
+                        className="wrap-anywhere hover:underline"
                       >
                         {issue.recommendation.repository_full_name}
                       </Link>

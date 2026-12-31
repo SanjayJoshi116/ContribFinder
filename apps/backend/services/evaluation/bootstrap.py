@@ -6,6 +6,9 @@ the candidate's minus the baseline's value for the drawn developers. The interva
 and 97.5th percentile of the resampled means (nearest rank, rounded outwards). Information only:
 it never changes the improvement verdict. A difference is marked only with at least
 ``MIN_MARKED_DEVELOPERS`` developers (change services-evaluation-review-fixes, design D1).
+
+``independent`` does the same for the grades of two groups that are not pairs (change
+blind-sheets-that-decide, design D1).
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ LOW, HIGH = 0.025, 0.975
 # The fewest developers for which an exact two-sided sign test can reach 5%: n of n agreeing
 # gives p = 2 * 0.5**n, 0.0625 at 5 and 0.031 at 6.
 MIN_MARKED_DEVELOPERS = 6
+MIN_GRADES = 10  # per group; with fewer the answer is always "cannot tell"
 
 
 @dataclass(frozen=True)
@@ -57,6 +61,23 @@ class Interval:
         }
 
 
+@dataclass(frozen=True)
+class Difference:
+    diff: float  # mean of the new group minus mean of the old one
+    low: float
+    high: float
+    grades: int  # in the smaller group
+
+    @property
+    def answer(self) -> str:
+        if self.grades >= MIN_GRADES:
+            if self.low > 0:
+                return "better"
+            if self.high < 0:
+                return "worse"
+        return "cannot tell"
+
+
 def draws(
     n: int, *, resamples: int = DEFAULT_RESAMPLES, seed: int = DEFAULT_SEED
 ) -> list[list[int]]:
@@ -87,11 +108,32 @@ def paired(
     if drawn is None:
         drawn = draws(n, resamples=resamples, seed=seed)
     means = sorted(sum(diffs[i] for i in indexes) / n for indexes in drawn)
-    last = len(means) - 1
+    low, high = _interval(means)
     return Interval(
         diff=sum(diffs) / n,
-        low=means[math.floor(LOW * last)],
-        high=means[math.ceil(HIGH * last)],
+        low=low,
+        high=high,
         not_better=bisect_right(means, 0) / len(means),
         developers=n,
     )
+
+
+def _interval(ordered: Sequence[float]) -> tuple[float, float]:
+    last = len(ordered) - 1
+    return ordered[math.floor(LOW * last)], ordered[math.ceil(HIGH * last)]
+
+
+def independent(old: Sequence[float], new: Sequence[float]) -> Difference:
+    """Each group is drawn again from its own values; both need at least one."""
+    rng = random.Random(DEFAULT_SEED)  # noqa: S311 - reproducible statistics, not security
+
+    def mean(values: Sequence[float]) -> float:
+        return sum(values) / len(values)
+
+    low, high = _interval(
+        sorted(
+            mean(rng.choices(new, k=len(new))) - mean(rng.choices(old, k=len(old)))
+            for _ in range(DEFAULT_RESAMPLES)
+        )
+    )
+    return Difference(mean(new) - mean(old), low, high, min(len(old), len(new)))

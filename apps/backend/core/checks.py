@@ -1,6 +1,9 @@
+import difflib
 import re
 from collections.abc import Callable, Iterable
+from ipaddress import ip_address
 from typing import Any, TypeGuard
+from urllib.parse import parse_qs, urlsplit
 
 from django.conf import settings
 from django.core.checks import CheckMessage, Error, Warning, register
@@ -30,14 +33,114 @@ def token_encryption_keys_check(app_configs: Any = None, **kwargs: Any) -> list[
 
 @register()
 def github_oauth_check(app_configs: Any = None, **kwargs: Any) -> list[CheckMessage]:
-    if not has_app_credentials():
-        return [
-            Warning(
-                "GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET are not set; GitHub sign-in will fail.",
-                id="core.W001",
-            )
-        ]
-    return []
+    if has_app_credentials():
+        return []
+    if settings.RUN_STARTUP_CHECKS:
+        return [Error("GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET must be set.", id="core.E064")]
+    return [
+        Warning(
+            "GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET are not set; GitHub sign-in will fail.",
+            id="core.W001",
+        )
+    ]
+
+
+def _public_https(address: str) -> bool:
+    """``https://`` with a host that is not this machine."""
+    try:
+        parts = urlsplit(address)
+        host = parts.hostname
+    except ValueError:
+        return False
+    if parts.scheme != "https" or not host:
+        return False
+    try:
+        ip = ip_address(host)
+    except ValueError:
+        name = host.rstrip(".")
+        return name != "localhost" and not name.endswith(".localhost")
+    return not (ip.is_loopback or ip.is_unspecified)
+
+
+@register()
+def example_values_check(app_configs: Any = None, **kwargs: Any) -> list[CheckMessage]:
+    """Values that suit local development only. Production settings turn RUN_STARTUP_CHECKS on."""
+    if not settings.RUN_STARTUP_CHECKS:
+        return []
+    errors: list[CheckMessage] = []
+    if len(settings.SECRET_KEY) < 50:  # Django's own threshold, there only a warning
+        errors.append(Error("DJANGO_SECRET_KEY must have at least 50 characters.", id="core.E063"))
+    errors += [
+        Error(
+            f"{name} must start with https:// and name a public host, not this machine.",
+            id="core.E065",
+        )
+        for name in ("FRONTEND_URL", "GITHUB_OAUTH_REDIRECT_URI")
+        if not _public_https(getattr(settings, name))
+    ]
+    return errors
+
+
+@register()
+def encrypted_redis_check(app_configs: Any = None, **kwargs: Any) -> list[CheckMessage]:
+    """Without the option Celery's queue would not check the certificate; ``CERT_REQUIRED``, the
+    other spelling, breaks the cache."""
+    address, _, query = settings.REDIS_URL.partition("?")
+    encrypted = address.lower().startswith("rediss://")
+    if not encrypted or parse_qs(query).get("ssl_cert_reqs") == ["required"]:
+        return []
+    return [
+        Error(
+            "REDIS_URL is encrypted (rediss://) and must end with ?ssl_cert_reqs=required, so "
+            "that the server's certificate is checked.",
+            id="core.E066",
+        )
+    ]
+
+
+ALLOWED_OAUTH_SCOPES = ("read:user", "user:email")
+
+
+@register()
+def oauth_scopes_check(app_configs: Any = None, **kwargs: Any) -> list[CheckMessage]:
+    """Users are told that only public data is read. Allowed scopes, not forbidden ones: GitHub
+    adds new ones."""
+    refused = [s for s in settings.GITHUB_OAUTH_SCOPES if s not in ALLOWED_OAUTH_SCOPES]
+    if not refused:
+        return []
+    return [
+        Error(
+            f"GITHUB_OAUTH_SCOPES must not contain {', '.join(refused)}; allowed: "
+            f"{', '.join(ALLOWED_OAUTH_SCOPES)}.",
+            id="core.E062",
+        )
+    ]
+
+
+_DOTENV_NAME = re.compile(r"^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=", re.MULTILINE)
+TEMPLATE_NAME = re.compile(r"^#? ?([A-Z][A-Z0-9_]*)=", re.MULTILINE)
+
+
+@register()
+def misspelled_settings_check(app_configs: Any = None, **kwargs: Any) -> list[CheckMessage]:
+    """Names in the local ``.env`` that resemble a setting of ``.env.example``, which a test keeps
+    complete. Any other unknown name may belong to another program."""
+    if settings.DOTENV_FILE is None:
+        return []
+    try:
+        names = set(_DOTENV_NAME.findall(settings.DOTENV_FILE.read_text(encoding="utf-8")))
+        template = (settings.REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    known = set(TEMPLATE_NAME.findall(template))
+    return [
+        Warning(
+            f"{name} in .env is not a setting and is ignored. Did you mean {similar[0]}?",
+            id="core.W005",
+        )
+        for name in sorted(names - known)
+        if (similar := difflib.get_close_matches(name, known, n=1, cutoff=0.8))
+    ]
 
 
 @register()
@@ -507,3 +610,34 @@ def sync_github_config_check(app_configs: Any = None, **kwargs: Any) -> list[Che
             Error("SESSION_MAX_AGE_SECONDS cannot be below SESSION_COOKIE_AGE.", id="core.E052")
         )
     return errors
+
+
+_DAY = 24 * 60 * 60
+# What PrivacyPage.tsx states: setting -> value, entry on the page, its words.
+STATED_PERIODS: dict[str, tuple[int, str, str]] = {
+    "SESSION_COOKIE_AGE": (14 * _DAY, "Sign-in sessions", "for 14 days without using the app"),
+    "SESSION_MAX_AGE_SECONDS": (90 * _DAY, "Sign-in sessions", "for 90 days at most"),
+    "AUDIT_ADDRESS_RETENTION_DAYS": (
+        90,
+        "Audit entries",
+        "Address hashes are removed after 90 days",
+    ),
+    "AUDIT_FAILED_SIGN_IN_RETENTION_DAYS": (
+        90,
+        "Audit entries",
+        "failed sign-ins are deleted after 90 days",
+    ),
+}
+
+
+@register()
+def stated_periods_check(app_configs: Any = None, **kwargs: Any) -> list[CheckMessage]:
+    return [
+        Warning(
+            f'{name} differs from the privacy page, which says "{words}". Change '
+            "PrivacyPage.tsx too.",
+            id="core.W006",
+        )
+        for name, (value, _, words) in STATED_PERIODS.items()
+        if getattr(settings, name) != value
+    ]

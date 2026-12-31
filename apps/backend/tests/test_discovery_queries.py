@@ -360,3 +360,11 @@ def test_a_topic_of_a_hidden_entry_is_not_searched() -> None:
         hidden_interests=frozenset({"developer-tooling"}),
     )
     assert keys - {q.key for q in plan_queries(hiding, CFG)} == {"topic:react", "topic:cli"}
+
+
+def test_a_plan_without_lowered_ceilings_asks_the_same_queries() -> None:
+    given = data([skill("python", 0.9), skill("django", 0.7)], [("developer-tooling", 0.6)])
+    plan, full = plan_queries(given, CFG), plan_queries(given, replace(CFG, lowering=False))
+    assert [q.key for q in full] == [q.key for q in plan]
+    assert not any(q.lowered for q in full)
+    assert [q.q for q in full] == [f"{q.core} {QUALIFIERS}" for q in plan]

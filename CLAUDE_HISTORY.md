@@ -2335,6 +2335,29 @@ Thirteen OpenSpec changes from the modules `recommendations`, `feedback` and `co
   a scenario; the old scenario was removed from the main spec first.
 
 
+**Clear production start, judging tools, browser tests for every page**  v0.12.89
+
+Fifteen OpenSpec changes from the modules `config`, `evaluation` and `e2e` of `ideas.md`, coded 2026-12-31. Nine are archived, six open:
+backend 3,162, frontend 433, scripts 54 (1 skipped) and 40 browser tests pass.
+`e2e/pages.spec.ts` found four more mistakes on its first run (batch 101), fixed. No API change, no
+migration, no ranking change.
+- `name-the-wrong-setting`: `SettingsEnv` in `base.py` names the setting; `core.W005` for misspelled names.
+- `settings-match-promises`: allowed scopes (`core.E062`), `STATED_PERIODS` tied to the privacy page (`core.W006`).
+- `production-start-safeguards`: `core.E063` to `E066`; `core.middleware.CommonMiddleware` skips the host check for the
+  health address only; no Celery result store.
+- `production-image`: `collectstatic` in the image, WhiteNoise inside `ResponseHeadersMiddleware`; CI job `production-image`.
+- `blind-sheets-that-decide`, `judge-in-terminal`, `project-sheet`: `services/evaluation/blind.py`, `judge.py`,
+  `project_sheet.py`. `stored_matches` and `discovery_input` moved out of `DiscoveryService` for it.
+- `private-real-benchmark`, `holdout-record`, `evaluation-report-context`: `holdouts.py`, `context.py`.
+- `longer-benchmark-pools`: `personas-v2`. On it v1 is ahead of v2 on all five metrics, inconclusive; v2 stays (owner, D10).
+  The grades are not looked at again, because the rankings have been seen.
+- `check-every-page-in-browser`: `pageProblems`, `e2e/pages.ts`, A11Y-1 to A11Y-4. `browser-tests-for-leaving`: a second seeded
+  session. `browser-test-sign-in-to-results`: `scripts/e2e-github.mjs` on :8002. `seed-hard-cases`: users `e2e-awkward`,
+  `e2e-sync-failed`, `e2e-waiting`, `e2e-nothing-found`; the project without a license of its plan was dropped, because such a
+  project is never recommended.
+- `/simplify` (batch 98), `/code-review` (batch 99) and `/security-review` (batch 100, no findings).
+
+
 **Post-MVP**: personalized or feedback-based ranking, notifications, contribution tracking,
 contribution plans, similar repositories, observability dashboards (Sentry, Prometheus, Grafana).
 

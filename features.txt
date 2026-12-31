@@ -1,5 +1,5 @@
 ContribFinder - Feature list
-Version: 0.12.88 (2026-12-30)
+Version: 0.12.89 (2026-12-31)
 Legend: [x] shipped   [~] partial / carried over   [ ] planned
 FR IDs refer to "Software Requirements Specification - 2.txt" section 83.
 Phase details: CLAUDE.md section 7. Release notes: CHANGELOG.md. Unplanned ideas: ideas.md.
@@ -437,6 +437,37 @@ Browser tests
   [x] Review follow-ups Y-1..Y-5, Y-8: no "session ended" after your own sign-out, status
       never waits on its refresh, malformed hash and odd ids handled, failed dismiss keeps
       its page, browser tests ignore the local .env except DATABASE_URL
+
+============================================================================
+SHIPPED - v0.12.89 - Clear production start, judging tools, browser tests for every page
+============================================================================
+
+Configuration and production (OpenSpec name-the-wrong-setting, settings-match-promises,
+production-start-safeguards, production-image; ideas.md module config)
+  [x] A wrong setting is named; misspelled names in .env give a warning
+  [x] Only the GitHub scopes read:user and user:email; privacy periods checked
+  [x] Production refuses example values, local addresses and unchecked encrypted Redis
+  [x] Health address answers any host name; database connection limit of 5 seconds
+  [x] Admin styles and scripts in the production image
+  [~] CI job production-image (written; first run on the next push)
+
+Evaluation (OpenSpec blind-sheets-that-decide, judge-in-terminal, project-sheet,
+private-real-benchmark, holdout-record, evaluation-report-context, longer-benchmark-pools;
+ideas.md module evaluation)
+  [x] judge_sheet: grade any sheet in the terminal
+  [x] project_sheet: projects found in two ways, on one blind sheet
+  [x] Issue sheet with an answer: better, worse, cannot be told
+  [x] personas-v2 as selection benchmark; simple orders and --signals in the report
+  [x] Record of holdout uses, required for an activation
+  [x] benchmark-v2.json kept out of git and of the image
+  [~] Baseline for personas-v2
+
+Browser tests (OpenSpec check-every-page-in-browser, browser-tests-for-leaving,
+browser-test-sign-in-to-results, seed-hard-cases; ideas.md module e2e)
+  [x] Five accessibility mistakes fixed (A11Y-1..A11Y-5)
+  [x] Every page checked for errors, width, heading and accessibility (axe-core)
+  [x] Log out, other devices, disconnect, delete account; first sign-in to first project
+  [x] Awkward projects and difficult states in the seed; long names no longer widen a page
 
 ============================================================================
 SHIPPED - v0.12.88 - Saved, hidden and searched projects; stricter production start

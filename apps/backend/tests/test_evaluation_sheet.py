@@ -186,3 +186,12 @@ def test_commands_write_nothing_on_error(tmp_path) -> None:
     call_command("import_judgments", "--export", str(exported), "--sheet", str(sheet), stdout=out)
     assert "Imported 1 of 2 judgments (1 relevant)" in out.getvalue()
     assert json.loads(exported.read_text(encoding="utf-8"))["developers"][0]["kind"] == "real"
+
+
+def test_a_graded_sheet_is_never_overwritten(tmp_path) -> None:
+    exported, sheet = tmp_path / "real-a.json", tmp_path / "real-a.csv"
+    exported.write_text(json.dumps(export()), encoding="utf-8")
+    sheet.write_text("graded", encoding="utf-8")
+    with pytest.raises(CommandError, match="may hold grades"):
+        call_command("benchmark_sheet", "--export", str(exported), "--out", str(sheet))
+    assert sheet.read_text(encoding="utf-8") == "graded"

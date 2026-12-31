@@ -10,8 +10,13 @@ import json
 import pytest
 
 from services.evaluation import baseline
-from services.evaluation.dataset import DATASETS_DIR, DEFAULT_DATASET, load
+from services.evaluation.context import RANDOM_ORDER, simple_orders
+from services.evaluation.dataset import DATASETS_DIR, DEFAULT_DATASET, PERSONA_BENCHMARK, load
 from services.evaluation.runner import Report, evaluate, stored_config
+from services.matching.technologies import repository_technologies
+from services.ranking.config import V2_PARAMS
+
+SOURCES = V2_PARAMS["tech_sources"]
 
 
 def test_seed_benchmark_loads() -> None:
@@ -190,3 +195,20 @@ def test_rewriting_the_committed_baselines_keeps_their_bytes(tmp_path) -> None:
         (tmp_path / f"{name}.json").write_text("{}", encoding="utf-8")
     baseline.write(reports, path)
     assert path.read_bytes() == baseline.BASELINES.read_bytes()
+
+
+def test_personas_have_long_judged_pools() -> None:
+    dataset = load(PERSONA_BENCHMARK)
+    developers = dataset.developers
+    assert dataset.name == "personas-v2" and len(developers) >= 8
+    assert any(d.features.experience_level == "beginner" for d in developers)
+    assert sum(bool(d.goals) for d in developers) >= 2
+    for dev in developers:
+        assert len(dev.candidates) == dataset.repository_count >= 40
+        assert {repo.full_name for repo in dev.candidates} == set(dev.judgments)
+    known = [
+        len(repository_technologies(r.languages, r.topics, r.dependencies, SOURCES))
+        for r in developers[0].candidates
+    ]
+    assert sum(count >= 6 for count in known) * 2 >= len(known)
+    assert simple_orders(dataset, SOURCES)[RANDOM_ORDER]["recall@10"] < 0.5

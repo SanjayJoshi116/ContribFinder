@@ -87,14 +87,16 @@ def write(reports: Sequence[Report], path: Path | None = None) -> None:
 
 def default_datasets(path: Path | None = None, datasets_dir: Path | None = None) -> list[Path]:
     """What ``--write-baseline`` rewrites without ``--dataset`` (design D1): ``benchmark-v1``,
-    every recorded dataset whose file exists, and the selection dataset, without duplicates.
+    ``personas-v2``, every recorded dataset whose file exists, and the selection dataset, without
+    duplicates.
     The same set the baseline test checks, plus the selection benchmark."""
     path = path or BASELINES
     datasets_dir = datasets_dir or datasets.DATASETS_DIR
     existing = read(path) if path.exists() else {}
-    others = [datasets_dir / f"{name}.json" for name in dataset_names(existing)]
+    others = [datasets_dir / datasets.PERSONA_BENCHMARK.name]
+    others += [datasets_dir / f"{name}.json" for name in dataset_names(existing)]
     real = datasets_dir / datasets.REAL_BENCHMARK.name
-    if datasets.selection_dataset(real) == real:  # otherwise the selection is benchmark-v1
+    if real.exists() and datasets.selection_dataset(real) == real:  # else the personas
         others.append(real)
     seed = datasets_dir / datasets.DEFAULT_DATASET.name  # always kept: a missing seed must fail
     return list(dict.fromkeys([seed, *(p for p in others if p.exists())]))

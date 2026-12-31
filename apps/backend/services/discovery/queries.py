@@ -83,6 +83,7 @@ class QueryConfig:
     bands: tuple[Band, ...]
     max_push_age_days: int
     min_skill_confidence: float
+    lowering: bool = True  # every second query with a lower star ceiling; off to compare
 
     @classmethod
     def from_settings(cls) -> QueryConfig:
@@ -247,7 +248,7 @@ def plan_queries(data: DiscoveryInput, cfg: QueryConfig) -> list[PlannedQuery]:
     plan = []
     for place, (strategy, key, core) in enumerate(chosen):
         for index, band in enumerate(cfg.bands):
-            asked = lower_ceiling(band) if place % 2 else band  # every second query
+            asked = lower_ceiling(band) if cfg.lowering and place % 2 else band
             plan.append(
                 PlannedQuery(
                     SOURCE_BY_STRATEGY[strategy],

@@ -1,6 +1,6 @@
 {
   "name": "contribfinder-frontend",
-  "version": "0.12.88",
+  "version": "0.12.89",
   "private": true,
   "type": "module",
   "scripts": {
@@ -42,6 +42,7 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
+    "axe-core": "^4.14.1",
     "eslint": "^10.11.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.7",

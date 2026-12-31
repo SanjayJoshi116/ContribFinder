@@ -1,0 +1,14 @@
+[
+  {
+    "dataset": "holdout-v1",
+    "used_by": "change ranking-v3-deterministic"
+  },
+  {
+    "dataset": "holdout-v2",
+    "used_by": "change ranking-min-score-config"
+  },
+  {
+    "dataset": "holdout-v3",
+    "used_by": "change specific-interests"
+  }
+]

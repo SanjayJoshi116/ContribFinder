@@ -59,6 +59,11 @@ Thumbs.db
 # Same, when a manage command path skips ../../ (commands run in apps/backend)
 /apps/backend/judging/
 
+# The benchmark with real developers (README "Judging real developers"): skills, interests and
+# projects can point to a person even without a name. Only its results are committed, in
+# baselines.json
+/apps/backend/evaluation/benchmark-v2.json
+
 # Local report outputs (evaluate_ranking, feedback_report, discovery_report,
 # github_usage_report, pull_request_language_report, preview_config --json): they hold real-use
 # data (preview_config: one user's list), so they stay out of the repository like judging exports

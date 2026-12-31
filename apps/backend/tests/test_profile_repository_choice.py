@@ -18,14 +18,13 @@ from repositories.models import Repository, UserRepository
 from repositories.tasks import generate_candidates
 from services import jobs
 from services.discovery.developer import owned_names
-from services.discovery.service import DiscoveryService
+from services.discovery.service import discovery_input
 from services.errors import PermanentJobError
 from services.profiling.analysis import ProfileAnalysisService, build_input
 from services.profiling.choice import NotChoosable, leave_out
 
 from .factories import UserFactory
 from .profile_data import add_repo
-from .test_discovery_service import new_job as discovery_job
 from .test_github_sync import mock_github, repo_json, run, running_sync_job
 
 pytestmark = pytest.mark.django_db
@@ -85,10 +84,8 @@ def test_everything_may_be_left_out(synced) -> None:
 
 def test_discovery_topics_leave_it_out_but_it_is_still_owned(synced) -> None:
     leave_out(synced, [pk("r1")])
-    service = DiscoveryService(discovery_job(synced))
-    service.profile = ProfileAnalysisService(synced).run()
-    service.now = timezone.now()
-    assert service._input().own_repository_topics == (("cli",),)
+    found = discovery_input(ProfileAnalysisService(synced).run(), timezone.now())
+    assert found.own_repository_topics == (("cli",),)
     assert Repository.objects.get(name="r1").full_name.lower() in owned_names(synced)
 
 

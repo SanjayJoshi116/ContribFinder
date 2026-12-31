@@ -4,7 +4,8 @@ config-activation-loose-ends, design D1, and activation-command-only). The bench
 never runs inside a web request.
 
 A configuration replaces the active one only when it is an improvement on the selection
-benchmark, unless the operator forces it with a reason. Every activation is audited.
+benchmark and has passed a holdout against the active one, unless the operator forces it with a
+reason. Every activation is audited.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from django.db import transaction
 from accounts.models import AuditEvent
 from recommendations.models import ScoringConfig
 from services import audit
-from services.evaluation import baseline
+from services.evaluation import baseline, holdouts
 from services.evaluation.dataset import DatasetError, load, selection_dataset
 from services.evaluation.runner import (
     ConfigError,
@@ -56,13 +57,18 @@ Judge = Callable[[ConfigSpec, ConfigSpec], Verdict]
 
 def benchmark_judge(candidate: ConfigSpec, active: ConfigSpec) -> Verdict:
     """The improvement rule on the selection benchmark, with the pinned baseline defaults, so
-    a local .env cannot change the verdict."""
+    a local .env cannot change the verdict, and a passed use of a holdout. Reads the record of
+    holdout uses, never a holdout."""
     dataset = load(selection_dataset())
 
     def report(spec: ConfigSpec) -> Report:
         return evaluate(dataset, spec, min_score=baseline.MIN_SCORE, top_n=baseline.TOP_N)
 
-    return compare(report(active), [report(candidate)])[0]
+    verdict = compare(report(active), [report(candidate)])[0]
+    missing = holdouts.missing_use(candidate, active)
+    return Verdict(
+        verdict.config, verdict.improvement and not missing, (*verdict.failures, *missing)
+    )
 
 
 def activate(

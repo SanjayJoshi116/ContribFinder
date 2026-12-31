@@ -4,6 +4,7 @@ GitHub, and the seed builds real pipeline output."""
 import importlib
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from django.conf import settings
@@ -87,16 +88,31 @@ def test_the_seed_runs_on_the_e2e_database() -> None:
 @pytest.mark.django_db
 def test_seeding_again_replaces_everything(monkeypatch: pytest.MonkeyPatch) -> None:
     # Users and sessions only: the pipeline is covered above.
-    monkeypatch.setattr(e2e_seed, "_synced_user", e2e_seed._user)
+    monkeypatch.setattr(
+        e2e_seed, "_synced_user", lambda index, name, **kwargs: e2e_seed._user(index, name)
+    )
+    monkeypatch.setattr(
+        e2e_seed, "_awkward_user", lambda index: e2e_seed._user(index, e2e_seed.AWKWARD_USER)
+    )
     first = e2e_seed.seed(attempts=2)
     AuditEvent.objects.create(action="github_data_deleted", outcome="success")
 
     second = e2e_seed.seed(attempts=2)
 
-    read = [*e2e_seed.READ_USERS, e2e_seed.UNSYNCED_USER]
-    assert set(second) == {*read, *e2e_seed.MUTATING_USERS}
+    read = [
+        *e2e_seed.READ_USERS,
+        e2e_seed.UNSYNCED_USER,
+        e2e_seed.AWKWARD_USER,
+        e2e_seed.SYNC_FAILED_USER,
+        e2e_seed.WAITING_USER,
+        e2e_seed.NOTHING_FOUND_USER,
+    ]
+    per_attempt = [*e2e_seed.MUTATING_USERS, e2e_seed.OTHER_DEVICE]
+    assert set(second) == {*read, *per_attempt}
     assert all(isinstance(second[name], str) for name in read)  # shared by every attempt
-    assert all(len(second[name]) == 2 for name in e2e_seed.MUTATING_USERS)  # one per attempt
+    assert all(len(second[name]) == 2 for name in per_attempt)
+    # Two devices of one user are two sessions.
+    assert not set(second[e2e_seed.DEVICES_USER]) & set(second[e2e_seed.OTHER_DEVICE])
 
     def keys(sessions: dict[str, str | list[str]]) -> list[str]:
         return [k for v in sessions.values() for k in ([v] if isinstance(v, str) else v)]
@@ -149,3 +165,44 @@ def test_add_candidate_keeps_the_candidate_as_recent_as_its_records() -> None:
     later = now + timedelta(hours=1)
     add_candidate(profile, repo, source="topic_search", seen=later)
     assert RepositoryCandidate.objects.get(pk=cand.pk).last_seen_at == later
+
+
+def _get(user: User, path: str) -> dict[str, Any]:
+    client = Client()
+    client.force_login(user)
+    answer: dict[str, Any] = client.get(f"/api/v1/{path}").json()
+    return answer
+
+
+@pytest.mark.django_db
+def test_awkward_projects_reach_only_their_own_user() -> None:
+    e2e_seed._seed_pool()
+    awkward = e2e_seed._awkward_user(0)
+    other = e2e_seed._synced_user(1, "e2e-dashboard")
+
+    def recommended(user: User) -> set[int]:
+        rows = Recommendation.objects.filter(developer__user=user)
+        return set(rows.values_list("repository__github_id", flat=True))
+
+    pool = {e2e_seed.AWKWARD_POOL + n for n in range(1, 6)}
+    assert recommended(awkward) == pool
+    assert recommended(other) and not recommended(other) & pool
+    assert len(_get(awkward, "saved")["results"]) == 1
+    assert len(_get(awkward, "dismissed")["results"]) == 1
+
+
+@pytest.mark.django_db
+def test_difficult_states_are_the_ones_the_api_reports() -> None:
+    failed = _get(e2e_seed._sync_failed_user(0), "sync/status")
+    assert failed["job"]["status"] == "FAILED"
+    assert failed["job"]["error_code"] == "github_unavailable"
+    assert failed["last_synced_at"] is None
+
+    e2e_seed._seed_pool()
+    waiting = _get(e2e_seed._waiting_user(1), "sync/status")
+    assert waiting["job"]["status"] == "RETRYING"
+    assert waiting["job"]["retry_at"] and waiting["last_synced_at"]
+
+    empty = e2e_seed._synced_user(2, "e2e-nothing-found", pool=e2e_seed.EMPTY_POOL)
+    assert _get(empty, "recommendations")["results"] == []
+    assert _get(empty, "recommendations/status")["job"]["status"] == "COMPLETED"

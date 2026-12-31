@@ -114,11 +114,13 @@ test('the way back from a detail page returns to the list page it was opened fro
 test('a missing recommendation is a dead end with a focused heading', async ({
   page,
   signInAs,
+  pageProblems,
 }) => {
   await signInAs('e2e-dashboard')
   await page.goto('/app/recommendations/999999999')
   const heading = page.getByRole('heading', { level: 1, name: /no longer exists/ })
   await expect(heading).toBeFocused()
+  expect(pageProblems.take()).toEqual([expect.stringMatching(/^404 GET .*\/999999999$/)])
   await page.getByRole('link', { name: 'Back to your dashboard' }).click()
   await expect(page.getByRole('heading', { name: 'Skills' })).toBeVisible()
 })

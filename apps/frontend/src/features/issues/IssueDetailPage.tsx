@@ -48,7 +48,7 @@ function IssueView({ issue }: { issue: IssueDetail }) {
       <header className="space-y-2">
         <h1 className="text-2xl font-semibold break-words">{github.title}</h1>
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <span className="text-muted-foreground">
+          <span className="text-muted-foreground wrap-anywhere">
             {github.repository_full_name} #{github.number}
           </span>
           <MatchBadge label={recommendation.match_label} />

@@ -153,7 +153,7 @@ def test_issue_update_time_needs_a_utc_offset(value: str) -> None:
 
 def test_committed_datasets_have_offsets() -> None:
     for path in sorted(DATASETS_DIR.glob("*.json")):
-        if path.name != "baselines.json":
+        if path.name not in ("baselines.json", "holdout-uses.json"):  # results, no datasets
             load(path)
 
 

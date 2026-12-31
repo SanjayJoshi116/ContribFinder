@@ -311,13 +311,14 @@ being activated no longer exists at the switch, the activation SHALL fail and ch
 activate the new one in one step, so that exactly one configuration is active at every moment,
 and SHALL record an audit event with the new and previous versions, whether it was forced, the
 reason and any failed metrics. Activating the configuration that is already active SHALL change
-nothing, record nothing and report that it is already active. The acceptance holdout check (see
-"Replacing the active configuration") SHALL remain the operator's step before activation; the
-command SHALL NOT read a holdout.
+nothing, record nothing and report that it is already active. Unless forced, activation SHALL
+also be refused when the record of holdout uses (see "Record of holdout uses") holds no passed
+use of exactly this configuration against the active one. It SHALL read the record only, never a
+holdout.
 
 #### Scenario: Activation refused by the benchmark
-- **WHEN** `v2-deterministic` is active and an operator activates `v1-deterministic` without forcing
-- **THEN** the command fails naming the metrics where `v1-deterministic` is not an improvement, and `v2-deterministic` stays the only active configuration
+- **WHEN** `v2-deterministic` is active and an operator activates, without forcing, a stored configuration that is no improvement on the selection benchmark
+- **THEN** the command fails naming the metrics where it is not an improvement, and `v2-deterministic` stays the only active configuration
 
 #### Scenario: Forced rollback with a reason
 - **WHEN** an operator forces the activation of `v1-deterministic` with the reason "rollback after incident"
@@ -328,7 +329,7 @@ command SHALL NOT read a holdout.
 - **THEN** the command fails before evaluating, and nothing changes
 
 #### Scenario: Improvement activated
-- **WHEN** an operator activates a stored configuration that is an improvement over the active one on the selection benchmark
+- **WHEN** an operator activates a stored configuration that is an improvement over the active one on the selection benchmark and has a passed holdout use against it
 - **THEN** it becomes the only active configuration and an audit event records it as not forced
 
 #### Scenario: Unknown version
@@ -346,6 +347,14 @@ command SHALL NOT read a holdout.
 #### Scenario: Configuration removed before the switch
 - **WHEN** the configuration being activated is deleted after it was judged and before the switch
 - **THEN** the activation fails with an error, the previously active configuration stays the only active one, and no audit event is recorded
+
+#### Scenario: Holdout not used
+- **WHEN** an operator activates a configuration that improves on the active one on the selection benchmark but has no recorded holdout use
+- **THEN** the command fails saying that the holdout check is missing, and nothing changes
+
+#### Scenario: Holdout compared with another configuration
+- **WHEN** the recorded use compared the configuration with a version that is no longer active
+- **THEN** the activation is refused unless it is forced with a reason
 
 ### Requirement: Blind judging sheet
 A management command SHALL turn an exported developer snapshot into a judging sheet (CSV) with one row per candidate: repository full name, link, description, main languages with their share, topics, contribution files present, activity label, number of eligible open issues, an empty grade column and an empty note column, preceded by a grading guide (0 not relevant, 1 relevant, 2 highly relevant; blank = not judged). Rows SHALL be in alphabetical order of repository name. A language without a byte count SHALL count as zero for the shares; when no language of a repository has a byte count, its languages SHALL be listed by name without shares. The sheet SHALL NOT contain any score, signal value, rank, match label or reason computed by any scoring configuration, and SHALL NOT contain identifying data of the developer. A text cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return SHALL be written with a leading `'`, so a spreadsheet shows repository text instead of evaluating it. An export whose catalog is not an object or lacks a candidate SHALL fail naming the repository, with no traceback and no file written.
@@ -390,7 +399,7 @@ A management command SHALL read a filled judging sheet back into its export. Gui
 - **THEN** the import fails naming that repository, and the export is unchanged
 
 ### Requirement: Benchmark with real developers
-A management command SHALL build a dataset from several datasets and judged exports: developers are concatenated (identifiers must be unique, otherwise the build fails naming them); repository catalogs are merged, identical entries once, and the build SHALL fail naming the repository when two entries with the same name differ, unless the person building chooses which source wins. An input that is not a dataset object, whose format version differs from the current one, whose repositories are not an object or whose developers are not a list of objects SHALL fail the build naming that input, with no traceback and no file written. A repository resolved by choosing a source SHALL be reported once. `benchmark-v2` SHALL be built from `benchmark-v1` and at least one judged real developer; until one is judged it does not exist and `benchmark-v1` remains the selection benchmark. Real developers SHALL be exported only from accounts whose owner agreed. Committing `benchmark-v2` SHALL be a deliberate decision of the person who judged, since it holds real public repository names and anonymized skill profiles.
+A management command SHALL build a dataset from several datasets and judged exports: developers are concatenated (identifiers must be unique, otherwise the build fails naming them); repository catalogs are merged, identical entries once, and the build SHALL fail naming the repository when two entries with the same name differ, unless the person building chooses which source wins. An input that is not a dataset object, whose format version differs from the current one, whose repositories are not an object or whose developers are not a list of objects SHALL fail the build naming that input, with no traceback and no file written. A repository resolved by choosing a source SHALL be reported once. `benchmark-v2` SHALL be built from the persona benchmark and at least one judged real developer; until one is judged it does not exist and the persona benchmark remains the selection benchmark. Real developers SHALL be exported only from accounts whose owner agreed. `benchmark-v2` SHALL NOT be part of the public repository: version control SHALL ignore the file, because skills, interests and projects can point to a person even without a name. Only its recorded results SHALL be committed.
 
 #### Scenario: Build
 - **WHEN** `benchmark-v1` and two judged exports with distinct identifiers are built
@@ -403,6 +412,10 @@ A management command SHALL build a dataset from several datasets and judged expo
 #### Scenario: Input is not a dataset
 - **WHEN** one input file holds a JSON list (for example an evaluation report)
 - **THEN** the build fails naming that input and writes no file
+
+#### Scenario: File is not published
+- **WHEN** `benchmark-v2` was built in the evaluation data folder and all changes are added to version control
+- **THEN** the file is not among them, and its results in the recorded baseline are
 
 ### Requirement: Persona and real subsets
 Evaluation reports SHALL show, besides the dataset-level means, the means over persona developers and over real developers separately whenever a dataset contains both kinds.
@@ -450,3 +463,102 @@ the feedback caused it. The number SHALL be a total, without user, repository or
 #### Scenario: Shares unchanged
 - **WHEN** a project is counted
 - **THEN** every share, the position adjustment and the calibration verdict are the same as without the contribution
+
+### Requirement: Selection benchmark never changes silently
+When results for `benchmark-v2` are recorded but its file is missing, or when the file exists but cannot be read, evaluation without a named dataset and unforced activation SHALL stop with an error that names the file, and SHALL NOT use another benchmark instead. Evaluation of a named dataset SHALL work as before.
+
+#### Scenario: Recorded but missing
+- **WHEN** the recorded baseline holds results for `benchmark-v2`, the file is not on this machine and a configuration is activated without forcing
+- **THEN** the activation fails naming the missing file, and the active configuration stays
+
+#### Scenario: Damaged file
+- **WHEN** `benchmark-v2` is not valid JSON and `evaluate_ranking` runs without a dataset
+- **THEN** the command ends with an error naming the file and evaluates nothing
+
+#### Scenario: Never built
+- **WHEN** there is neither a file nor a recorded result for `benchmark-v2`
+- **THEN** the persona benchmark is used
+
+### Requirement: Simple orders in the evaluation report
+The evaluation command SHALL print, for each dataset and next to the evaluated configurations, the dataset-level metrics of three simple orders of each developer's whole pool: a random order (the mean of many orders with a fixed seed), the recorded search rank, and the number of technologies shared with the developer. The search rank SHALL be left out when no candidate of the dataset has one, and for a dataset with invented developers the output SHALL say that the rank is invented. A JSON report SHALL hold the same figures. Simple orders SHALL NOT change the improvement verdict, the recorded baseline or activation, and the same dataset SHALL always give the same figures.
+
+#### Scenario: Scale of a result
+- **WHEN** the active configuration is evaluated on `benchmark-v1`
+- **THEN** the report shows its metrics and those of the random order, the search rank and the shared technologies
+
+#### Scenario: No search rank
+- **WHEN** no candidate of a dataset has a search rank
+- **THEN** the report has no row for it
+
+#### Scenario: Verdict unchanged
+- **WHEN** a configuration improves on the baseline but is worse than the search rank
+- **THEN** it is still reported as an improvement
+
+### Requirement: Effect of each signal on a dataset
+On request the evaluation command SHALL evaluate the first configuration once per signal with the weight of that signal set to 0, and print the difference of each metric and the number of developers for whom any metric changes. It SHALL name the signals that change no developer's metrics as signals the dataset cannot judge. It SHALL NOT store anything.
+
+#### Scenario: Signal without effect
+- **WHEN** the effect of each signal of `v2-deterministic` is asked for on a dataset where leaving out `issue_fit` changes no metric
+- **THEN** the output names `issue_fit` as a signal this dataset cannot judge
+
+#### Scenario: Signal that matters for one developer
+- **WHEN** leaving out a signal changes the metrics of one of six developers
+- **THEN** the output shows the difference and "1 of 6"
+
+### Requirement: Record of holdout uses
+The repository SHALL hold a record of every use of a holdout with the dataset, the configuration, the one it was compared with, the date, and whether it passed: no dataset-level metric lower than that of the other by more than the tolerance. The uses of `holdout-v1`, `holdout-v2` and `holdout-v3` by earlier changes SHALL be in it.
+
+The evaluation command SHALL evaluate an unused holdout only when asked to record the use, for exactly two stored configurations, the active one first and then another one, with the pinned minimum score and top N, and SHALL write the record before it prints the result. It SHALL refuse to record a holdout already used for another configuration, naming that use. Repeating a recorded use SHALL be allowed and change nothing. A used holdout may be evaluated without recording; the output SHALL then say what it was used for.
+
+#### Scenario: First use
+- **WHEN** `holdout-v4` is unused and the active and a new stored configuration are evaluated on it with recording
+- **THEN** the record holds the use with its result, and the result is printed
+
+#### Scenario: Second configuration
+- **WHEN** another configuration is to be recorded on `holdout-v4` after that
+- **THEN** the command refuses, naming the earlier use, and evaluates nothing
+
+#### Scenario: Wrong order
+- **WHEN** an unused holdout is to be recorded with a configuration first that is not the active one, or with the same one twice
+- **THEN** the command refuses, evaluates nothing, and the holdout stays unused
+
+#### Scenario: Looking without recording
+- **WHEN** an unused holdout is evaluated without recording
+- **THEN** the command refuses and prints no metric
+
+#### Scenario: Used holdout
+- **WHEN** `holdout-v1` is evaluated without recording
+- **THEN** the metrics are printed with the note which change used it
+
+### Requirement: Blind project sheet
+A management command SHALL write a blind judging sheet (CSV) of projects from two groups for one user, and a separate key naming the group of each. It SHALL offer two comparisons:
+- stored projects: the already analyzed projects a discovery would add for the user, against candidates of the user's pool that another source found, both only from projects that can be recommended;
+- star ceilings: what the searches with a lowered star ceiling find, against what the same searches find with the full one, both filtered as a discovery filters.
+
+Each group SHALL give up to 20 projects unless another number is asked for, chosen at random with a fixed seed except for the stored projects, which are the best ones. A project in both groups SHALL be left out. Rows SHALL be in random order and SHALL hold the same facts for both groups: name, link, description, main language, topics, an empty grade and an empty note. The sheet SHALL NOT show the group, a score, a rank, a label or a reason.
+
+Given the graded sheet and its key, the command SHALL print per group the graded projects and the share graded 1 or 2, the difference with a 95% interval, and whether it is better, worse or cannot be told, as for issues. The command SHALL NOT change the pool, recommendations or stored projects. Only the comparison of star ceilings SHALL call GitHub, with the user's own access; when a search fails or is incomplete it SHALL write no sheet and say why.
+
+#### Scenario: Stored projects
+- **WHEN** the sheet for stored projects is written for a user with 40 candidates
+- **THEN** it holds up to 20 projects of each group in random order, no stored row changes and GitHub is not asked
+
+#### Scenario: Star ceilings
+- **WHEN** the sheet for star ceilings is written
+- **THEN** only the searches whose ceiling is lowered are asked, each with both ceilings, and the pool is unchanged
+
+#### Scenario: Group not visible
+- **WHEN** one group holds projects that were never analyzed
+- **THEN** no column of the sheet differs between the groups by being empty for that reason
+
+#### Scenario: Incomplete search
+- **WHEN** GitHub answers one search only in part
+- **THEN** the command ends with an error, and no sheet and no key is written
+
+#### Scenario: Graded sheet
+- **WHEN** the owner evaluates a graded sheet
+- **THEN** the command prints both shares, the interval of their difference and the answer
+
+#### Scenario: One group empty
+- **WHEN** no stored project would be added
+- **THEN** the command says so and writes no sheet

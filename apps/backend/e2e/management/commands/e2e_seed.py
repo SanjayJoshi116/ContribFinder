@@ -19,9 +19,10 @@ from accounts.models import AuditEvent, User
 from core.reports import write_json
 from developers.models import DeveloperProfile, Interest, Skill
 from e2e.builders import add_candidate, fresh_repo, make_issue
+from feedback.models import DismissedRepository
 from github.models import GitHubAccount, GitHubProfile
 from jobs.models import SyncJob
-from recommendations.models import KeywordSearch, KeywordSearchResult
+from recommendations.models import KeywordSearch, KeywordSearchResult, Recommendation
 from repositories.models import (
     Repository,
     RepositoryDependency,
@@ -30,10 +31,11 @@ from repositories.models import (
     RepositoryTopic,
     UserRepository,
 )
-from services import jobs
+from services import feedback, jobs
 from services.crypto import encrypt_token
 from services.profiling.analysis import ProfileAnalysisService
 from services.ranking.service import RecommendationService
+from services.repositories.staleness import RELEASED_MARK
 
 # The only database the seed may replace (config.settings.e2e pins it).
 E2E_DATABASE = "contribfinder_e2e"
@@ -42,8 +44,27 @@ READ_USERS = ("e2e-dashboard",)
 # One user per test that changes data, seeded once per attempt (``--attempts``: Playwright's
 # retries + 1), so a retry starts from seeded data. The sessions file maps these to a list (one
 # session per attempt) and the rest to one session; e2e/fixtures.ts ``signInAs`` reads only it.
-MUTATING_USERS = ("e2e-save", "e2e-dismiss", "e2e-delete", "e2e-choose", "e2e-search")
+DEVICES_USER = "e2e-devices"
+MUTATING_USERS = (
+    "e2e-save",
+    "e2e-dismiss",
+    "e2e-delete",
+    "e2e-choose",
+    "e2e-search",
+    "e2e-logout",
+    DEVICES_USER,
+    "e2e-disconnect",
+    "e2e-delete-account",
+)
+OTHER_DEVICE = "e2e-devices-other"  # a second session of each ``DEVICES_USER``
 UNSYNCED_USER = "e2e-unsynced"
+# Only read, by e2e/pages.ts: difficult projects, and three difficult states.
+AWKWARD_USER = "e2e-awkward"
+SYNC_FAILED_USER = "e2e-sync-failed"
+WAITING_USER = "e2e-waiting"
+NOTHING_FOUND_USER = "e2e-nothing-found"
+# Candidate pools: the first of up to 1,000 GitHub IDs.
+POOL, AWKWARD_POOL, EMPTY_POOL = 50_000, 40_000, 0
 PUSHED_DAYS_AGO = 2  # every seeded candidate, and its snapshot
 CANDIDATES = 25  # more than one page (20), so pagination and filters show
 WITH_ISSUES = 3  # the best candidates carry relevant issues
@@ -107,8 +128,19 @@ def seed(attempts: int = 1) -> dict[str, str | list[str]]:
     sessions: dict[str, str | list[str]] = {name: synced(name) for name in READ_USERS}
     for name in MUTATING_USERS:
         # Not "~": it marks a released repository name (staleness.RELEASED_MARK).
-        sessions[name] = [synced(f"{name}-retry{n}" if n else name) for n in range(attempts)]
+        users = [
+            _synced_user(next(index), f"{name}-retry{n}" if n else name) for n in range(attempts)
+        ]
+        sessions[name] = [_session(user) for user in users]
+        if name == DEVICES_USER:
+            sessions[OTHER_DEVICE] = [_session(user) for user in users]
     sessions[UNSYNCED_USER] = _session(_user(next(index), UNSYNCED_USER))
+    sessions[AWKWARD_USER] = _session(_awkward_user(next(index)))
+    sessions[SYNC_FAILED_USER] = _session(_sync_failed_user(next(index)))
+    sessions[WAITING_USER] = _session(_waiting_user(next(index)))
+    sessions[NOTHING_FOUND_USER] = _session(
+        _synced_user(next(index), NOTHING_FOUND_USER, pool=EMPTY_POOL)
+    )
     return sessions
 
 
@@ -138,7 +170,7 @@ def _seed_pool() -> None:
         RepositoryLanguage.objects.create(repository=found, language="Python", bytes=9000)
     for n in range(1, CANDIDATES + 1):
         repo = fresh_repo(
-            50_000 + n,
+            POOL + n,
             f"seed-org/project-{n:02d}",
             description=f"Seeded Python project {n} for browser tests.",
             stars=2000 - n * 50,
@@ -196,7 +228,98 @@ def _user(index: int, name: str) -> User:
     return user
 
 
-def _synced_user(index: int, name: str) -> User:
+def _seed_awkward_pool() -> Repository:
+    """Projects that are long, empty or not Latin (sizes: GitHub's limits). Returns the one with
+    the longest name."""
+    address = "https://example.com/" + "long-path/" * 33
+
+    def project(n: int, full_name: str, issue: str, topics: list[str], **fields: Any) -> Repository:
+        repo = fresh_repo(AWKWARD_POOL + n, full_name, **fields)
+        RepositoryLanguage.objects.create(repository=repo, language="Python", bytes=9000)
+        RepositoryDependency.objects.create(
+            repository=repo, ecosystem="pypi", name="django", manifest_path="pyproject.toml"
+        )
+        RepositoryTopic.objects.bulk_create(
+            RepositoryTopic(repository=repo, topic=topic) for topic in topics
+        )
+        make_issue(
+            repo,
+            1,
+            title=issue,
+            body="Python and Django only.",
+            raw_labels=["good first issue"],
+            labels=["good_first_issue"],
+            technologies=[
+                {"slug": "python", "source": "body"},
+                {"slug": "django", "source": "body"},
+            ],
+        )
+        return repo
+
+    longest = project(
+        1,
+        f"{'o' * 39}/{'n' * 100}",
+        "Handle " + "x" * 200,
+        [f"{'t' * 47}-{n:02d}" for n in range(20)],
+        description="The longest names GitHub allows.",
+    )
+    project(2, "odd-org/bare", "Fix it", [])  # no description, no topics, no activity
+    project(
+        3,
+        "odd-org/chinese",
+        "修复设置加载器忽略空值的问题 🐛",
+        ["django"],
+        description="一个用于浏览器测试的示例项目 🚀。" * 8,
+    )
+    project(
+        4,
+        "odd-org/arabic",
+        "إصلاح محمل الإعدادات (Django)",
+        ["django"],
+        description="مشروع تجريبي لاختبارات المتصفح. " * 6,
+    )
+    project(
+        5,
+        "odd-org/wordy",
+        ("Explain every setting " * 12)[:256],
+        ["django"],
+        description=f"See {address}"[:350],
+    )
+    return longest
+
+
+def _awkward_user(index: int) -> User:
+    longest = _seed_awkward_pool()
+    user = _synced_user(index, AWKWARD_USER, pool=AWKWARD_POOL)
+    feedback.save(user, Recommendation.objects.get(developer__user=user, repository=longest).pk)
+    github_id = 41_001  # outside the pool: its name belongs to another project now
+    released = fresh_repo(github_id, f"renamed-org/old-name{RELEASED_MARK}{github_id}")
+    DismissedRepository.objects.create(user=user, repository=released)
+    return user
+
+
+def _sync_failed_user(index: int) -> User:
+    user = _user(index, SYNC_FAILED_USER)
+    job = jobs.claim_job(jobs.new_job(user, jobs.SYNC).pk)
+    if job is None or not jobs.finish_job(
+        job, SyncJob.Status.FAILED, error_code="github_unavailable"
+    ):
+        raise CommandError("Could not fail the sync job")
+    return user
+
+
+def _waiting_user(index: int) -> User:
+    """Everything done, and a refresh that waits for GitHub's limit."""
+    user = _synced_user(index, WAITING_USER)
+    SyncJob.objects.filter(pk=jobs.new_job(user, jobs.SYNC).pk).update(
+        status=SyncJob.Status.RETRYING,
+        error_code="github_rate_limited",
+        retry_at=timezone.now() + timedelta(hours=1),
+    )
+    return user
+
+
+def _synced_user(index: int, name: str, *, pool: int = POOL) -> User:
     """A user whose sync, analysis, discovery and generation all completed."""
     user = _user(index, name)
     now = timezone.now()
@@ -236,7 +359,7 @@ def _synced_user(index: int, name: str) -> User:
     _run(user, jobs.ANALYSIS, lambda job: ProfileAnalysisService(user, job=job).run())
     profile = DeveloperProfile.objects.get(user=user)
     for rank, repo in enumerate(
-        Repository.objects.filter(full_name__startswith="seed-org/").order_by("github_id"),
+        Repository.objects.filter(github_id__range=(pool, pool + 999)).order_by("github_id"),
         start=1,
     ):
         add_candidate(profile, repo, rank=rank)

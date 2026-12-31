@@ -1,3 +1,5 @@
+import logging
+import math
 import os
 import re
 from datetime import timedelta
@@ -14,7 +16,40 @@ django_stubs_ext.monkeypatch()
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 REPO_ROOT = BASE_DIR.parent.parent
 
-env = environ.Env()
+_EXPECTED = {int: "a whole number", float: "a number", bool: "true or false"}
+_SWITCH = {
+    **dict.fromkeys(environ.Env.BOOLEAN_TRUE_STRINGS, True),
+    **dict.fromkeys(("false", "off", "n", "no", "0"), False),
+}
+
+
+class SettingsEnv(environ.Env):  # type: ignore[misc]  # django-environ is untyped
+    """Numbers and switches: blank means the default, and anything unreadable stops startup naming
+    the setting, never its value. django-environ reads an unknown switch as off and drops the
+    letters of a float."""
+
+    def get_value(
+        self,
+        var: str,
+        cast: Any = None,
+        default: Any = environ.Env.NOTSET,
+        parse_default: bool = False,
+    ) -> Any:
+        if cast not in (int, float, bool):
+            return super().get_value(var, cast, default, parse_default)
+        raw = self.ENVIRON.get(var, "").strip()
+        if not raw and default is not self.NOTSET:
+            return default
+        try:
+            value = _SWITCH[raw.lower()] if cast is bool else cast(raw)
+            if math.isfinite(value):
+                return value
+        except (KeyError, ValueError):
+            pass
+        raise ImproperlyConfigured(f"{var} must be {_EXPECTED[cast]}.")
+
+
+env = SettingsEnv()
 
 
 def _dotenv_value(path: Path, key: str) -> str | None:
@@ -31,6 +66,8 @@ def _dotenv_value(path: Path, key: str) -> str | None:
 # runner (scripts/e2e-backend.mjs) turns it off with DJANGO_READ_DOTENV=0; the test settings set
 # DATABASE_URL: only the local database is taken from it, so tests see CI's settings otherwise.
 _DOTENV = REPO_ROOT / ".env"
+# The file whose names core.checks compares with .env.example; None when it is not read.
+DOTENV_FILE: Path | None = None
 if _DOTENV.exists():
     if env.str("DJANGO_READ_DOTENV", default="").strip().upper() == "DATABASE_URL":
         _database_url = _dotenv_value(_DOTENV, "DATABASE_URL")
@@ -38,6 +75,12 @@ if _DOTENV.exists():
             os.environ.setdefault("DATABASE_URL", _database_url)
     elif env.bool("DJANGO_READ_DOTENV", default=True):
         env.read_env(_DOTENV)
+        DOTENV_FILE = _DOTENV
+
+
+def env_text(name: str, default: str) -> str:
+    """A text setting for which blank makes no sense and means the default."""
+    return env.str(name, default="").strip() or default
 
 
 def env_list(name: str, default: list[str]) -> list[str]:
@@ -103,7 +146,7 @@ MIDDLEWARE = [
     "core.csp.ResponseHeadersMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
-    "django.middleware.common.CommonMiddleware",
+    "core.middleware.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
@@ -132,12 +175,16 @@ TEMPLATES = [
 # Default: locally installed PostgreSQL (`npm start`, no Docker). Docker/CI/production
 # set DATABASE_URL explicitly.
 DATABASES = {
-    "default": env.db(
-        "DATABASE_URL",
-        default="postgres://contribfinder:contribfinder@localhost:5432/contribfinder",
+    "default": env.db_url_config(
+        env_text(
+            "DATABASE_URL", "postgres://contribfinder:contribfinder@localhost:5432/contribfinder"
+        )
     )
 }
 DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=60)
+# Seconds, per address: without a limit an address that never answers blocks the health check and
+# every web process. `?connect_timeout=10` in DATABASE_URL wins.
+DATABASES["default"].setdefault("OPTIONS", {}).setdefault("connect_timeout", 5)
 # A reused connection is checked first, so one dropped by a database restart reconnects.
 DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
 
@@ -277,8 +324,7 @@ SPECTACULAR_SETTINGS = {
 
 # --- Celery ----------------------------------------------------------------
 CELERY_BROKER_URL = REDIS_URL or "memory://"
-CELERY_RESULT_BACKEND = REDIS_URL or "cache+memory://"
-# Nothing reads task results (jobs record their state in SyncJob), so none are stored.
+# Nothing reads task results (jobs record their state in SyncJob): no result backend, none stored.
 CELERY_TASK_IGNORE_RESULT = True
 CELERY_TASK_ALWAYS_EAGER = not REDIS_URL
 CELERY_TASK_SERIALIZER = "json"
@@ -291,7 +337,7 @@ CELERY_TIMEZONE = TIME_ZONE
 CELERY_WORKER_HIJACK_ROOT_LOGGER = False
 
 # --- Frontend / GitHub OAuth ----------------------------------------------
-FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173").rstrip("/")
+FRONTEND_URL = env_text("FRONTEND_URL", "http://localhost:5173").rstrip("/")
 # Fixed post-auth destinations; never taken from request parameters.
 FRONTEND_SIGNED_IN_PATH = "/app"
 FRONTEND_AUTH_ERROR_PATH = "/"
@@ -300,8 +346,8 @@ GITHUB_CLIENT_ID = env("GITHUB_CLIENT_ID", default="")
 GITHUB_CLIENT_SECRET = env("GITHUB_CLIENT_SECRET", default="")
 # Space- or comma-separated; the authorize URL joins them with spaces.
 GITHUB_OAUTH_SCOPES = env_words("GITHUB_OAUTH_SCOPES")
-GITHUB_OAUTH_REDIRECT_URI = env(
-    "GITHUB_OAUTH_REDIRECT_URI", default=f"{FRONTEND_URL}/api/v1/auth/github/callback"
+GITHUB_OAUTH_REDIRECT_URI = env_text(
+    "GITHUB_OAUTH_REDIRECT_URI", f"{FRONTEND_URL}/api/v1/auth/github/callback"
 )
 # Pending sign-in states per session (one per tab that started sign-in) and their lifetime.
 OAUTH_STATE_MAX_PENDING = env.int("OAUTH_STATE_MAX_PENDING", default=5)
@@ -589,7 +635,9 @@ CELERY_BEAT_SCHEDULE: dict[str, dict[str, Any]] = {
 TOKEN_ENCRYPTION_KEYS = env_list("TOKEN_ENCRYPTION_KEYS", default=[])
 
 # --- Logging ---------------------------------------------------------------
-LOG_LEVEL = env("LOG_LEVEL", default="INFO")
+LOG_LEVEL = env_text("LOG_LEVEL", "INFO").upper()
+if LOG_LEVEL not in logging.getLevelNamesMapping():
+    raise ImproperlyConfigured("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR or CRITICAL.")
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

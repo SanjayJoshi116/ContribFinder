@@ -1,6 +1,7 @@
 """Blind issue sheet (change match-issues-by-content)."""
 
 import json
+from datetime import timedelta
 
 import pytest
 from django.core.management import CommandError, call_command
@@ -9,7 +10,8 @@ from django.utils import timezone
 from e2e.builders import make_issue
 from issues.models import Issue, RecommendedIssue
 from recommendations.models import Recommendation
-from services.evaluation.issue_sheet import BEFORE, BOTH, NOW, read_grades, write_issue_sheet
+from services.evaluation.blind import read_grades
+from services.evaluation.issue_sheet import BEFORE, NOW, write_issue_sheet
 from services.evaluation.sheet import SheetError
 
 from .test_recommendation_generation import (  # noqa: F401 - pytest fixtures
@@ -37,13 +39,11 @@ def generated(user, developer, pool):
 def test_sheet_is_blind_and_the_key_names_the_sides(generated) -> None:
     before = list(Issue.objects.values()), list(RecommendedIssue.objects.values())
     sheet = write_issue_sheet(generated.pk, timezone.now())
-    assert sheet is not None
     assert sheet.key == {
-        "encode/django-tool#1": BOTH,
         "encode/django-tool#2": BEFORE,
         "encode/django-tool#3": NOW,
     }
-    assert not any(side in sheet.text for side in (BEFORE, NOW, BOTH))
+    assert not any(side in sheet.text for side in (BEFORE, NOW))
     assert "'=Django form" in sheet.text  # never a formula
     assert "technologies in the profile: Django, Python" in sheet.text
     assert (list(Issue.objects.values()), list(RecommendedIssue.objects.values())) == before
@@ -62,13 +62,45 @@ def test_nothing_to_compare(generated, tmp_path, capsys) -> None:
     assert not sheet.exists()
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"state": "closed"},
+        {"has_assignee": True},
+        {"is_locked": True},
+        {"github_updated_at": timezone.now() - timedelta(days=4000)},
+    ],
+    ids=["closed", "assigned", "locked", "old"],
+)
+def test_project_with_a_changed_issue_is_left_out(generated, tmp_path, capsys, change) -> None:
+    Issue.objects.filter(number=1).update(**change)
+    sheet = tmp_path / "s.csv"
+    call_command("issue_sheet", sheet=str(sheet), key=str(tmp_path / "k"), user_id=generated.pk)
+    output = capsys.readouterr().out
+    assert "since the list was made: 1." in output and "no sheet written" in output
+    assert not sheet.exists()
+
+
+def test_project_analyzed_after_the_list_is_left_out(generated) -> None:
+    Issue.objects.filter(number=3).update(analyzed_at=timezone.now())
+    found = write_issue_sheet(generated.pk, timezone.now())
+    assert (found.key, found.left_out) == ({}, 1)
+
+
+def test_an_issue_a_rule_leaves_out_stays(generated) -> None:
+    Issue.objects.filter(number=1).update(raw_labels=["blocked"])
+    found = write_issue_sheet(generated.pk, timezone.now())
+    assert found.key["encode/django-tool#1"] == BEFORE
+    assert found.left_out == 0
+
+
 def test_user_without_a_profile(user) -> None:
     Recommendation.objects.all().delete()
     with pytest.raises(SheetError, match="no analyzed developer profile"):
         write_issue_sheet(user.pk, timezone.now())
 
 
-KEY = {"a/b#1": BEFORE, "a/b#2": NOW, "a/b#3": NOW, "a/b#4": BOTH}
+KEY = {"a/b#1": BEFORE, "a/b#2": NOW, "a/b#3": NOW, "a/b#4": BEFORE}
 
 
 def graded(*rows: str) -> str:
@@ -77,7 +109,7 @@ def graded(*rows: str) -> str:
 
 def test_grades_per_side() -> None:
     text = graded("a/b#1,t,u,0,", "a/b#2,t,u,2,", 'a/b#3,"two\nlines",u,1,', "a/b#4,t,u,,")
-    assert read_grades(text, KEY) == {BEFORE: (0.0, 1), NOW: (1.5, 2)}
+    assert read_grades(text, "issue", KEY) == {BEFORE: [0], NOW: [2, 1]}
 
 
 @pytest.mark.parametrize(
@@ -90,13 +122,13 @@ def test_grades_per_side() -> None:
 )
 def test_invalid_sheets(rows: list[str], message: str) -> None:
     with pytest.raises(SheetError, match=message):
-        read_grades(graded(*rows), KEY)
+        read_grades(graded(*rows), "issue", KEY)
 
 
 def test_command_round_trip(generated, tmp_path, capsys) -> None:
     sheet, key = tmp_path / "sheet.csv", tmp_path / "key.json"
     call_command("issue_sheet", sheet=str(sheet), key=str(key), user_id=generated.pk)
-    assert len(json.loads(key.read_text(encoding="utf-8"))) == 3
+    assert len(json.loads(key.read_text(encoding="utf-8"))) == 2
     with pytest.raises(CommandError, match="may hold grades"):
         call_command("issue_sheet", sheet=str(sheet), key=str(key), user_id=generated.pk)
     written, other = key.read_bytes(), tmp_path / "other.csv"
@@ -106,4 +138,6 @@ def test_command_round_trip(generated, tmp_path, capsys) -> None:
     assert not other.exists()
     capsys.readouterr()
     call_command("issue_sheet", sheet=str(sheet), key=str(key), grades=True)
-    assert "only now: no grades (0 graded)" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "only now: no grades (0 graded)" in output
+    assert "cannot be told" in output

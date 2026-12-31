@@ -2,8 +2,7 @@
 
 Self-contained on purpose: `scripts/e2e-backend.mjs` passes only `DATABASE_URL` from a local
 `.env` (the server to reach; the database name is set here) and turns `.env` reading off, so
-local runs see CI's settings; Redis is off, and GitHub is unreachable, so a test that would
-call it fails at once. Only this
+local runs see CI's settings; Redis is off, and a local stand-in answers for GitHub. Only this
 module installs the `e2e` app, whose seed command is the one way in without GitHub; no other
 settings module, production included, has it.
 """
@@ -27,15 +26,15 @@ DATABASES = {"default": {**DATABASES["default"], "NAME": "contribfinder_e2e", "C
 REDIS_URL = ""
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 CELERY_BROKER_URL = "memory://"
-CELERY_RESULT_BACKEND = "cache+memory://"
 CELERY_TASK_ALWAYS_EAGER = True
 RUN_STARTUP_CHECKS = False
 
-# Nothing listens on port 9 (discard): any GitHub call fails. Windows waits for the timeout
-# instead of refusing, and tasks run inside the request, so both are short.
-GITHUB_OAUTH_BASE_URL = "http://127.0.0.1:9"
-GITHUB_API_BASE_URL = "http://127.0.0.1:9"
-GITHUB_HTTP_TIMEOUT = 0.2
+# The stand-in for GitHub (scripts/e2e-github.mjs, started by Playwright; it knows the client
+# credentials below). It refuses the seeded users' tokens, so only a test that signs in through it
+# gets data. Tasks run inside the request, so the waits are short.
+GITHUB_OAUTH_BASE_URL = "http://127.0.0.1:8002"
+GITHUB_API_BASE_URL = GITHUB_OAUTH_BASE_URL
+GITHUB_HTTP_TIMEOUT = 2.0
 GITHUB_RETRY_PAUSE_SECONDS = 0
 GITHUB_CLIENT_ID = "e2e-client-id"
 GITHUB_CLIENT_SECRET = "e2e-client-secret"  # noqa: S105

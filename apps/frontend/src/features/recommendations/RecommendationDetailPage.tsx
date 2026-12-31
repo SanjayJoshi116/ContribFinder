@@ -167,7 +167,7 @@ function RecommendationView({
 
       <header className="space-y-2">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold break-words">{repository.full_name}</h1>
+          <h1 className="text-2xl font-semibold wrap-anywhere">{repository.full_name}</h1>
           <MatchBadge label={rec.match_label} />
           {rec.is_new && <NewBadge />}
         </div>
@@ -231,7 +231,7 @@ function RecommendationView({
           {repository.topics.length > 0 ? (
             <ul className="flex flex-wrap gap-1.5">
               {repository.topics.map((topic) => (
-                <li key={topic} className="rounded border px-1.5 py-0.5 text-xs">
+                <li key={topic} className="rounded border px-1.5 py-0.5 text-xs wrap-anywhere">
                   {topic}
                 </li>
               ))}

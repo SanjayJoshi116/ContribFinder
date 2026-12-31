@@ -7,6 +7,67 @@ the minor version (`0.x.0`).
 
 ## [Unreleased]
 
+## [0.12.89] - 2026-12-31
+
+A production start that names what is wrong, judging tools that can decide, and browser tests for every page
+(OpenSpec `name-the-wrong-setting`, `settings-match-promises`, `production-start-safeguards`, `production-image`,
+`blind-sheets-that-decide`, `judge-in-terminal`, `project-sheet`, `private-real-benchmark`, `holdout-record`,
+`evaluation-report-context`, `longer-benchmark-pools`, `check-every-page-in-browser`, `browser-tests-for-leaving`,
+`browser-test-sign-in-to-results`, `seed-hard-cases`; ideas.md modules `config`, `evaluation` and `e2e`). No API change, no
+migration, and the ranking does not change.
+
+**Tests:** backend 3,162, frontend 433, scripts 54 (1 skipped) and all 40 browser tests pass (twice in
+a row), the check of all 20 pages and states included. The frontend build and the dependency audit pass.
+
+**Before updating a production installation:** the start is now refused with a `DJANGO_SECRET_KEY` shorter than 50
+characters, without GitHub credentials, with a `FRONTEND_URL` or `GITHUB_OAUTH_REDIRECT_URI` that is not `https://` or
+names the own machine, with a GitHub scope other than `read:user` and `user:email`, and with an encrypted Redis address
+that does not end with `?ssl_cert_reqs=required`.
+
+### Added
+
+- The production image holds the admin's styles and scripts and serves them (new dependency `whitenoise`). A CI job builds
+  the image and starts web server, worker and scheduler with production settings.
+- `judge_sheet`: grades any judging sheet row by row in the terminal and saves each grade at once.
+- `project_sheet`: a blind sheet of projects found in two ways, with the acceptance rule of the change.
+- The benchmark `personas-v2`: eight invented developers, two with learning goals, each with the same 40 judged projects.
+- `evaluate_ranking` shows three simple orders for comparison; `--signals` leaves out one signal after the other;
+  `--goal-confidence` tries another strength of learning goals. Information only.
+- `evaluate_ranking --record-holdout` and `evaluation/holdout-uses.json`: each holdout counts for one configuration. The
+  active configuration must be named first.
+- Browser tests open every page wide and phone-sized, light and dark, and check width, main heading and accessibility.
+  They also cover the first sign-in up to a recommended project, logging out, other devices, disconnecting, deleting the
+  account, and long, empty, Chinese and Arabic data. A stand-in answers for GitHub.
+- A warning for a name in `.env` that looks like a misspelled setting, and for a changed period that the privacy page states.
+
+### Changed
+
+- `personas-v2` is the selection benchmark until a real developer is judged; `benchmark-v1` stays for its recorded
+  results. On it `v1-deterministic` is ahead of the active `v2-deterministic` (NDCG@10 0.8308 to 0.8200, 95% interval of the
+  difference -0.010 to +0.031: inconclusive). v2 stays active, by the owner's decision.
+- `activate_scoring_config` also needs a passed holdout use against the active configuration, unless forced with a reason.
+- The issue sheet holds only issues that one side chose, leaves out projects whose issues changed since, and answers
+  better, worse or cannot be told.
+- The health address answers whatever host name the request carries. Connecting to the database gives up after 5 seconds.
+- A browser test fails on any error a page reports, not only on policy violations.
+- Celery's unused result store is removed.
+
+### Fixed
+
+- A number, switch or log level that cannot be read stops the start with the setting's name instead of a traceback, and an
+  unknown word for a switch no longer counts as "no". Empty values mean the default.
+- `benchmark_sheet` no longer replaces a graded sheet.
+- A missing or damaged `benchmark-v2.json` stops evaluation and activation instead of judging on another benchmark.
+- Very long project names and issue titles no longer make the project, issue and issue list pages wider than the screen.
+- Accessibility: saved projects no longer skip a heading level; the language chart no longer takes the keyboard focus; red buttons (dark colors) and topics (light colors)
+  have enough contrast; the link in the data section of the account page is underlined.
+
+### Security
+
+- `js-yaml` 4.3.3 in the API type generator (GHSA-2xrw-5p2q-h55j; development only).
+- `benchmark-v2.json`, which describes real developers, is kept out of git, and like the judging sheets and reports out of
+  the production image.
+
 ## [0.12.88] - 2026-12-30
 
 Saved, hidden and searched projects that lead somewhere, and a stricter production start (OpenSpec

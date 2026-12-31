@@ -43,7 +43,10 @@ export const RepositoryList = memo(function RepositoryList({
             {repo.primary_language && <span>{repo.primary_language}</span>}
             <span>★ {repo.stars}</span>
             {repo.topics.map((topic) => (
-              <span key={topic} className="bg-secondary rounded px-1.5 py-0.5">
+              <span
+                key={topic}
+                className="bg-secondary text-secondary-foreground rounded px-1.5 py-0.5"
+              >
                 {topic}
               </span>
             ))}

@@ -12,9 +12,14 @@ from __future__ import annotations
 import csv
 import io
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
+from core.reports import replace_file
+
 from .dataset import GRADES, REAL, DatasetError, parse
+
+GRADE_TEXTS = tuple(str(grade) for grade in GRADES)
 
 COLUMNS = (
     "repository",
@@ -115,7 +120,7 @@ def sheet_text(guide: Iterable[str], columns: Sequence[str], rows: Iterable[Sequ
 
 
 def write_sheet(export: Mapping[str, Any]) -> str:
-    """The sheet as CSV text; write it with ``encoding="utf-8-sig"`` (BOM for spreadsheets)."""
+    """The sheet as CSV text; write it with ``save_sheet``."""
     developer = _single_developer(export)
     repositories = export.get("repositories", {})
     if not isinstance(repositories, Mapping):
@@ -147,16 +152,34 @@ def write_sheet(export: Mapping[str, Any]) -> str:
     return sheet_text((f"developer: {developer.get('id', '')}", *GUIDE), COLUMNS, rows)
 
 
+def refuse_existing(path: Path) -> None:
+    if path.exists():
+        raise SheetError(f"{path} exists: it may hold grades. Choose another name.")
+
+
+def save_sheet(path: Path, text: str) -> None:
+    """With a byte order mark, for spreadsheets."""
+    replace_file(path, "\ufeff" + text)
+
+
+def split_guide(text: str) -> tuple[str, str]:
+    """What comes before the header (``#`` lines, blank lines, byte order mark), and the CSV."""
+    mark = "\ufeff" if text.startswith("\ufeff") else ""
+    lines = text.removeprefix(mark).splitlines(keepends=True)
+    start = 0
+    while start < len(lines) and (not lines[start].strip() or lines[start].startswith("#")):
+        start += 1
+    return mark + "".join(lines[:start]), "".join(lines[start:])
+
+
 def graded_rows(text: str, column: str) -> Iterator[tuple[int, str, str]]:
     """``(row number, name, grade text)`` of a filled sheet whose names are in ``column``. Guide
     lines (``#``) are recognized only before the header; the rest is one CSV stream, so quoted
     multi-line fields stay whole. All-blank rows are skipped. Raises ``SheetError`` naming the
-    row for a repeated name or a grade or note without a name."""
-    lines = text.lstrip("\ufeff").splitlines(keepends=True)
-    start = 0
-    while start < len(lines) and (lines[start].startswith("#") or not lines[start].strip()):
-        start += 1
-    reader = csv.DictReader(io.StringIO("".join(lines[start:])))
+    row for a repeated name, a bad grade, or a grade or note without a name."""
+    guide, body = split_guide(text)
+    start = len(guide.removeprefix("\ufeff").splitlines())
+    reader = csv.DictReader(io.StringIO(body))
     if reader.fieldnames is None or not {column, "grade"} <= set(reader.fieldnames):
         raise SheetError(f"The sheet needs a header with at least {column} and grade columns.")
     seen: set[str] = set()
@@ -171,7 +194,10 @@ def graded_rows(text: str, column: str) -> Iterator[tuple[int, str, str]]:
         if name in seen:
             raise SheetError(f"Row {line}: {name} is listed more than once.")
         seen.add(name)
-        yield line, name, cells.get("grade", "")
+        grade = cells.get("grade", "")
+        if grade and grade not in GRADE_TEXTS:
+            raise SheetError(f"Row {line}: grade {grade!r} is not 0, 1 or 2.")
+        yield line, name, grade
 
 
 def read_sheet(text: str) -> dict[str, str]:
@@ -191,7 +217,7 @@ def import_sheet(export: Mapping[str, Any], grades: Mapping[str, str]) -> dict[s
             raise SheetError(f"Row {name}: not a candidate of this export.")
         if text == "":
             continue
-        if text not in {str(g) for g in GRADES}:
+        if text not in GRADE_TEXTS:
             raise SheetError(f"Row {name}: grade must be 0, 1, 2 or blank, got {text!r}.")
         judgments[name] = int(text)
     if not any(grade >= 1 for grade in judgments.values()):

@@ -19,7 +19,13 @@ export const LanguageChart = memo(function LanguageChart({
     <div className="space-y-3">
       <div className="h-56 w-full" aria-hidden>
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={rows} layout="vertical" margin={{ left: 8, right: 16 }}>
+          {/* Hidden from screen readers, so it must not take the keyboard focus either. */}
+          <BarChart
+            accessibilityLayer={false}
+            data={rows}
+            layout="vertical"
+            margin={{ left: 8, right: 16 }}
+          >
             <XAxis type="number" domain={[0, 1]} tickFormatter={percent} hide />
             <YAxis type="category" dataKey="name" width={110} tickLine={false} axisLine={false} />
             <Tooltip formatter={(value) => percent(Number(value))} cursor={false} />

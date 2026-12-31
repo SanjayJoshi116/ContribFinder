@@ -3,7 +3,7 @@
 Finds open-source repositories and issues that match a developer's demonstrated skills and
 interests. It builds an evidence-backed profile from GitHub and explains every recommendation.
 
-**Version 0.12.88** (saved, hidden and searched projects that lead somewhere; MVP+). After signing in with
+**Version 0.12.89** (a production start that names what is wrong, judging tools, browser tests for every page; MVP+). After signing in with
 GitHub, your public profile, README, repositories, dependencies and contributions are synced in
 the background and turned into an evidence-backed profile: skills (with the evidence behind each),
 interests and languages. You choose which of your repositories and
@@ -185,9 +185,11 @@ parameters live in the active `ScoringConfig` (Django admin); `v2-deterministic`
 
 ## Evaluating a ranking change
 
-Ranking changes are measured offline on a fixed benchmark, `apps/backend/evaluation/benchmark-v1.json`:
-persona developers with hand-judged candidate repositories (0 not relevant, 1 relevant, 2 highly
-relevant). No GitHub calls, no stored data changes.
+Ranking changes are measured offline on a fixed benchmark, `apps/backend/evaluation/personas-v2.json`:
+eight invented developers, each with the same 40 hand-judged repositories (0 not relevant, 1 relevant,
+2 highly relevant). No GitHub calls, no stored data changes. The older `benchmark-v1.json` has pools of
+about 11 projects, where even a random order finds most of the relevant ones; it stays for the
+recorded results only.
 
 ```bash
 npm run manage -- evaluate_ranking --config v1-deterministic --config v2-deterministic
@@ -211,6 +213,15 @@ information only: the improvement rule, `--require-improvement`, activation and 
 do not read them. The seed is fixed, so reruns print the same numbers; `--resamples N` and
 `--seed N` change them, and `--json` writes them under `comparisons`. On `benchmark-v1`, v2's
 NDCG@10 +0.0195 has the interval [-0.0023, +0.0501] (not better in 8.2% of resamples).
+
+Under the configurations it prints three **simple orders** of the same pools: random (the mean of
+200 orders), the search rank, and the number of shared technologies. They show how far no knowledge
+gets. On `benchmark-v1` they reach NDCG@10 0.69, 0.99 and 0.91, next to 0.97 for v2: the search rank
+of an invented developer was invented with the grades, so it says nothing there. `--signals` also
+leaves out one signal of the first configuration after the other and says for how many developers
+anything changes; a signal that changes nobody (`issue_fit` on `benchmark-v1`) cannot be judged on
+that dataset. A developer may have learning goals; they count for 0.40 whatever your `.env` says, and
+`--goal-confidence` tries another strength. All of this is information only, like the intervals.
 
 ### Previewing a configuration on a real list
 
@@ -264,10 +275,19 @@ user's last sync, or without a click in the app, are not known.
 
 Holdout datasets (`evaluation/holdout-v1.json` to `holdout-v3.json`, four other personas each)
 guard against tuning to the benchmark: pass one with `--dataset`. A new configuration replaces the
-active one only when it is an improvement over every stored configuration on `benchmark-v1` and
-does not regress on the current acceptance holdout by more than the tolerance; a holdout never
-chooses between candidates. Once a search has recorded results on a holdout, it cannot accept a
-later search's candidate: all three holdouts are used, so the next search adds `holdout-v4`.
+active one only when it is an improvement over every stored configuration on the selection benchmark
+and does not regress on the current acceptance holdout by more than the tolerance; a holdout never
+chooses between candidates. A holdout says something only the first time it is looked at, so
+`evaluation/holdout-uses.json` records what each one was used for. All three are used: the next
+search adds `holdout-v4` (at least 40 judged candidates per developer) and uses it once, for the
+configuration it chose:
+
+```bash
+npm run manage -- evaluate_ranking --dataset evaluation/holdout-v4.json --config <active> --config <new> --record-holdout
+```
+
+Commit the changed record. Without the option an unused holdout is not evaluated; for another
+configuration a used one is refused.
 
 Configurations can opt into these scoring options (no stored configuration uses them yet):
 `params.issues.difficulty_fit_mode: "weighted"` (difficulty fit grows with the number and quality
@@ -281,7 +301,7 @@ configuration's minimum and says so in the output.
 `evaluation/baselines.json` records the stored configurations' metrics per dataset (with the
 top N they were computed at), and a test fails when they move. After an intended ranking change,
 run `npm run manage -- evaluate_ranking --write-baseline` and commit the file with the change.
-Without `--dataset` it rewrites `benchmark-v1`, every other recorded dataset whose file exists,
+Without `--dataset` it rewrites `benchmark-v1`, `personas-v2`, every other recorded dataset whose file exists,
 and the selection benchmark. It merges: `--config v2-deterministic` replaces v2's entries and
 keeps v1's. A different `--top-n` must cover every configuration recorded for the dataset, and
 `--min-score` is refused (the test recomputes each configuration at its own minimum score).
@@ -301,13 +321,14 @@ npm run manage -- activate_scoring_config v1-deterministic --force --reason "rol
 ```
 
 It refuses an unknown or invalid configuration, and one that is not an improvement over the
-active one on the selection benchmark (it prints the failed metrics). `--force --reason` makes a
+active one on the selection benchmark (it prints the failed metrics) or has no passed holdout use
+recorded against the active one. `--force --reason` makes a
 deliberate exception, such as a rollback; it also works when the benchmark or the active
 configuration is unusable (audited as not compared). The verdict uses the pinned baseline
 minimum score and top N, so a local `.env` cannot change it. If another activation lands while
 one is being judged, it fails: run it again. Every activation is audited with both versions,
-whether the rule was overridden, the reason and the failed metrics. Check the acceptance holdout yourself before activating: the
-command does not read it. Recommendations regenerate under the new configuration on the next
+whether the rule was overridden, the reason and the failed metrics. It reads the record of holdout
+uses, never a holdout. Recommendations regenerate under the new configuration on the next
 freshness run.
 
 To add a configuration, seed it inactive and activate it with the command; a seed never makes a
@@ -321,7 +342,8 @@ fails if another one does):
    `from . import _seeding`). Re-applying it never changes a stored version, and reversing it
    deletes the version only while it is inactive and produced no recommendations.
 2. Evaluate it against the active configuration (`evaluate_ranking --config <active> --config
-   <new>`) and on a fresh acceptance holdout, then record its baseline (`--write-baseline`).
+   <new>`) and once on a fresh acceptance holdout (`--record-holdout`), then record its baseline
+   (`--write-baseline`).
 3. Activate it with `activate_scoring_config <new>`.
 
 ### GitHub usage report
@@ -384,7 +406,8 @@ missing).
    npm run manage -- export_benchmark_developer --user-id 2 --as real-a --out ../../judging/real-a.json
    ```
 3. **Judge blind.** Write a sheet and grade it in a spreadsheet (2 highly relevant, 1 relevant,
-   0 not relevant, blank = not judged; try to grade every row). The sheet shows each repository's
+   0 not relevant, blank = not judged; try to grade every row), or row by row in the terminal with
+   `judge_sheet` (below). The command never overwrites an existing sheet. The sheet shows each repository's
    description, languages, topics, contribution files, activity and open issue count, in
    alphabetical order, and nothing the ranking computed:
    ```bash
@@ -400,8 +423,19 @@ missing).
    if two exports describe the same repository differently, e.g. exported on different days):
    ```bash
    npm run manage -- build_benchmark --name benchmark-v2 --out evaluation/benchmark-v2.json \
-     --input evaluation/benchmark-v1.json --input ../../judging/real-a.json
+     --input evaluation/personas-v2.json --input ../../judging/real-a.json
    ```
+
+#### Judging in the terminal
+
+```bash
+npm run manage -- judge_sheet --sheet ../../judging/real-a.csv
+```
+
+Works for every sheet on this page. It shows one ungraded row at a time, in a random order that stays
+the same: type 0, 1 or 2, Enter for later, `b` for the row before, `q` to stop. Each grade is saved at
+once, so stop whenever you like and run it again. Close the sheet in other programs first. Anybody who
+runs the app can judge their own list this way and send only the printed results.
 
 #### Judging issues
 
@@ -417,14 +451,38 @@ npm run manage -- issue_sheet --grades --sheet ../../judging/issues.csv --key ..
 ```
 
 The command never overwrites an existing sheet or key: choose new names for another comparison.
-It prints the mean grade of the issues chosen "only before", "only now" and by "both". It reads
-stored data only and asks GitHub for nothing.
+The sheet holds only issues that one of the two choices has. Projects where an issue was closed,
+locked, assigned, became too old or was analyzed again since the list was made are left out and
+counted, because there the difference is not the rules'. The result is the mean grade of the old and
+the new choice, the difference with its 95% interval, and "better", "worse" or "cannot be told"; with
+fewer than 10 grades on a side it is always the last. It reads stored data only and asks GitHub for
+nothing.
+
+#### Judging projects from discovery
+
+Compares two ways in which a discovery finds projects, up to 20 (`--rows`) from each side; projects
+both sides find are left out. The pool and the stored projects do not change.
+
+```bash
+npm run manage -- project_sheet --compare stored --user-id 2 --sheet ../../judging/stored.csv --key ../../judging/stored-key.json
+# grade the sheet without opening the key, then:
+npm run manage -- project_sheet --compare stored --grades --sheet ../../judging/stored.csv --key ../../judging/stored-key.json
+```
+
+`stored` compares what searches found with the stored projects a discovery would add, from stored data
+only. `ceilings` compares the full star ceilings with the lowered ones; it searches GitHub with that
+user's access and writes nothing when a search fails or is incomplete. The result is the share of
+relevant projects per side, the same kind of answer as above, and whether the new side is at most 10
+percentage points lower, the rule both changes set for themselves.
 
 #### After building
 
 Once `benchmark-v2.json` holds a judged real developer, it is the **selection benchmark**:
 `evaluate_ranking` uses it by default and reports the persona and real developers' means
-separately. Committing it is the judge's decision; if it stays local, the baseline test skips it.
+separately. The file is gitignored, because skills and projects can point to a person even without a
+name: keep your own copy. Only its results are committed, in `baselines.json`; the baseline test skips
+a missing file. Once results are recorded, evaluating without `--dataset` and activating stop with an
+error while the file is missing or damaged, instead of judging on the personas without a word.
 
 ## Your data
 
@@ -466,11 +524,34 @@ worker or beat when a system check reports an error (for example empty `TOKEN_EN
 and while the database lacks a migration of the new version. Nothing migrates by itself: run
 `python manage.py migrate` before you start a new version. A database that is ahead does not block
 the start, so the previous version can be started again.
+
+Production also refuses values that only suit local development: a `DJANGO_SECRET_KEY` shorter than
+50 characters, missing GitHub credentials, and a `FRONTEND_URL` or `GITHUB_OAUTH_REDIRECT_URI` that
+does not start with `https://` or names the own machine. In every mode, only the GitHub scopes
+`read:user` and `user:email` can be configured, and changing a period that the privacy page states
+gives a warning.
+
+One image runs all three processes (`docker build --tag contribfinder-backend apps/backend`):
+
+```bash
+gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3   # web server, the default command
+celery -A config worker --loglevel=info
+celery -A config beat --loglevel=info --schedule /tmp/celerybeat-schedule   # exactly one
+```
+
+Route `/api/`, `/admin/` and `/static/` to the web server; `/static/` holds the admin's styles and
+scripts, which are collected when the image is built.
+
+An encrypted Redis needs an address that ends with `?ssl_cert_reqs=required`
+(`rediss://...:6380/0?ssl_cert_reqs=required`), so that the server's certificate is checked; add
+`&ssl_ca_certs=<file>` for an own certificate authority. Queue and cache share one Redis: set its
+`maxmemory-policy` to `volatile-lru`, so that a full Redis drops cache entries and never waiting jobs.
+
 Set `NUM_PROXIES` to the number of proxies you control in front of Django (usually 1 for a
 TLS-terminating load balancer). With `0`, forwarded headers are ignored: every client behind the
 proxy shares one throttle bucket and HTTPS detection fails, so the SSL redirect loops (system
-check `core.W002` warns about this). `/api/v1/health/` is never throttled or redirected, so
-probes can use plain HTTP. Route traffic by its status code: 503 means that the database is not
+check `core.W002` warns about this). `/api/v1/health/` is never throttled or redirected and
+accepts any host name, so probes can use plain HTTP and the server's IP address. Route traffic by its status code: 503 means that the database is not
 reachable. Without Redis the app still answers, so the code stays 200 and `status` is `degraded`.
 Let monitoring read two fields: `status` (`ok` or `degraded`), and `background_work`, which says
 whether the periodic tasks succeeded lately (`ok`, `late` when one missed three of its runs,
@@ -562,18 +643,25 @@ longer match anything: remove them.
 
 ### End-to-end tests
 
-Playwright runs the main flows (sign-in start, onboarding, dashboard, save, dismiss and undo,
-relevant issues, session end, data deletion) in Chromium against the real backend and
-PostgreSQL. Nothing calls GitHub: sign-in uses sessions created by a seed command that only
-`config.settings.e2e` installs.
+Playwright runs the main flows (first sign-in to the first recommendations, onboarding, dashboard,
+save, dismiss and undo, relevant issues, logging out, disconnecting, data and account deletion) in
+Chromium against the real backend and PostgreSQL. Nothing calls GitHub: a stand-in on port 8002
+(`scripts/e2e-github.mjs`) answers for it, and most tests use sessions created by a seed command
+that only `config.settings.e2e` installs.
 
 - One-time: `npx playwright install chromium` in `apps/frontend`. The `contribfinder` role
   needs `CREATEDB`, as for `pytest`: the seed creates the `contribfinder_e2e` database.
 - `npm run e2e` in `apps/frontend`. It re-seeds the database on every run, starts Django on
   `127.0.0.1:8001`, builds the SPA into `dist-e2e/` (gitignored; your `dist/` is left alone) and
   serves that build with `vite preview` on `5174`, so it runs alongside `npm start`. The tests
-  see what ships, Content Security Policy included: any policy violation the page reports fails
-  the test.
+  see what ships, Content Security Policy included.
+- A test fails on any problem a page reports: an uncaught error, an error in the console (policy
+  violations too), an error answer other than 401, a file that does not load. A test that causes one
+  on purpose takes it with `pageProblems.take()` (`e2e/fixtures.ts`).
+- Every page is opened wide and phone-sized, light and dark, and checked for width, one main heading
+  and accessibility (axe). A new route goes in `e2e/pages.ts`; `npm test` fails until it does.
+- When the app asks GitHub for something new, add the answer to `scripts/e2e-github.mjs`. The test of
+  the first sign-in names an address the stand-in does not know.
 - `E2E_DEV_SERVER=1 npm run e2e` uses the Vite dev server instead (no build, no policy): quicker
   while writing a spec. CI never sets it.
 - Retries are set by `RETRIES` in `playwright.config.ts` (the seed builds one copy of each
@@ -593,7 +681,7 @@ PostgreSQL. Nothing calls GitHub: sign-in uses sessions created by a seed comman
   `system-design-primer`) can pass the "not code" filter (K-4).
 - **Issue recommendations are not benchmarked**; only repository ranking is measured (K-3).
 - **Two discovery changes of 0.12.86 are not judged yet** (lower star ceilings, stored projects as
-  candidates): whether their finds are as relevant is open (K-8).
+  candidates): whether their finds are as relevant is open (K-8; "Judging projects from discovery").
 - **The issue rules of 0.12.87 are not judged yet** (technologies, "beginner", not ready to start):
   whether they choose better issues is open (K-9; "Judging issues").
 - **Public data only:** private repositories and private contributions are never read.

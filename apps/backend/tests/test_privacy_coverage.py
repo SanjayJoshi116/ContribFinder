@@ -9,6 +9,7 @@ from django.apps import apps
 from django.db import models
 
 from accounts.models import User
+from core.checks import STATED_PERIODS
 
 PRIVACY_PAGE = (
     Path(__file__).resolve().parents[2] / "frontend" / "src" / "routes" / "PrivacyPage.tsx"
@@ -85,3 +86,11 @@ def test_privacy_page_names_every_category() -> None:
     categories = {c for c in [*DELETED.values(), *KEPT.values()] if c}
     missing = sorted(c for c in categories if f"name: '{c}'" not in page)
     assert missing == []
+
+
+def test_privacy_page_states_the_default_periods() -> None:
+    """The defaults themselves: ``test_default_periods_match_the_privacy_page``."""
+    page = PRIVACY_PAGE.read_text(encoding="utf-8")
+    for _, entry, words in STATED_PERIODS.values():
+        text = page.split(f"name: '{entry}'", 1)[1].split("name: '", 1)[0]
+        assert words in text, f"{entry}: change STATED_PERIODS and the settings too"

@@ -4,14 +4,22 @@ group 3)."""
 import copy
 import json
 from io import StringIO
+from pathlib import Path
 from typing import Any
 
 import pytest
+from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
+from services.evaluation import baseline
 from services.evaluation.build import BuildError, build
-from services.evaluation.dataset import DEFAULT_DATASET, parse, selection_dataset
+from services.evaluation.dataset import (
+    PERSONA_BENCHMARK,
+    DatasetError,
+    parse,
+    selection_dataset,
+)
 
 from .test_evaluation_dataset import minimal
 
@@ -112,9 +120,32 @@ def test_build_command(tmp_path) -> None:
 
 def test_selection_dataset(tmp_path) -> None:
     candidate = tmp_path / "benchmark-v2.json"
-    assert selection_dataset(candidate) == DEFAULT_DATASET  # missing
+    assert selection_dataset(candidate) == PERSONA_BENCHMARK  # missing
     personas_only = copy.deepcopy(minimal())
     candidate.write_text(json.dumps(personas_only), encoding="utf-8")
-    assert selection_dataset(candidate) == DEFAULT_DATASET  # no real developer
+    assert selection_dataset(candidate) == PERSONA_BENCHMARK  # no real developer
     candidate.write_text(json.dumps(real("real-a")), encoding="utf-8")
     assert selection_dataset(candidate) == candidate
+
+
+def test_recorded_but_missing_selection_benchmark(tmp_path) -> None:
+    recorded = {"format": 4, "datasets": {"benchmark-v2": {"top_n": 50, "configs": {}}}}
+    (tmp_path / "baselines.json").write_text(json.dumps(recorded), encoding="utf-8")
+    with pytest.raises(DatasetError, match=r"benchmark-v2.json: missing"):
+        selection_dataset(tmp_path / "benchmark-v2.json")
+    # Another machine can still rewrite what it has.
+    found = baseline.default_datasets(tmp_path / "baselines.json", tmp_path)
+    assert [path.name for path in found] == ["benchmark-v1.json"]
+
+
+@pytest.mark.parametrize("text", ["{broken", "[]"])
+def test_damaged_selection_benchmark(tmp_path, text: str) -> None:
+    damaged = tmp_path / "benchmark-v2.json"
+    damaged.write_text(text, encoding="utf-8")
+    with pytest.raises(DatasetError, match=r"benchmark-v2.json"):
+        selection_dataset(damaged)
+
+
+def test_benchmark_with_real_developers_is_not_published() -> None:
+    ignored = (Path(settings.REPO_ROOT) / ".gitignore").read_text(encoding="utf-8")
+    assert "/apps/backend/evaluation/benchmark-v2.json" in ignored.splitlines()

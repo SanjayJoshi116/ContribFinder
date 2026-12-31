@@ -22,8 +22,7 @@ from .dataset import FORMAT
 
 NOTE = (
     "Exported from stored data for hand judgment. Add judgments (0 not relevant, 1 relevant, "
-    "2 highly relevant) by hand before using this developer in a benchmark. Learning goals are "
-    "left out."
+    "2 highly relevant) by hand before using this developer in a benchmark."
 )
 
 
@@ -114,6 +113,7 @@ def export_developer(
                     for slug, skill in sorted(dev.skills.items())
                 },
                 "interests": {slug: value for slug, (_, value) in sorted(dev.interests.items())},
+                "goals": list(profile.learning_goals),
                 "candidates": [
                     {"repository": repo.full_name, "best_search_rank": repo.best_search_rank}
                     for repo in candidates

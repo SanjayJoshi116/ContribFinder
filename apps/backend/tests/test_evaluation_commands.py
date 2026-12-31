@@ -8,6 +8,7 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
+from developers.models import DeveloperProfile
 from e2e.builders import add_candidate
 from feedback.models import DismissedRepository
 from recommendations.models import Recommendation, ScoringConfig
@@ -282,6 +283,7 @@ def walk(value, keys=None, strings=None, numbers=None):
 
 def test_export_is_anonymized_and_unjudged(user, developer, pool, tmp_path) -> None:
     django_issues(pool["django"], count=1)
+    DeveloperProfile.objects.filter(user=user).update(learning_goals=["rust"])
     out = tmp_path / "dev-f.json"
     call_command(
         "export_benchmark_developer",
@@ -304,6 +306,7 @@ def test_export_is_anonymized_and_unjudged(user, developer, pool, tmp_path) -> N
     assert account.github_id not in numbers
     (dev,) = data["developers"]
     assert dev["id"] == "dev-f" and dev["judgments"] == {}
+    assert dev["goals"] == ["rust"]
     assert set(dev["skills"]) == {"python", "django"}
     assert dev["interests"] == {"developer-tooling": 0.7}
     assert sorted(c["repository"] for c in dev["candidates"]) == sorted(

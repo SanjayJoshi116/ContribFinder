@@ -2,7 +2,12 @@
 
 import pytest
 
-from services.evaluation.bootstrap import DEFAULT_RESAMPLES, MIN_MARKED_DEVELOPERS, paired
+from services.evaluation.bootstrap import (
+    DEFAULT_RESAMPLES,
+    MIN_MARKED_DEVELOPERS,
+    independent,
+    paired,
+)
 
 BASE = [0.5, 0.6, 0.7, 0.4, 0.8, 0.9]
 
@@ -82,3 +87,20 @@ def test_interval_contains_the_observed_difference() -> None:
 def test_invalid_input(baseline, candidate, resamples) -> None:
     with pytest.raises(ValueError):
         paired(baseline, candidate, resamples=resamples)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "answer"),
+    [
+        ([2] * 30, [0] * 30, "worse"),
+        ([0] * 10, [2] * 10, "better"),
+        ([0, 1, 2] * 10, [0, 1, 2] * 10, "cannot tell"),
+        ([0, 1, 2] * 10, [0, 1, 1] * 10, "cannot tell"),
+        ([0] * 9, [2] * 30, "cannot tell"),  # too few grades on one side
+    ],
+)
+def test_answer_for_two_groups(old: list[float], new: list[float], answer: str) -> None:
+    found = independent(old, new)
+    assert found.answer == answer
+    assert found.low <= found.diff <= found.high
+    assert found == independent(old, new)

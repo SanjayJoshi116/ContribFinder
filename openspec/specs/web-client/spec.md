@@ -598,3 +598,97 @@ When the first load of a page or of a section behind the shared loading componen
 #### Scenario: Offline
 - **WHEN** the same page cannot be loaded because no response arrives
 - **THEN** no number is shown
+
+### Requirement: Browser tests fail on problems of the page
+Every browser test SHALL fail, naming the problem, when during it any page or tab reports an uncaught error, writes an error to the console, gets an answer with an error status, or cannot load a file or address of the app. Two things SHALL NOT count: HTTP 401, which is the normal answer for a visitor who is not signed in, and requests the browser cancelled because the page was left. A test SHALL be able to expect a problem it causes on purpose without switching the check off for others. Tests SHALL prove that a policy violation and an uncaught error are noticed.
+
+#### Scenario: Error in the background
+- **WHEN** a request in the background is answered with HTTP 500 and the text the test looks for still appears
+- **THEN** the test fails and names the address and the status
+
+#### Scenario: Uncaught error
+- **WHEN** a page throws an error that nothing catches
+- **THEN** the test fails and shows its message
+
+#### Scenario: Expected problem
+- **WHEN** a test opens a recommendation that does not exist and expects its 404
+- **THEN** the test passes, and any other problem in it still fails it
+
+### Requirement: Every page gets the same checks
+A browser test SHALL open every page of the app with seeded data, in a wide (1280 px) and a phone-sized (375 px) window, with light and with dark colors, and SHALL fail when the page can be scrolled sideways, does not have exactly one main heading, or has a finding of the automatic accessibility check. A test SHALL fail when a page of the app is missing from the list of checked pages.
+
+#### Scenario: Too wide on a phone
+- **WHEN** a change makes a page wider than a window of 375 px
+- **THEN** the test of that page fails
+
+#### Scenario: Contrast only in dark colors
+- **WHEN** a text is readable with light colors but has too little contrast with dark ones
+- **THEN** the test of that page fails and names the element
+
+#### Scenario: New page
+- **WHEN** a page is added to the router and not to the list of checked pages
+- **THEN** a test fails and names its path
+
+### Requirement: Readable and reachable content
+Text SHALL have the contrast that WCAG 2 level AA asks for, with light and with dark colors. A link inside a sentence SHALL be recognizable without its color. Content that is hidden from screen readers SHALL NOT receive the keyboard focus.
+
+#### Scenario: Language chart
+- **WHEN** a user moves through the dashboard with the Tab key
+- **THEN** the focus never lands on the language chart, and its values can be read in the list below it
+
+#### Scenario: Dangerous button in dark colors
+- **WHEN** the account page is shown with dark colors
+- **THEN** the texts of "Disconnect GitHub", "Delete GitHub data" and "Delete account" have a contrast of at least 4.5 to 1
+
+### Requirement: Browser tests of the ways to leave
+Browser tests SHALL cover logging out, signing out other devices, disconnecting GitHub and deleting the account. Each SHALL check where the user ends and that the ended session opens no signed-in page any more.
+
+#### Scenario: Log out
+- **WHEN** a signed-in user logs out and the browser then sends the old session again
+- **THEN** the user is on the sign-in page both times
+
+#### Scenario: Sign out other devices
+- **WHEN** a user is signed in on two devices and ends the other sessions on the first
+- **THEN** the first stays signed in, and the second is sent to the sign-in page at its next request
+
+#### Scenario: Disconnect GitHub
+- **WHEN** the user confirms "Disconnect GitHub"
+- **THEN** the user is on the sign-in page and the old session is refused
+
+#### Scenario: Delete the account
+- **WHEN** the user opens the dialog, cancels, opens it again and confirms
+- **THEN** after the cancel the account page is unchanged, and after the confirmation the user is on the sign-in page and the old session is refused
+
+### Requirement: Browser test from sign-in to the first recommendations
+A browser test SHALL start on the sign-in page without a session, sign in through a local stand-in for GitHub, and end at a recommended project of that new developer with a matching issue, without seeded data for that developer. All steps between SHALL run the app's own code. The stand-in SHALL refuse a sign-in whose client, return address, code or verifier is wrong. A request of the app that the stand-in does not know SHALL fail the test, naming the address. Only the configuration of the browser tests SHALL be able to use the stand-in, and no browser test SHALL send a request to the real GitHub.
+
+#### Scenario: First visit
+- **WHEN** a visitor chooses "Continue with GitHub" for the first time
+- **THEN** the test sees the profile with a skill from the developer's repositories and a recommended project with its reasons and an issue
+
+#### Scenario: Wrong verifier
+- **WHEN** the app sends a verifier that does not fit the challenge of the sign-in
+- **THEN** the stand-in refuses the code and the test fails on the sign-in page
+
+#### Scenario: New request
+- **WHEN** a change makes the app ask GitHub for an address the stand-in does not know
+- **THEN** the test fails and names the address
+
+#### Scenario: Access revoked
+- **WHEN** a user disconnects GitHub or deletes the account in a browser test
+- **THEN** the stand-in has been asked to revoke that user's access
+
+### Requirement: Browser checks with difficult data
+The checks that every page gets SHALL also run with projects whose names, descriptions, topics and issue titles are as long as GitHub allows, missing, or in a script other than Latin, including one written from right to left, and with users whose first sync failed, whose refresh waits for GitHub's limit, or for whom no project was found. For each of these states the test SHALL see the text that explains it. This data SHALL NOT appear in the lists of the users that other tests use.
+
+#### Scenario: Longest possible name on a phone
+- **WHEN** the dashboard, the project page and the saved projects show a project with the longest possible owner and name in a window of 375 px
+- **THEN** none of these pages can be scrolled sideways
+
+#### Scenario: Nothing found
+- **WHEN** a user whose discovery found no project opens the dashboard
+- **THEN** the page says so and passes the same checks as every page
+
+#### Scenario: Waiting for GitHub
+- **WHEN** a user's refresh waits for GitHub's limit
+- **THEN** the dashboard shows the stored list and says until when the refresh waits

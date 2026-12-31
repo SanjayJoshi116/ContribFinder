@@ -7,7 +7,7 @@
 
 ## 2. Judge before release
 
-- [ ] 2.1 Make one blind sheet of up to 20 stored and 20 pool projects for one real profile, in the gitignored `judging/`
+- [ ] 2.1 Make one blind sheet of up to 20 stored and 20 pool projects for one real profile, in the gitignored `judging/` (`project_sheet --compare stored`)
 - [ ] 2.2 The owner grades it; record only the totals in `design.md`. Stop here when the rule in D7 is not met
 
 ## 3. Checks and release

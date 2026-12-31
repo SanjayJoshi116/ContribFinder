@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +23,9 @@ from . import bootstrap, metrics
 from .dataset import Dataset
 
 DEFAULT_TOLERANCE = 0.01
+# What a learning goal counts for. Pinned, so that a local LEARNING_GOAL_CONFIDENCE cannot change
+# recorded results; the default of that setting.
+GOAL_CONFIDENCE = 0.40
 
 
 class ConfigError(Exception):
@@ -93,6 +96,7 @@ class Report:
     min_score_overridden: bool = False
     # Means per developer kind (persona, real); only when the dataset holds both kinds.
     subsets: dict[str, dict[str, float]] = field(default_factory=dict)
+    goal_confidence: float = GOAL_CONFIDENCE
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -103,6 +107,7 @@ class Report:
             "min_score_overridden": self.min_score_overridden,
             "subsets": self.subsets,
             "top_n": self.top_n,
+            "goal_confidence": self.goal_confidence,
             "metrics": self.metrics,
             "developers": [
                 {
@@ -130,6 +135,7 @@ def evaluate(
     min_score: float,
     top_n: int,
     override: bool = False,
+    goal_confidence: float = GOAL_CONFIDENCE,
 ) -> Report:
     """Rank and score every developer. ``min_score`` is the default, as in generation: a
     configuration's own ``min_score`` wins, unless ``override`` forces ``min_score`` on it."""
@@ -140,7 +146,7 @@ def evaluate(
     by_kind: dict[str, list[metrics.DeveloperMetrics]] = {}
     for dev in dataset.developers:
         ranked = rank_pool(
-            dev.features,
+            replace(dev.features, goals=dict.fromkeys(dev.goals, goal_confidence)),
             dev.candidates,
             spec.weights,
             params,
@@ -175,6 +181,7 @@ def evaluate(
             if len(by_kind) > 1
             else {}
         ),
+        goal_confidence=goal_confidence,
     )
 
 
@@ -183,6 +190,17 @@ class Verdict:
     config: str
     improvement: bool
     failures: tuple[str, ...]  # why it is not an improvement
+
+
+def drops(
+    baseline: Report, candidate: Report, tolerance: float = DEFAULT_TOLERANCE
+) -> dict[str, float]:
+    """The metrics lower than the baseline's by more than ``tolerance``, with by how much."""
+    lower = {
+        name: round(baseline.metrics[name] - candidate.metrics[name], metrics.PLACES)
+        for name in metrics.METRICS
+    }
+    return {name: drop for name, drop in lower.items() if drop > tolerance}
 
 
 def compare(
@@ -198,12 +216,11 @@ def compare(
                 f"{metrics.PRIMARY} {report.metrics[metrics.PRIMARY]:.4f} is not higher than "
                 f"{baseline.metrics[metrics.PRIMARY]:.4f}"
             )
-        for name in metrics.METRICS:
-            if name == metrics.PRIMARY:
-                continue
-            drop = round(baseline.metrics[name] - report.metrics[name], metrics.PLACES)
-            if drop > tolerance:
-                failures.append(f"{name} dropped by {drop:.4f} (tolerance {tolerance:.4f})")
+        failures += [
+            f"{name} dropped by {drop:.4f} (tolerance {tolerance:.4f})"
+            for name, drop in drops(baseline, report, tolerance).items()
+            if name != metrics.PRIMARY
+        ]
         verdicts.append(Verdict(report.config, not failures, tuple(failures)))
     return verdicts
 

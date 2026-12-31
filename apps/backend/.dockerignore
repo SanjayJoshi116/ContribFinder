@@ -5,3 +5,8 @@
 .ruff_cache
 *.sqlite3
 .env
+staticfiles
+# Data about real people that .gitignore keeps out as well: never in an image
+judging
+reports
+evaluation/benchmark-v2.json

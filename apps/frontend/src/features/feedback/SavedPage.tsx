@@ -50,7 +50,7 @@ function SavedEntry({ entry }: { entry: SavedRepository }) {
     <article aria-labelledby={headingId} className="space-y-2 rounded-md border p-4">
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 id={headingId} className="font-medium break-words">
+          <h2 id={headingId} className="font-medium break-words">
             {recommendation ? (
               <Link to={`/app/recommendations/${recommendation.id}`} className="hover:underline">
                 {repository.full_name}
@@ -58,7 +58,7 @@ function SavedEntry({ entry }: { entry: SavedRepository }) {
             ) : (
               repository.full_name
             )}
-          </h3>
+          </h2>
           <p className="text-muted-foreground text-xs">Saved {formatDate(entry.saved_at)}</p>
           {entry.contributed && <PastContribution />}
         </div>

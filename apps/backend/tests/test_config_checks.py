@@ -13,12 +13,18 @@ from core.checks import (
     NON_NEGATIVE_INT_SETTINGS,
     POSITIVE_INT_SETTINGS,
     POSITIVE_NUMBER_SETTINGS,
+    STATED_PERIODS,
+    encrypted_redis_check,
+    example_values_check,
+    github_oauth_check,
+    oauth_scopes_check,
     request_limits_check,
+    stated_periods_check,
     sync_github_config_check,
 )
 from core.startup import run_startup_checks
 
-from .checks_helpers import ids
+from .checks_helpers import ids, use_production_values
 
 
 def test_defaults_pass() -> None:
@@ -115,3 +121,115 @@ def test_every_numeric_or_structured_setting_has_a_check() -> None:
     assert "SYNC_MAX_ATTEMPTS" in names, "no settings found: the detection is broken"
     checked = (backend / "core/checks.py").read_text(encoding="utf-8")
     assert sorted(n for n in names if not re.search(rf"\b{n}\b", checked)) == []
+
+
+# --- Scopes and stated periods (change settings-match-promises) ---------------------------
+
+
+@pytest.mark.parametrize("scopes", [[], ["read:user"], ["read:user", "user:email"]])
+def test_scopes_for_public_profile_data(scopes: list[str]) -> None:
+    with override_settings(GITHUB_OAUTH_SCOPES=scopes):
+        assert oauth_scopes_check() == []
+
+
+def test_other_scopes_are_refused() -> None:
+    with override_settings(GITHUB_OAUTH_SCOPES=["read:user", "public_repo"]):
+        messages = oauth_scopes_check()
+    assert ids(messages) == ["core.E062"]
+    assert messages[0].msg == (
+        "GITHUB_OAUTH_SCOPES must not contain public_repo; allowed: read:user, user:email."
+    )
+
+
+def test_production_startup_refuses_a_scope_for_private_code(settings) -> None:
+    use_production_values(settings)
+    settings.GITHUB_OAUTH_SCOPES = ["repo"]
+    with pytest.raises(SystemCheckError, match=r"must not contain repo"):
+        run_startup_checks()
+
+
+def test_default_periods_match_the_privacy_page() -> None:
+    assert stated_periods_check() == []
+
+
+@pytest.mark.parametrize("name", STATED_PERIODS)
+def test_a_changed_period_warns(name: str) -> None:
+    with override_settings(**{name: 30}):
+        messages = stated_periods_check()
+    assert ids(messages) == ["core.W006"]
+    assert messages[0].msg.startswith(name)
+
+
+# --- Values production refuses (change production-start-safeguards) ------------------------
+
+
+def test_production_values_pass(settings) -> None:
+    use_production_values(settings)
+    assert example_values_check() == []
+
+
+def test_local_values_are_fine_outside_production(settings) -> None:
+    settings.SECRET_KEY = "change-me"
+    settings.GITHUB_CLIENT_ID = ""
+    settings.FRONTEND_URL = "http://localhost:5173"
+    assert example_values_check() == []
+    assert ids(github_oauth_check()) == ["core.W001"]
+
+
+def test_example_values_are_refused_all_at_once(settings) -> None:
+    use_production_values(settings)
+    settings.SECRET_KEY = "change-me"
+    settings.GITHUB_CLIENT_SECRET = ""
+    settings.FRONTEND_URL = "http://localhost:5173"
+    settings.GITHUB_OAUTH_REDIRECT_URI = "http://localhost:5173/api/v1/auth/github/callback"
+    messages = [*github_oauth_check(), *example_values_check()]
+    assert ids(messages) == ["core.E064", "core.E063", "core.E065", "core.E065"]
+    assert "change-me" not in str(messages)
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "",
+        "example.com",
+        "http://app.example.com",
+        "https://",
+        "https://localhost",
+        "https://app.localhost:8443",
+        "https://127.0.0.1",
+        "https://127.0.0.2:8443",
+        "https://[::1]",
+        "https://0.0.0.0",
+        "https://[broken",
+    ],
+)
+def test_frontend_addresses_production_refuses(settings, address: str) -> None:
+    use_production_values(settings)
+    settings.FRONTEND_URL = address
+    messages = example_values_check()
+    assert ids(messages) == ["core.E065"]
+    assert "FRONTEND_URL" in messages[0].msg
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "",
+        "redis://localhost:6379/1",
+        "rediss://r.example.com:6380/0?ssl_cert_reqs=required",
+        "rediss://r.example.com:6380/0?ssl_ca_certs=/ca.pem&ssl_cert_reqs=required",
+    ],
+)
+def test_accepted_redis_addresses(address: str) -> None:
+    with override_settings(REDIS_URL=address):
+        assert encrypted_redis_check() == []
+
+
+@pytest.mark.parametrize(
+    "query", ["", "?ssl_cert_reqs=none", "?ssl_cert_reqs=optional", "?ssl_cert_reqs=CERT_REQUIRED"]
+)
+def test_encrypted_redis_must_check_the_certificate(query: str) -> None:
+    with override_settings(REDIS_URL=f"rediss://:s3cret@r.example.com:6380/0{query}"):
+        messages = encrypted_redis_check()
+    assert ids(messages) == ["core.E066"]
+    assert "s3cret" not in messages[0].msg and "example.com" not in messages[0].msg
